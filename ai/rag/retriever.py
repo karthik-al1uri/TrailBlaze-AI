@@ -1,16 +1,74 @@
 """
 RAG retriever module.
 Wraps FAISS similarity search and formats retrieved context for LLM consumption.
+Supports location-aware filtering when user mentions specific Colorado areas.
 """
 
-from typing import List
+from typing import List, Optional
 
 from langchain_core.documents import Document
 from langchain_community.vectorstores import FAISS
 
 
-def retrieve_context(faiss_index: FAISS, query: str, top_k: int = 3) -> List[Document]:
-    """Retrieve top-k trail documents relevant to the user query."""
+def retrieve_context(
+    faiss_index: FAISS,
+    query: str,
+    top_k: int = 3,
+    location_managers: Optional[List[str]] = None,
+) -> List[Document]:
+    """
+    Retrieve top-k trail documents relevant to the user query.
+    If location_managers is provided, fetch extra candidates and filter
+    to prioritize trails from those managers.
+    """
+    if location_managers:
+        from ai.services.geography import MANAGER_REGIONS, LOCATION_ALIASES
+        import re
+
+        # Step 1: Strip the location keyword from the query to avoid
+        # FAISS matching trail names like "Rocky Gulch" for "Rocky Mountains"
+        activity_query = query
+        for keyword in sorted(LOCATION_ALIASES.keys(), key=len, reverse=True):
+            activity_query = re.sub(
+                re.escape(keyword), "", activity_query, flags=re.IGNORECASE
+            ).strip()
+        if len(activity_query) < 10:
+            activity_query = "good hiking trail moderate"
+
+        # Step 2: Build region-focused search queries
+        region_descs = []
+        for m in location_managers:
+            r = MANAGER_REGIONS.get(m)
+            if r:
+                region_descs.append(f"near {r[1]}")
+        region_suffix = " ".join(region_descs[:3])
+        region_query = f"{activity_query} {region_suffix}"
+
+        # Step 3: Search with region-enriched query, large pool, filter by manager
+        candidates = faiss_index.similarity_search(region_query, k=min(top_k * 30, 200))
+        matched = [d for d in candidates if d.metadata.get("manager") in location_managers]
+        if len(matched) >= top_k:
+            return matched[:top_k]
+
+        # Step 4: Also try activity-only query with filtering
+        candidates2 = faiss_index.similarity_search(activity_query, k=min(top_k * 30, 200))
+        for d in candidates2:
+            if d.metadata.get("manager") in location_managers:
+                if not any(m.metadata.get("name") == d.metadata.get("name") for m in matched):
+                    matched.append(d)
+        if len(matched) >= top_k:
+            return matched[:top_k]
+
+        # Step 5: If still not enough, fill with best activity matches
+        if matched:
+            remaining = top_k - len(matched)
+            others = [d for d in candidates2 if d.metadata.get("name") not in
+                       {m.metadata.get("name") for m in matched}]
+            matched.extend(others[:remaining])
+            return matched[:top_k]
+
+        return candidates2[:top_k]
+
     return faiss_index.similarity_search(query, k=top_k)
 
 
@@ -27,6 +85,9 @@ def format_context(documents: List[Document]) -> str:
         meta = doc.metadata
         header = f"Trail {i}: {meta.get('name', 'Unknown')}"
         location = f"  Location: {meta.get('location', 'N/A')}"
+        nearby = meta.get("nearby_city")
+        if nearby:
+            location += f" (near {nearby})"
         difficulty = f"  Difficulty: {meta.get('difficulty', 'N/A')}"
         distance = f"  Distance: {meta.get('distance_miles', 'N/A')} miles"
         elevation = f"  Elevation Gain: {meta.get('elevation_gain_ft', 'N/A')} ft"

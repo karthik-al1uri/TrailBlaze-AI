@@ -3,7 +3,7 @@ Shared state definition for the TrailBlaze AI LangGraph execution.
 All agents read from and write to this typed state dict.
 """
 
-from typing import TypedDict, List, Optional
+from typing import TypedDict, List, Optional, Dict
 
 from langchain_core.documents import Document
 
@@ -14,6 +14,9 @@ class TrailBlazeState(TypedDict):
     # User's original natural-language query
     user_query: str
 
+    # Conversation history: list of {"role": "user"|"assistant", "content": str}
+    chat_history: List[Dict[str, str]]
+
     # Routing decision: which agents should handle the query
     route: Optional[str]  # "trail", "weather", "both"
 
@@ -23,7 +26,7 @@ class TrailBlazeState(TypedDict):
     # Formatted context string built from retrieved docs
     trail_context: str
 
-    # Weather context (simulated for Task 1)
+    # Weather context from Open-Meteo API
     weather_context: str
 
     # Final synthesized answer
