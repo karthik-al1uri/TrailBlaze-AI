@@ -22,18 +22,37 @@ function getDiffColor(d?: string) {
   }
 }
 
-function makePinIcon(color: string) {
+function getDifficultyColor(difficulty?: string) {
+  const d = (difficulty || "").toLowerCase();
+  if (d === "easy") return { fill: "#22c55e", border: "#16a34a" };
+  if (d === "hard") return { fill: "#ef4444", border: "#dc2626" };
+  return { fill: "#f59e0b", border: "#d97706" }; // moderate / unknown
+}
+
+function createTrailIcon(difficulty?: string) {
+  const { fill, border } = getDifficultyColor(difficulty);
   return L.divIcon({
-    className: "",
-    iconSize: [24, 32],
-    iconAnchor: [12, 32],
-    popupAnchor: [0, -34],
-    html: `<div style="filter:drop-shadow(0 2px 3px rgba(0,0,0,0.35));cursor:pointer;">
-      <svg width="24" height="32" viewBox="0 0 24 32">
-        <path d="M12 0C5.4 0 0 5.4 0 12c0 9 12 20 12 20s12-11 12-20C24 5.4 18.6 0 12 0z" fill="${color}" stroke="white" stroke-width="1.5"/>
-        <circle cx="12" cy="11" r="4.5" fill="white" opacity="0.85"/>
-      </svg>
-    </div>`,
+    html: `
+      <div style="
+        width: 28px; height: 28px;
+        background: ${fill};
+        border: 3px solid ${border};
+        border-radius: 50% 50% 50% 0;
+        transform: rotate(-45deg);
+        box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+      ">
+        <div style="
+          width: 10px; height: 10px;
+          background: white; border-radius: 50%;
+          position: absolute; top: 50%; left: 50%;
+          transform: translate(-50%, -50%);
+        "></div>
+      </div>
+    `,
+    className: "custom-trail-icon",
+    iconSize: [28, 28],
+    iconAnchor: [14, 28],
+    popupAnchor: [0, -28],
   });
 }
 
@@ -53,25 +72,43 @@ function makeSelectedIcon(color: string) {
   });
 }
 
-function makeClusterIcon(count: number) {
-  let bg = "#059669";
-  let dim = 38;
-  let fontSize = 12;
-  if (count > 50) { bg = "#0d9488"; dim = 52; fontSize = 14; }
-  else if (count > 20) { bg = "#059669"; dim = 46; fontSize = 13; }
-  else if (count > 5) { bg = "#10b981"; dim = 40; fontSize = 12; }
+function makeDifficultyClusterIcon(cluster: L.MarkerCluster) {
+  const markers = cluster.getAllChildMarkers() as any[];
+  const total = markers.length;
+
+  const easy = markers.filter(m => (m.options?.trailDifficulty || "").toLowerCase() === "easy").length;
+  const hard = markers.filter(m => (m.options?.trailDifficulty || "").toLowerCase() === "hard").length;
+  const moderate = total - easy - hard;
+
+  let bgColor = "#f59e0b";      // amber = Moderate (default)
+  let borderColor = "#d97706";
+  if (hard > easy && hard > moderate) {
+    bgColor = "#ef4444";        // red = Hard dominant
+    borderColor = "#dc2626";
+  } else if (easy > hard && easy > moderate) {
+    bgColor = "#22c55e";        // green = Easy dominant
+    borderColor = "#16a34a";
+  }
+
+  const size = total < 10 ? 36 : total < 50 ? 44 : 52;
+
   return L.divIcon({
-    html: `<div style="
-      width:${dim}px;height:${dim}px;border-radius:50%;
-      background:${bg};border:3px solid white;
-      box-shadow:0 2px 10px rgba(0,0,0,0.3);
-      display:flex;align-items:center;justify-content:center;
-      color:white;font-weight:700;font-size:${fontSize}px;
-      cursor:pointer;transition:transform 0.15s ease;
-    " onmouseover="this.style.transform='scale(1.15)'" onmouseout="this.style.transform='scale(1)'">${count}</div>`,
-    className: "",
-    iconSize: [dim, dim],
-    iconAnchor: [dim / 2, dim / 2],
+    html: `
+      <div style="
+        width: ${size}px; height: ${size}px;
+        background: ${bgColor};
+        border: 3px solid ${borderColor};
+        border-radius: 50%;
+        display: flex; align-items: center; justify-content: center;
+        color: white; font-weight: 700;
+        font-size: ${total < 100 ? '13px' : '11px'};
+        box-shadow: 0 2px 8px rgba(0,0,0,0.4);
+        cursor: pointer;
+      ">${total}</div>
+    `,
+    className: "custom-cluster-icon",
+    iconSize: [size, size],
+    iconAnchor: [size / 2, size / 2],
   });
 }
 
@@ -81,6 +118,7 @@ interface TrailMapProps {
   highlightedTrails?: TrailReference[];
   onTrailClick?: (trail: MapTrail) => void;
   onClusterClick?: (trails: MapTrail[]) => void;
+  mapBounds?: [[number, number], [number, number]] | null;
 }
 
 export default function TrailMap({
@@ -89,6 +127,7 @@ export default function TrailMap({
   highlightedTrails = [],
   onTrailClick,
   onClusterClick,
+  mapBounds = null,
 }: TrailMapProps) {
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -96,7 +135,9 @@ export default function TrailMap({
   const routeLayersRef = useRef<L.Layer[]>([]);
   const selectedPinRef = useRef<L.Marker | null>(null);
   const trailByMarkerRef = useRef<Map<L.Marker, MapTrail>>(new Map());
+  const layerControlRef = useRef<L.Control.Layers | null>(null);
   const [loading, setLoading] = useState(false);
+  const [mapAttribution, setMapAttribution] = useState("© OpenTopoMap contributors");
 
   // Initialize map
   useEffect(() => {
@@ -109,13 +150,62 @@ export default function TrailMap({
       zoomAnimation: true,
       markerZoomAnimation: true,
     });
-    L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
-      attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>',
-      maxZoom: 18,
-    }).addTo(m);
+    // Base layers — Topo is default
+    const streetLayer = L.tileLayer(
+      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
+      { attribution: "© OpenStreetMap contributors", maxZoom: 19 }
+    );
+    const topoLayer = L.tileLayer(
+      "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
+      { attribution: "© OpenTopoMap contributors", maxZoom: 17 }
+    );
+    topoLayer.addTo(m); // DEFAULT layer
+    const satelliteLayer = L.tileLayer(
+      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
+      { attribution: "© ESRI World Imagery", maxZoom: 19 }
+    );
+    const usgsTopo = L.tileLayer(
+      "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}",
+      { attribution: "© USGS National Map", maxZoom: 16 }
+    );
+
+    // Overlay — hiking routes
+    const hikingRoutes = L.tileLayer(
+      "https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png",
+      { attribution: "© WaymarkedTrails", opacity: 0.7 }
+    );
+    hikingRoutes.addTo(m); // ON by default
+
+    // Layer control (Trail Pins overlay added later when cluster is created)
+    const lc = L.control.layers(
+      {
+        "Street": streetLayer,
+        "Topo": topoLayer,
+        "Satellite": satelliteLayer,
+        "USGS Topo": usgsTopo,
+      },
+      {
+        "Hiking Routes": hikingRoutes,
+      },
+      { position: "topright", collapsed: false }
+    ).addTo(m);
+    layerControlRef.current = lc;
+
+    // Dynamic attribution
+    m.on("baselayerchange", (e: L.LayersControlEvent) => {
+      setMapAttribution((e as any).layer?.options?.attribution || "");
+    });
+
     mapRef.current = m;
-    return () => { m.remove(); mapRef.current = null; };
+    return () => { m.remove(); mapRef.current = null; layerControlRef.current = null; };
   }, []);
+
+  // Respond to mapBounds prop changes (region zoom)
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m || !mapBounds) return;
+    m.fitBounds(mapBounds, { padding: [40, 40], maxZoom: 12, animate: true });
+  }, [mapBounds]);
 
   // Build cluster group with ALL trails
   useEffect(() => {
@@ -130,19 +220,19 @@ export default function TrailMap({
     if (featuredTrails.length === 0) return;
 
     const cluster = L.markerClusterGroup({
-      maxClusterRadius: 25,
+      maxClusterRadius: 60,
       spiderfyOnMaxZoom: true,
       showCoverageOnHover: false,
       zoomToBoundsOnClick: true,
-      disableClusteringAtZoom: 12,
+      disableClusteringAtZoom: 14,
       animate: true,
       animateAddingMarkers: false,
       chunkedLoading: true,
-      spiderfyDistanceMultiplier: 1.5,
-      iconCreateFunction: (c) => makeClusterIcon(c.getChildCount()),
+      spiderfyDistanceMultiplier: 2.5,
+      iconCreateFunction: (c) => makeDifficultyClusterIcon(c),
     });
 
-    // When a cluster is clicked, extract its child trails and pass to sidebar
+    // When a cluster is clicked, show drawer for small clusters (≤5), otherwise zoom
     cluster.on("clusterclick", (e: any) => {
       const childMarkers = e.layer.getAllChildMarkers();
       const clusterTrails: MapTrail[] = [];
@@ -150,7 +240,10 @@ export default function TrailMap({
         const t = trailByMarkerRef.current.get(marker);
         if (t) clusterTrails.push(t);
       });
-      if (clusterTrails.length > 0 && onClusterClick) {
+      if (childMarkers.length <= 5 && clusterTrails.length > 0) {
+        e.originalEvent?.stopPropagation();
+        onClusterClick?.(clusterTrails);
+      } else if (clusterTrails.length > 0 && onClusterClick) {
         onClusterClick(clusterTrails);
       }
     });
@@ -159,8 +252,10 @@ export default function TrailMap({
       if (!trail.lat || !trail.lng) return;
       const color = getDiffColor(trail.difficulty);
       const marker = L.marker([trail.lat, trail.lng], {
-        icon: makePinIcon(color),
-      });
+        icon: createTrailIcon(trail.difficulty),
+        trailDifficulty: trail.difficulty,
+        trailData: trail,
+      } as any);
 
       // Store trail reference for cluster click
       trailByMarkerRef.current.set(marker, trail);
@@ -190,6 +285,18 @@ export default function TrailMap({
 
     m.addLayer(cluster);
     clusterRef.current = cluster;
+
+    // Add Trail Pins overlay to layer control
+    if (layerControlRef.current) {
+      layerControlRef.current.addOverlay(cluster, "Trail Pins");
+    }
+
+    return () => {
+      // Remove overlay from layer control on cleanup
+      if (layerControlRef.current && clusterRef.current) {
+        layerControlRef.current.removeLayer(clusterRef.current);
+      }
+    };
   }, [featuredTrails, onTrailClick, onClusterClick]);
 
   // Highlight selected trail with special pin
@@ -322,8 +429,11 @@ export default function TrailMap({
   }, [highlightedTrails, selectedTrail]);
 
   return (
-    <div className="relative w-full h-full">
-      <div ref={mapContainer} className="w-full h-full" />
+    <div className="relative w-full h-full flex flex-col">
+      <div ref={mapContainer} className="w-full flex-1" />
+      <p className="text-xs text-gray-400 mt-1 px-2 select-none">
+        Map tiles: {mapAttribution}
+      </p>
       {loading && (
         <div className="absolute top-4 right-4 bg-white/95 backdrop-blur rounded-lg shadow-lg px-3 py-2 z-[1000] flex items-center gap-2">
           <Loader2 className="w-4 h-4 text-emerald-600 animate-spin" />
@@ -331,7 +441,7 @@ export default function TrailMap({
         </div>
       )}
       {/* Trail count overlay */}
-      <div className="absolute bottom-3 left-3 bg-white/90 backdrop-blur rounded-lg shadow px-3 py-1.5 z-[1000]">
+      <div className="absolute bottom-8 left-3 bg-white/90 backdrop-blur rounded-lg shadow px-3 py-1.5 z-[1000]">
         <span className="text-[11px] text-gray-600 font-medium">
           {featuredTrails.length} trails on map
         </span>

@@ -15,12 +15,42 @@ def retrieve_context(
     query: str,
     top_k: int = 3,
     location_managers: Optional[List[str]] = None,
+    source_filter: Optional[List[str]] = None,
+    region_filter: Optional[str] = None,
 ) -> List[Document]:
     """
     Retrieve top-k trail documents relevant to the user query.
     If location_managers is provided, fetch extra candidates and filter
     to prioritize trails from those managers.
+    If source_filter/region_filter provided, pre-filter FAISS candidates
+    to only matching docs before ranking.
     """
+    # --- source/region pre-filtering path ---
+    if source_filter or region_filter:
+        pool_size = min(top_k * 40, 300)
+        candidates = faiss_index.similarity_search(query, k=pool_size)
+        filtered = []
+        for d in candidates:
+            if source_filter and d.metadata.get("source") not in source_filter:
+                continue
+            if region_filter and d.metadata.get("region") != region_filter:
+                continue
+            filtered.append(d)
+        if len(filtered) >= top_k:
+            return filtered[:top_k]
+        # Fallback: if filters reduce to 0, return unfiltered + note
+        if not filtered:
+            fallback = faiss_index.similarity_search(query, k=top_k)
+            if fallback:
+                fallback[0].page_content = (
+                    "[Note: No trails found matching filters — showing general results]\n"
+                    + fallback[0].page_content
+                )
+            return fallback
+        # Partial match — return what we have
+        return filtered[:top_k]
+
+    # --- location_managers path (existing behavior, unchanged) ---
     if location_managers:
         from ai.services.geography import MANAGER_REGIONS, LOCATION_ALIASES
         import re
@@ -84,6 +114,20 @@ def format_context(documents: List[Document]) -> str:
     for i, doc in enumerate(documents, 1):
         meta = doc.metadata
         header = f"Trail {i}: {meta.get('name', 'Unknown')}"
+        # Source / Manager / Region — only include if non-null
+        source_line = ""
+        src = meta.get("source")
+        mgr = meta.get("manager")
+        rgn = meta.get("region")
+        parts = []
+        if src:
+            parts.append(f"Source: {src}")
+        if mgr:
+            parts.append(f"Manager: {mgr}")
+        if rgn:
+            parts.append(f"Region: {rgn}")
+        if parts:
+            source_line = "  " + " | ".join(parts)
         location = f"  Location: {meta.get('location', 'N/A')}"
         nearby = meta.get("nearby_city")
         if nearby:
@@ -92,8 +136,10 @@ def format_context(documents: List[Document]) -> str:
         distance = f"  Distance: {meta.get('distance_miles', 'N/A')} miles"
         elevation = f"  Elevation Gain: {meta.get('elevation_gain_ft', 'N/A')} ft"
         detail = f"  Details: {doc.page_content}"
-        sections.append(
-            "\n".join([header, location, difficulty, distance, elevation, detail])
-        )
+        lines = [header]
+        if source_line:
+            lines.append(source_line)
+        lines.extend([location, difficulty, distance, elevation, detail])
+        sections.append("\n".join(lines))
 
     return "\n\n".join(sections)

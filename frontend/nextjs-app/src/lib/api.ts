@@ -101,6 +101,9 @@ export interface MapTrail {
   surface?: string;
   avg_rating?: number;
   review_count: number;
+  hp_rating?: number;
+  hp_summary?: string;
+  hp_condition?: string;
 }
 
 export interface MapTrailsResponse {
@@ -119,10 +122,16 @@ export async function fetchFeaturedTrails(
   return res.json();
 }
 
+export interface ElevationPoint {
+  distance_mi: number;
+  elev_ft: number;
+}
+
 export interface TrailGeometry {
   name: string;
   feature_id?: number;
   coordinates: [number, number][]; // [lng, lat][]
+  elevation_profile?: ElevationPoint[];
 }
 
 export interface TrailheadPoint {
@@ -221,4 +230,138 @@ export async function fetchWeather(
   const res = await fetch(`${BASE}/api/weather?${params}`);
   if (!res.ok) throw new Error(`Weather fetch failed: ${res.status}`);
   return res.json();
+}
+
+export async function fetchTrailsByRegion(
+  region: string,
+  difficulty?: string,
+  source?: string,
+  limit: number = 50
+): Promise<Trail[]> {
+  const params = new URLSearchParams();
+  params.set("limit", String(limit));
+  if (difficulty) params.set("difficulty", difficulty);
+  if (source) params.set("source", source);
+  const res = await fetch(
+    `${BASE}/api/trails/by-region/${encodeURIComponent(region)}?${params}`
+  );
+  if (!res.ok) throw new Error("Failed to fetch trails by region");
+  return res.json();
+}
+
+export interface ConditionReport {
+  id: string;
+  trail_name: string;
+  condition: string;
+  note: string;
+  reported_at: string;
+}
+
+export async function fetchTrailConditions(
+  trailName: string
+): Promise<ConditionReport[]> {
+  try {
+    const res = await fetch(
+      `${BASE}/api/conditions/${encodeURIComponent(trailName)}`
+    );
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
+}
+
+export async function submitTrailCondition(
+  trailName: string,
+  condition: string,
+  note?: string
+): Promise<boolean> {
+  try {
+    const res = await fetch(`${BASE}/api/conditions/report`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        trail_name: trailName,
+        condition,
+        note: note || "",
+      }),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export interface WildlifeObservation {
+  name: string;
+  scientific: string;
+  observed_on: string;
+  photo_url: string | null;
+  iconic_taxon: string;
+}
+
+export async function fetchWildlifeNearTrail(
+  lat: number,
+  lng: number,
+  radiusMiles: number = 2
+): Promise<WildlifeObservation[]> {
+  try {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lng: String(lng),
+      radius: String(radiusMiles),
+      quality_grade: "research",
+      per_page: "12",
+      order_by: "observed_on",
+      order: "desc",
+    });
+    const res = await fetch(
+      `https://api.inaturalist.org/v1/observations?${params}`,
+      { signal: AbortSignal.timeout(8000) }
+    );
+    if (!res.ok) return [];
+    const data = await res.json();
+    const seen = new Set<string>();
+    const results: WildlifeObservation[] = [];
+    for (const obs of data.results) {
+      if (!obs.taxon) continue;
+      const name = obs.taxon.preferred_common_name || obs.taxon.name;
+      if (!name || seen.has(name)) continue;
+      seen.add(name);
+      results.push({
+        name,
+        scientific: obs.taxon.name || "",
+        observed_on: obs.observed_on || "",
+        photo_url: obs.taxon.default_photo?.square_url || null,
+        iconic_taxon: obs.taxon.iconic_taxon_name || "Unknown",
+      });
+      if (results.length >= 6) break;
+    }
+    return results;
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchNearbyTrails(
+  lat: number,
+  lng: number,
+  radiusMiles: number = 5,
+  excludeName?: string,
+  limit: number = 5
+): Promise<Trail[]> {
+  try {
+    const params = new URLSearchParams({
+      lat: String(lat),
+      lng: String(lng),
+      radius_miles: String(radiusMiles),
+      limit: String(limit),
+    });
+    if (excludeName) params.set("exclude_name", excludeName);
+    const res = await fetch(`${BASE}/api/trails/nearby?${params}`);
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
 }

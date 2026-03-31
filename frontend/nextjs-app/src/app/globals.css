@@ -147,3 +147,62 @@ html, body {
 .leaflet-container {
   -webkit-tap-highlight-color: transparent;
 }
+
+/* Leaflet layer control — styled to match app dark theme */
+.leaflet-control-layers {
+  background: rgba(15, 23, 42, 0.92);
+  color: #e2e8f0;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
+  padding: 8px 12px;
+  font-size: 13px;
+  min-width: 140px;
+}
+
+.leaflet-control-layers-toggle {
+  background-color: rgba(15, 23, 42, 0.92);
+}
+
+.leaflet-control-layers label {
+  color: #cbd5e1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 0;
+}
+
+.leaflet-control-layers label:hover {
+  color: #ffffff;
+}
+
+.leaflet-control-layers-separator {
+  border-top: 1px solid rgba(255, 255, 255, 0.15);
+  margin: 6px 0;
+}
+
+.leaflet-control-layers-base span,
+.leaflet-control-layers-overlays span {
+  color: #cbd5e1;
+}
+
+/* Custom cluster + trail pin icons */
+.leaflet-cluster-spiderfy-line {
+  stroke: rgba(255, 255, 255, 0.6) !important;
+  stroke-width: 1.5px !important;
+}
+
+.custom-cluster-icon,
+.custom-trail-icon {
+  background: transparent !important;
+  border: none !important;
+}
+
+.custom-trail-icon div:hover {
+  transform: rotate(-45deg) scale(1.2);
+  transition: transform 0.15s ease;
+}
+
+.scrollbar-hide::-webkit-scrollbar { display: none; }
+.scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }

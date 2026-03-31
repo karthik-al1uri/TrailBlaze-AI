@@ -27,6 +27,7 @@ from backend.app.routes.itineraries import router as itineraries_router
 from backend.app.routes.geometry import router as geometry_router
 from backend.app.routes.photos import router as photos_router
 from backend.app.routes.weather import router as weather_router
+from backend.app.routes.conditions import router as conditions_router
 
 
 @asynccontextmanager
@@ -68,3 +69,4 @@ app.include_router(itineraries_router)
 app.include_router(geometry_router)
 app.include_router(photos_router)
 app.include_router(weather_router)
+app.include_router(conditions_router)

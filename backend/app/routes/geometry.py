@@ -4,8 +4,10 @@ Returns GeoJSON-style coordinates for rendering on the frontend map.
 """
 
 import logging
+import math
 from typing import List, Optional
 
+import httpx
 import requests
 from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel
@@ -22,10 +24,16 @@ LAYER_TRAILS = 2
 LAYER_TRAILHEADS = 0
 
 
+class ElevationPoint(BaseModel):
+    distance_mi: float
+    elev_ft: float
+
+
 class TrailGeometry(BaseModel):
     name: str
     feature_id: Optional[int] = None
     coordinates: List[List[float]]  # [[lng, lat], ...]
+    elevation_profile: List[ElevationPoint] = []
 
 
 class TrailheadPoint(BaseModel):
@@ -120,6 +128,79 @@ def _fetch_trailheads_near(trail_name: str) -> List[TrailheadPoint]:
         return []
 
 
+USGS_ELEV_URL = "https://epqs.nationalmap.gov/v1/json"
+
+
+def _haversine_mi(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
+    """Haversine distance in miles."""
+    R = 3959.0
+    dlat = math.radians(lat2 - lat1)
+    dlng = math.radians(lng2 - lng1)
+    a = math.sin(dlat / 2) ** 2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlng / 2) ** 2
+    return R * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
+
+
+def _sample_points(coords: List[List[float]], n: int = 10) -> List[dict]:
+    """Sample n evenly-spaced points along a polyline. coords are [lng, lat]."""
+    if len(coords) < 2:
+        return []
+    # Build cumulative distance array
+    cum_dist = [0.0]
+    for i in range(1, len(coords)):
+        d = _haversine_mi(coords[i - 1][1], coords[i - 1][0], coords[i][1], coords[i][0])
+        cum_dist.append(cum_dist[-1] + d)
+    total = cum_dist[-1]
+    if total < 0.01:
+        return []
+    # Sample at even intervals
+    step = total / (n - 1) if n > 1 else total
+    samples = []
+    seg = 0
+    for i in range(n):
+        target = i * step
+        while seg < len(cum_dist) - 2 and cum_dist[seg + 1] < target:
+            seg += 1
+        seg_len = cum_dist[seg + 1] - cum_dist[seg]
+        if seg_len > 0:
+            frac = (target - cum_dist[seg]) / seg_len
+        else:
+            frac = 0
+        lat = coords[seg][1] + frac * (coords[seg + 1][1] - coords[seg][1])
+        lng = coords[seg][0] + frac * (coords[seg + 1][0] - coords[seg][0])
+        samples.append({"lat": lat, "lng": lng, "distance_mi": round(target, 2)})
+    return samples
+
+
+async def _fetch_elevation_profile(coords: List[List[float]]) -> List[ElevationPoint]:
+    """Fetch elevation for sampled points along a trail polyline using USGS API."""
+    samples = _sample_points(coords, 10)
+    if not samples:
+        return []
+    profile = []
+    try:
+        async with httpx.AsyncClient(timeout=5.0) as client:
+            for pt in samples:
+                try:
+                    r = await client.get(USGS_ELEV_URL, params={
+                        "x": pt["lng"], "y": pt["lat"],
+                        "wkid": 4326, "units": "Feet", "includeDate": "false",
+                    })
+                    data = r.json()
+                    elev = float(data.get("value", -1))
+                    if elev < -100:
+                        continue
+                    profile.append(ElevationPoint(
+                        distance_mi=pt["distance_mi"],
+                        elev_ft=round(elev, 0),
+                    ))
+                except Exception:
+                    continue
+    except Exception as e:
+        logger.warning(f"WARNING: USGS elevation API slow — skipping profile: {e}")
+        return []
+    return profile
+
+
 @router.get("", response_model=GeometryResponse)
 async def get_trail_geometries(
     names: str = Query(..., description="Comma-separated trail names"),
@@ -139,6 +220,9 @@ async def get_trail_geometries(
     for name in trail_names[:5]:  # Limit to 5 trails per request
         geom = _fetch_trail_geometry(name)
         if geom:
+            # Fetch elevation profile for the first trail only (to keep response fast)
+            if len(trails) == 0 and geom.coordinates:
+                geom.elevation_profile = await _fetch_elevation_profile(geom.coordinates)
             trails.append(geom)
 
         for th in _fetch_trailheads_near(name):

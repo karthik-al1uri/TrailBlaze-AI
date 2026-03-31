@@ -24,6 +24,8 @@ def _route_decision(state: TrailBlazeState) -> str:
         return "vector_agent"
     elif route == "weather":
         return "weather_agent"
+    elif route == "national_park":
+        return "vector_agent"  # national_park uses vector with NPS filters
     else:
         return "vector_agent"  # "both" starts with vector, then weather
 
@@ -64,7 +66,7 @@ def build_graph(faiss_index) -> StateGraph:
 
     # After vector agent: if route is "both", go to weather; otherwise synthesize
     def _after_vector(state: TrailBlazeState) -> str:
-        if state.get("route") == "both":
+        if state.get("route") in ("both", "national_park"):
             return "weather_agent"
         return "synthesizer"
 

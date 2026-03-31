@@ -1,24 +1,24 @@
 """
 OpenStreetMap Overpass API connector for Colorado hiking trails.
 
-Fetches ALL hiking trails in Colorado from OSM and upserts into MongoDB.
-This is the largest dataset — run LAST after NPS and USFS connectors.
+Fetches ALL named hiking trails in Colorado from OSM and upserts into
+MongoDB with 3-layer deduplication against existing COTREX/NPS/USFS data.
 
 Usage:
     python -m data-engineering.connectors.osm_overpass_connector
     # or from repo root:
     python data-engineering/connectors/osm_overpass_connector.py
 
-No API key required — public Overpass API. Be a good citizen: 2s delay.
+No API key required — public Overpass API.
 """
 
 import asyncio
-import hashlib
 import logging
 import math
 import os
 import sys
 import time
+from difflib import SequenceMatcher
 from typing import Dict, List, Optional, Tuple
 
 import requests
@@ -31,10 +31,18 @@ load_dotenv(_env_path)
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 
-OVERPASS_URL = "https://overpass-api.de/api/interpreter"
+OVERPASS_PRIMARY = "https://overpass-api.de/api/interpreter"
+OVERPASS_MIRROR = "https://overpass.kumi.systems/api/interpreter"
 
-# Colorado bounding box
-CO_BBOX = (37.0, -109.1, 41.0, -102.0)
+OVERPASS_QUERY = """
+[out:json][timeout:90];
+(
+  way["highway"="path"]["sac_scale"](37.0,-109.1,41.0,-102.0);
+  way["highway"="footway"]["trail_visibility"](37.0,-109.1,41.0,-102.0);
+  relation["route"="hiking"](37.0,-109.1,41.0,-102.0);
+);
+out geom;
+"""
 
 # SAC scale → difficulty mapping
 SAC_TO_DIFFICULTY = {
@@ -46,17 +54,16 @@ SAC_TO_DIFFICULTY = {
     "difficult_alpine_hiking": "hard",
 }
 
-# Region bounding boxes for Colorado sub-regions
+# Region bounding boxes: (name, min_lat, min_lng, max_lat, max_lng)
 REGIONS = [
-    ("Rocky Mountains",       40.1, -105.9, 40.7, -105.4),
-    ("Boulder",               39.9, -105.5, 40.1, -105.1),
-    ("Denver Foothills",      39.5, -105.4, 39.8, -105.0),
-    ("Front Range",           38.7, -105.2, 39.5, -104.6),
-    ("Central Mountains",     39.0, -107.2, 39.7, -106.0),
-    ("San Juan Mountains",    37.5, -108.0, 38.0, -107.0),
-    ("Western Slope",         38.5, -109.0, 39.5, -107.5),
-    ("Steamboat & North",     40.2, -107.0, 41.0, -106.0),
-    ("Southeast Colorado",    37.0, -105.5, 38.5, -102.0),
+    ("Rocky Mountains",    40.1, -105.9, 40.7, -105.4),
+    ("Boulder",            39.9, -105.4, 40.1, -105.0),
+    ("Denver Foothills",   39.6, -105.3, 39.9, -104.9),
+    ("Colorado Springs",   38.7, -105.0, 39.0, -104.6),
+    ("Aspen",              39.0, -107.0, 39.3, -106.6),
+    ("Telluride",          37.8, -108.0, 38.0, -107.6),
+    ("Durango",            37.2, -108.0, 37.4, -107.6),
+    ("Steamboat Springs",  40.4, -107.0, 40.6, -106.6),
 ]
 
 
@@ -68,71 +75,86 @@ def _get_region(lat: float, lng: float) -> str:
     return "Colorado"
 
 
-def _query_overpass() -> Dict:
-    """Query Overpass API for Colorado hiking trails."""
-    s, w, n, e = CO_BBOX
-    query = f"""
-    [out:json][timeout:120];
-    (
-      way["highway"="path"]["sac_scale"]({s},{w},{n},{e});
-      way["highway"="footway"]["name"]({s},{w},{n},{e});
-      relation["route"="hiking"]["name"]({s},{w},{n},{e});
-    );
-    out geom;
-    """
-
-    logger.info("Sending Overpass query (this may take 30-90 seconds)...")
-    for attempt in range(3):
+def _query_overpass() -> List[Dict]:
+    """Query Overpass API with automatic mirror fallback."""
+    for url, label in [(OVERPASS_PRIMARY, "primary"), (OVERPASS_MIRROR, "mirror")]:
         try:
-            resp = requests.post(
-                OVERPASS_URL,
-                data={"data": query},
-                timeout=150,
-            )
+            print(f"Sending query to Overpass API ({label})... This may take 60-120 seconds.\n"
+                  f"Please wait.")
+            t0 = time.time()
+            resp = requests.post(url, data={"data": OVERPASS_QUERY}, timeout=120)
+            elapsed = time.time() - t0
             resp.raise_for_status()
             data = resp.json()
             elements = data.get("elements", [])
-            logger.info(f"Overpass returned {len(elements)} elements")
-            return data
+            print(f"Response received in {elapsed:.1f}s. Found {len(elements)} elements total.")
+            return elements
         except requests.exceptions.Timeout:
-            logger.warning(f"Attempt {attempt+1}/3: Overpass timed out, retrying...")
-            time.sleep(10)
+            print(f"ERROR: Overpass API timed out on {label} server.")
+            if label == "primary":
+                print("Primary server failed. Retrying on mirror...")
+                time.sleep(5)
+                continue
+            else:
+                print("ERROR: Overpass API timed out.\n"
+                      "Options:\n"
+                      "  1. Try again in a few minutes\n"
+                      "  2. Use mirror: https://overpass.kumi.systems/api/interpreter\n"
+                      "  3. Split into N/S Colorado sub-queries\n"
+                      "Report this problem if it keeps failing.")
+                sys.exit(1)
         except Exception as e:
-            logger.warning(f"Attempt {attempt+1}/3 failed: {e}")
-            time.sleep(5 * (attempt + 1))
+            print(f"ERROR: Overpass {label} failed: {e}")
+            if label == "primary":
+                print("Primary server failed. Retrying on mirror...")
+                time.sleep(5)
+                continue
+            else:
+                print("Both Overpass servers failed. Exiting.")
+                sys.exit(1)
+    return []
 
-    logger.error("Failed to query Overpass after 3 attempts")
-    return {"elements": []}
+
+def _get_geometry(element: Dict) -> List[Dict]:
+    """Extract geometry points from a way or relation."""
+    geom = element.get("geometry", [])
+    if geom:
+        return [p for p in geom if "lat" in p and "lon" in p]
+    # For relations, collect member geometries
+    members = element.get("members", [])
+    pts = []
+    for m in members:
+        for p in m.get("geometry", []):
+            if "lat" in p and "lon" in p:
+                pts.append(p)
+    return pts
 
 
-def _compute_centroid_from_nodes(geometry: List[Dict]) -> Optional[Tuple[float, float]]:
+def _compute_centroid(geometry: List[Dict]) -> Optional[Tuple[float, float]]:
     """Compute centroid from OSM geometry nodes."""
     if not geometry:
         return None
-    lats = [n["lat"] for n in geometry if "lat" in n]
-    lngs = [n["lon"] for n in geometry if "lon" in n]
-    if not lats:
-        return None
-    return (round(sum(lats) / len(lats), 6), round(sum(lngs) / len(lngs), 6))
+    avg_lat = sum(p["lat"] for p in geometry) / len(geometry)
+    avg_lng = sum(p["lon"] for p in geometry) / len(geometry)
+    return (round(avg_lat, 6), round(avg_lng, 6))
 
 
-def _compute_length_miles(geometry: List[Dict]) -> Optional[float]:
-    """Estimate trail length in miles from geometry using Haversine."""
+def _haversine_miles(geometry: List[Dict]) -> Optional[float]:
+    """Compute trail length in miles using Haversine between consecutive points."""
     if not geometry or len(geometry) < 2:
         return None
-
-    total_km = 0
+    total_km = 0.0
     for i in range(len(geometry) - 1):
-        lat1, lon1 = math.radians(geometry[i]["lat"]), math.radians(geometry[i]["lon"])
-        lat2, lon2 = math.radians(geometry[i+1]["lat"]), math.radians(geometry[i+1]["lon"])
+        lat1 = math.radians(geometry[i]["lat"])
+        lon1 = math.radians(geometry[i]["lon"])
+        lat2 = math.radians(geometry[i + 1]["lat"])
+        lon2 = math.radians(geometry[i + 1]["lon"])
         dlat = lat2 - lat1
         dlon = lon2 - lon1
-        a = math.sin(dlat/2)**2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon/2)**2
-        c = 2 * math.asin(math.sqrt(a))
-        total_km += 6371 * c
-
+        a = math.sin(dlat / 2) ** 2 + math.cos(lat1) * math.cos(lat2) * math.sin(dlon / 2) ** 2
+        total_km += 6371 * 2 * math.asin(math.sqrt(a))
     miles = round(total_km * 0.621371, 2)
-    return miles if miles > 0.05 else None  # Skip very short segments
+    return miles if miles > 0.05 else None
 
 
 def _parse_element(element: Dict) -> Optional[Dict]:
@@ -142,40 +164,22 @@ def _parse_element(element: Dict) -> Optional[Dict]:
     if not name:
         return None
 
-    # Get geometry
-    geom = element.get("geometry", [])
-    if not geom:
-        # For relations, collect member geometries
-        members = element.get("members", [])
-        for m in members:
-            geom.extend(m.get("geometry", []))
-
-    centroid = _compute_centroid_from_nodes(geom)
+    geom = _get_geometry(element)
+    centroid = _compute_centroid(geom)
     if not centroid:
         return None
 
     lat, lng = centroid
-
-    # Verify Colorado bounds
     if not (37.0 <= lat <= 41.0 and -109.1 <= lng <= -102.0):
         return None
 
-    # Difficulty from sac_scale
     sac = tags.get("sac_scale", "").strip()
     difficulty = SAC_TO_DIFFICULTY.get(sac, "moderate")
-
-    # Surface
-    surface = tags.get("surface", "").strip().lower() or None
-
-    # Length
-    length_miles = _compute_length_miles(geom)
-
-    # Dogs
+    surface = tags.get("surface", "").strip().lower() or "unknown"
+    length_miles = _haversine_miles(geom)
     dogs_tag = tags.get("dog", tags.get("dogs", ""))
     dogs = "yes" if dogs_tag in ("yes", "leashed") else "unknown"
-
-    region = _get_region(lat, lng)
-    osm_id = f"{element['type']}/{element['id']}"
+    osm_id = str(element["id"])
 
     return {
         "name": name,
@@ -188,14 +192,19 @@ def _parse_element(element: Dict) -> Optional[Dict]:
         "motorcycle": False,
         "atv": False,
         "dogs": dogs,
-        "manager": tags.get("operator", ""),
-        "region": region,
+        "manager": "OpenStreetMap Contributors",
+        "region": _get_region(lat, lng),
         "source": "OSM",
         "osm_id": osm_id,
-        "url": f"https://www.openstreetmap.org/{osm_id}",
+        "url": f"https://www.openstreetmap.org/{element['type']}/{element['id']}",
         "lat": lat,
         "lng": lng,
     }
+
+
+def _name_similarity(a: str, b: str) -> float:
+    """Return 0-1 similarity ratio between two trail names."""
+    return SequenceMatcher(None, a.lower(), b.lower()).ratio()
 
 
 async def main():
@@ -208,94 +217,198 @@ async def main():
     db_name = os.getenv("MONGO_DB_NAME", "trailblaze")
     db = client[db_name]
 
-    # Fetch from Overpass
-    data = _query_overpass()
-    elements = data.get("elements", [])
+    # Show current DB state
+    current_total = await db.trails.count_documents({})
+    src_counts = {}
+    for src in ["cotrex", "NPS", "USFS", "OSM"]:
+        src_counts[src] = await db.trails.count_documents({"source": src})
+    print("Starting OSM Colorado trail ingestion...")
+    print(f"Current DB state: {current_total} trails across "
+          f"COTREX({src_counts['cotrex']})/NPS({src_counts['NPS']})/USFS({src_counts['USFS']})"
+          f"/OSM({src_counts['OSM']}) sources")
 
-    # Parse and deduplicate
-    logger.info("Parsing OSM elements...")
-    trail_map: Dict[str, Dict] = {}
-    skipped_unnamed = 0
-    skipped_no_geom = 0
+    # --- Fetch from Overpass ---
+    elements = _query_overpass()
+    if not elements:
+        print("No elements returned. Exiting.")
+        client.close()
+        return
+
+    # --- Parse named elements ---
+    named_count = 0
+    unnamed_count = 0
+    parsed_trails: List[Dict] = []
 
     for elem in elements:
-        parsed = _parse_element(elem)
-        if not parsed:
-            if not elem.get("tags", {}).get("name"):
-                skipped_unnamed += 1
-            else:
-                skipped_no_geom += 1
+        tags = elem.get("tags", {})
+        if not tags.get("name", "").strip():
+            unnamed_count += 1
             continue
+        named_count += 1
+        try:
+            parsed = _parse_element(elem)
+        except Exception:
+            continue
+        if parsed:
+            parsed_trails.append(parsed)
 
-        name = parsed["name"]
-        # Deduplicate by name + approximate centroid (within 0.01 degree)
-        key = f"{name}|{round(parsed['lat'],2)}|{round(parsed['lng'],2)}"
-        if key not in trail_map:
-            trail_map[key] = parsed
-        else:
-            existing = trail_map[key]
-            if (parsed.get("length_miles") or 0) > (existing.get("length_miles") or 0):
-                trail_map[key] = parsed
+    print(f"Named elements to process: {named_count} (skipping {unnamed_count} unnamed)")
 
-    trails = list(trail_map.values())
-    logger.info(f"Parsed {len(trails)} unique OSM trails (skipped {skipped_unnamed} unnamed, {skipped_no_geom} no geometry)")
+    # --- Build existing trail index for dedup ---
+    print("Loading existing trails for deduplication...")
+    existing_cursor = db.trails.find(
+        {},
+        {"name": 1, "source": 1, "osm_id": 1, "lat": 1, "lng": 1, "_id": 0},
+    )
+    existing_trails: List[Dict] = []
+    async for doc in existing_cursor:
+        existing_trails.append(doc)
 
-    # Upsert into MongoDB
-    logger.info("Upserting into MongoDB...")
+    # Also load centroids for coordinate matching
+    centroid_cursor = db.trail_centroids.find({}, {"name": 1, "lat": 1, "lng": 1, "_id": 0})
+    centroid_map: Dict[str, Tuple[float, float]] = {}
+    async for doc in centroid_cursor:
+        if doc.get("lat") and doc.get("lng"):
+            centroid_map[doc["name"]] = (doc["lat"], doc["lng"])
+
+    # Build lookup structures
+    existing_osm_ids = {doc.get("osm_id") for doc in existing_trails if doc.get("osm_id")}
+    existing_name_coords = set()
+    for doc in existing_trails:
+        name = doc.get("name", "")
+        coords = centroid_map.get(name)
+        if coords:
+            key = f"{name}|{round(coords[0], 2)}|{round(coords[1], 2)}"
+            existing_name_coords.add(key)
+
+    # Build list for fuzzy matching: (name_lower, lat, lng, name_orig, source)
+    fuzzy_index: List[Tuple[str, float, float, str, str]] = []
+    for doc in existing_trails:
+        name = doc.get("name", "")
+        coords = centroid_map.get(name)
+        if coords:
+            fuzzy_index.append((name.lower(), coords[0], coords[1], name, doc.get("source", "")))
+
+    print(f"Loaded {len(existing_trails)} existing trails, {len(centroid_map)} centroids for dedup")
+
+    # --- 3-layer dedup + collect upserts ---
     trail_ops = []
     centroid_ops = []
-    for t in trails:
-        lat = t.pop("lat")
-        lng = t.pop("lng")
+    dup_osm_id = 0
+    dup_name_coords = 0
+    dup_fuzzy = 0
+    errors = 0
+    upserted_count = 0
+
+    for i, t in enumerate(parsed_trails):
+        if (i + 1) % 200 == 0:
+            print(f"  Processing element {i + 1} of {len(parsed_trails)}: {t['name']}")
+
+        lat = t["lat"]
+        lng = t["lng"]
+
+        # Layer 1: exact osm_id match
+        if t["osm_id"] in existing_osm_ids:
+            dup_osm_id += 1
+            continue
+
+        # Layer 2: name + centroid within 0.01 degree
+        key = f"{t['name']}|{round(lat, 2)}|{round(lng, 2)}"
+        if key in existing_name_coords:
+            dup_name_coords += 1
+            continue
+
+        # Layer 3: fuzzy name match >85% within 0.05 degree
+        skip = False
+        name_lower = t["name"].lower()
+        for ex_name_lower, ex_lat, ex_lng, ex_name_orig, ex_source in fuzzy_index:
+            if abs(lat - ex_lat) < 0.05 and abs(lng - ex_lng) < 0.05:
+                sim = _name_similarity(t["name"], ex_name_orig)
+                if sim > 0.85:
+                    print(f"  Skipping OSM trail '{t['name']}' — likely duplicate of "
+                          f"existing '{ex_name_orig}' (source: {ex_source})")
+                    dup_fuzzy += 1
+                    skip = True
+                    break
+        if skip:
+            continue
+
+        # Not a duplicate — prepare upsert
+        lat_val = t.pop("lat")
+        lng_val = t.pop("lng")
+
         trail_ops.append(UpdateOne(
-            {"name": t["name"], "source": "OSM", "osm_id": t.get("osm_id")},
+            {"osm_id": t["osm_id"], "source": "OSM"},
             {"$set": t},
             upsert=True,
         ))
-        # Only add centroid if no existing centroid for this trail name
         centroid_ops.append(UpdateOne(
             {"name": t["name"]},
-            {"$setOnInsert": {"name": t["name"], "lat": lat, "lng": lng}},
+            {"$setOnInsert": {"name": t["name"], "lat": lat_val, "lng": lng_val}},
             upsert=True,
         ))
 
+        # Add to existing index so intra-batch dupes are caught
+        existing_osm_ids.add(t["osm_id"])
+        existing_name_coords.add(key)
+        fuzzy_index.append((name_lower, lat_val, lng_val, t["name"], "OSM"))
+
+    # --- Bulk write ---
     inserted = 0
     modified = 0
     if trail_ops:
+        total_chunks = (len(trail_ops) + 499) // 500
         for i in range(0, len(trail_ops), 500):
-            chunk = trail_ops[i:i+500]
+            chunk = trail_ops[i:i + 500]
             result = await db.trails.bulk_write(chunk)
             inserted += result.upserted_count
             modified += result.modified_count
-            logger.info(f"  Trails chunk {i//500+1}: upserted {result.upserted_count}, modified {result.modified_count}")
+            print(f"  Inserting batch {i // 500 + 1} of {total_chunks}...")
 
     if centroid_ops:
         for i in range(0, len(centroid_ops), 500):
-            chunk = centroid_ops[i:i+500]
-            result = await db.trail_centroids.bulk_write(chunk)
-            logger.info(f"  Centroids chunk {i//500+1}: upserted {result.upserted_count}")
+            chunk = centroid_ops[i:i + 500]
+            await db.trail_centroids.bulk_write(chunk)
 
-    # Check MongoDB size
-    total_osm = await db.trails.count_documents({"source": "OSM"})
+    print(f"\nUpserted {inserted} | Duplicate (osm_id): {dup_osm_id} | "
+          f"Duplicate (name+coords): {dup_name_coords} | "
+          f"Fuzzy duplicate: {dup_fuzzy} | Errors: {errors}")
+
+    # --- Summary with source breakdown ---
+    total_by_source = {}
+    for src in ["cotrex", "NPS", "USFS", "OSM"]:
+        total_by_source[src] = await db.trails.count_documents({"source": src})
     total_all = await db.trails.count_documents({})
+
     stats = await db.command("dbStats")
     storage_mb = stats.get("storageSize", 0) / (1024 * 1024)
 
     print("\n" + "=" * 60)
     print("OSM OVERPASS CONNECTOR — SUMMARY")
     print("=" * 60)
-    print(f"  Raw elements fetched:    {len(elements)}")
-    print(f"  Skipped (unnamed):       {skipped_unnamed}")
-    print(f"  Skipped (no geometry):   {skipped_no_geom}")
-    print(f"  Unique trails parsed:    {len(trails)}")
-    print(f"  New trails inserted:     {inserted}")
-    print(f"  Existing trails updated: {modified}")
-    print(f"  Total OSM trails in DB:  {total_osm}")
-    print(f"  Total trails in DB:      {total_all}")
-    print(f"  MongoDB storage:         {storage_mb:.1f} MB")
+    print(f"  Raw elements fetched:         {len(elements)}")
+    print(f"  Named elements:               {named_count}")
+    print(f"  Parsed (with geometry):        {len(parsed_trails)}")
+    print(f"  Duplicate (osm_id):            {dup_osm_id}")
+    print(f"  Duplicate (name+coords):       {dup_name_coords}")
+    print(f"  Fuzzy duplicate:               {dup_fuzzy}")
+    print(f"  New trails inserted:           {inserted}")
+    print(f"  Existing OSM trails updated:   {modified}")
+    print(f"  Errors:                        {errors}")
+    print()
+    print("  Trail counts by source:")
+    print(f"    COTREX:       {total_by_source['cotrex']}")
+    print(f"    NPS:          {total_by_source['NPS']}")
+    print(f"    USFS:         {total_by_source['USFS']}")
+    print(f"    OSM:          {total_by_source['OSM']}")
+    print(f"    TOTAL:        {total_all}")
+    print()
+    print(f"  MongoDB storage: {storage_mb:.1f} MB")
     if storage_mb > 400:
-        print("  ⚠️  WARNING: Approaching MongoDB M0 512MB limit!")
+        print("  WARNING: MongoDB M0 approaching 512MB limit.")
+        print(f"  Current: {storage_mb:.0f}MB. Consider pruning OSM geometry fields to save space.")
     print("=" * 60)
+    print("OSM ingestion complete.")
 
     client.close()
 

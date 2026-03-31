@@ -1,8 +1,11 @@
 """
-USDA Forest Service trail connector for Colorado national forests.
+USDA Forest Service trail connector for ALL Colorado national forests.
 
-Fetches trail data from the USFS ArcGIS MapServer and upserts into MongoDB.
-Covers: Arapaho & Roosevelt, White River, Pike & San Isabel national forests.
+Fetches trail data from the USFS EDW ArcGIS MapServer using a spatial
+query (Colorado bounding box) and upserts into MongoDB.
+
+Covers all Colorado NFs: Arapaho & Roosevelt, White River, Pike & San Isabel,
+Rio Grande, San Juan, Grand Mesa / Uncompahgre / Gunnison, Routt.
 
 Usage:
     python -m data-engineering.connectors.usfs_connector
@@ -13,6 +16,7 @@ No API key required — public USFS open data.
 """
 
 import asyncio
+import json
 import logging
 import os
 import sys
@@ -30,34 +34,45 @@ load_dotenv(_env_path)
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 
+# Correct USFS endpoint — EDW_TrailNFSPublish_01 (not EDW_TrailNFS_01)
 USFS_TRAILS_URL = (
     "https://apps.fs.usda.gov/arcx/rest/services/EDW"
     "/EDW_TrailNFSPublish_01/MapServer/0/query"
 )
 
-# Colorado Region 2 forests — ADMIN_ORG prefix 0202
-# 020201 = Arapaho & Roosevelt NF
-# 020203 = White River NF (Aspen, Vail, Breckenridge)
-# 020206 = Pike & San Isabel NF (Colorado Springs, South Park)
-CO_WHERE = "ADMIN_ORG LIKE '0202%'"
+# Colorado bounding box as ArcGIS geometry envelope (NAD83 / WKID 4269)
+CO_GEOMETRY = json.dumps({
+    "xmin": -109.1, "ymin": 37.0,
+    "xmax": -102.0, "ymax": 41.0,
+    "spatialReference": {"wkid": 4269},
+})
 
-USFS_OUT_FIELDS = [
-    "OBJECTID", "TRAIL_NAME", "TRAIL_CN", "TRAIL_CLASS", "TRAIL_SURFACE",
-    "SEGMENT_LENGTH", "ADMIN_ORG", "MANAGING_ORG",
-    "HIKER_PEDESTRIAN_MANAGED", "PACK_SADDLE_MANAGED", "BICYCLE_MANAGED",
-    "ALLOWED_TERRA_USE",
-]
+# Fields that actually exist on EDW_TrailNFSPublish_01
+USFS_OUT_FIELDS = ",".join([
+    "TRAIL_NAME", "TRAIL_NO", "TRAIL_CLASS", "TRAIL_SURFACE",
+    "SEGMENT_LENGTH", "GIS_MILES", "ADMIN_ORG", "MANAGING_ORG",
+    "HIKER_PEDESTRIAN_MANAGED", "PACK_SADDLE_MANAGED",
+    "BICYCLE_MANAGED", "MOTORCYCLE_MANAGED", "ATV_MANAGED",
+])
 
-PAGE_SIZE = 1000
+PAGE_SIZE = 500  # USFS server 500s on 2000 with geometry; 500 works reliably
 
-# Map ADMIN_ORG to forest name and region
-ORG_TO_FOREST = {
-    "020201": ("Arapaho & Roosevelt National Forest", "Rocky Mountains"),
-    "020203": ("White River National Forest", "Central Mountains"),
-    "020206": ("Pike & San Isabel National Forest", "Front Range"),
+# ADMIN_ORG 4-digit prefix → (forest name, region)
+# Region 2 (Rocky Mountain) Colorado forests
+ORG_TO_FOREST: Dict[str, Tuple[str, str]] = {
+    "0204": ("Grand Mesa / Uncompahgre / Gunnison NF", "Western Slope"),
+    "0206": ("Pike & San Isabel NF", "Front Range"),
+    "0209": ("Arapaho & Roosevelt NF", "Northern Colorado"),
+    "0210": ("Rio Grande NF", "Southern Colorado"),
+    "0212": ("Routt NF", "Northern Colorado"),
+    "0213": ("San Juan NF", "Southwest Colorado"),
+    "0215": ("White River NF", "Western Slope"),
 }
 
 # Map USFS trail class to difficulty
+# Class 1-2 = minimally developed → easy
+# Class 3 = moderately developed → moderate
+# Class 4-5 = highly developed (can be steep/technical) → hard
 CLASS_TO_DIFFICULTY = {
     "1": "easy",
     "2": "easy",
@@ -67,31 +82,52 @@ CLASS_TO_DIFFICULTY = {
 }
 
 
-def _fetch_page(offset: int = 0) -> Tuple[List[Dict], bool]:
-    """Fetch one page of USFS trail features."""
-    params = {
-        "where": CO_WHERE,
-        "outFields": ",".join(USFS_OUT_FIELDS),
+def _fetch_page(batch_num: int, offset: int = 0) -> Tuple[List[Dict], bool]:
+    """Fetch one page of USFS trail features using spatial query (POST)."""
+    # USFS ArcGIS requires POST for spatial envelope queries
+    data = {
+        "geometry": CO_GEOMETRY,
+        "geometryType": "esriGeometryEnvelope",
+        "spatialRel": "esriSpatialRelIntersects",
+        "outFields": USFS_OUT_FIELDS,
         "outSR": "4326",
         "returnGeometry": "true",
         "f": "json",
-        "resultRecordCount": PAGE_SIZE,
-        "resultOffset": offset,
+        "resultRecordCount": str(PAGE_SIZE),
+        "resultOffset": str(offset),
     }
-    for attempt in range(3):
+
+    for attempt in range(2):  # max 2 attempts (initial + 1 retry)
         try:
-            resp = requests.get(USFS_TRAILS_URL, params=params, timeout=60)
+            t0 = time.time()
+            resp = requests.post(USFS_TRAILS_URL, data=data, timeout=45)
+            elapsed = time.time() - t0
+            if elapsed > 20:
+                print(f"  (batch {batch_num} took {elapsed:.1f}s — USFS API is slow)")
             resp.raise_for_status()
-            data = resp.json()
-            if "error" in data:
-                logger.error(f"USFS API error: {data['error']}")
+            result = resp.json()
+            if "error" in result:
+                logger.error(f"USFS API error: {result['error']}")
                 return [], False
-            features = data.get("features", [])
-            exceeded = data.get("exceededTransferLimit", False)
+            features = result.get("features", [])
+            exceeded = result.get("exceededTransferLimit", False)
             return features, exceeded
+        except requests.exceptions.Timeout:
+            if attempt == 0:
+                print(f"WARNING: USFS API timed out on batch {batch_num}. Retrying once...")
+                time.sleep(10)
+            else:
+                print(f"ERROR: USFS API failed after retry on batch {batch_num}. Skipping batch and "
+                      f"continuing. If this keeps happening, the USFS server may be down — "
+                      f"report the problem and stop the script.")
+                return [], False
         except Exception as e:
-            logger.warning(f"Attempt {attempt+1}/3 failed: {e}")
-            time.sleep(3 * (attempt + 1))
+            if attempt == 0:
+                logger.warning(f"Batch {batch_num} attempt {attempt+1} failed: {e}. Retrying...")
+                time.sleep(10)
+            else:
+                print(f"ERROR: USFS API failed after retry on batch {batch_num}: {e}. Skipping.")
+                return [], False
     return [], False
 
 
@@ -107,6 +143,16 @@ def _compute_centroid(feature: Dict) -> Optional[Tuple[float, float]]:
     return (round(avg_lat, 6), round(avg_lng, 6))
 
 
+def _get_forest_info(admin_org: str) -> Tuple[str, str]:
+    """Map ADMIN_ORG code to (forest name, region) using 4-digit prefix."""
+    org = str(admin_org or "").strip()
+    prefix = org[:4]
+    if prefix in ORG_TO_FOREST:
+        return ORG_TO_FOREST[prefix]
+    # Fallback: unknown Colorado forest
+    return ("Colorado National Forest", "Colorado")
+
+
 def _parse_trail(feature: Dict) -> Optional[Dict]:
     """Parse a USFS trail feature into our trail schema."""
     attrs = feature.get("attributes", {})
@@ -118,38 +164,47 @@ def _parse_trail(feature: Dict) -> Optional[Dict]:
     if not centroid:
         return None
 
-    # Verify it's in Colorado bounds (lat 37-41, lng -109 to -102)
+    # Verify it's in Colorado bounds
     lat, lng = centroid
     if not (37.0 <= lat <= 41.0 and -109.1 <= lng <= -102.0):
         return None
 
-    admin_org = (attrs.get("ADMIN_ORG") or "")[:6]
-    forest_info = ORG_TO_FOREST.get(admin_org, ("National Forest", "Colorado"))
-    forest_name, region = forest_info
+    forest_name, region = _get_forest_info(attrs.get("ADMIN_ORG"))
 
     trail_class = str(attrs.get("TRAIL_CLASS") or "").strip()
     difficulty = CLASS_TO_DIFFICULTY.get(trail_class, "moderate")
 
-    segment_length = attrs.get("SEGMENT_LENGTH")
-    length_miles = round(float(segment_length), 2) if segment_length else None
+    # Use GIS_MILES (computed from geometry), fall back to SEGMENT_LENGTH
+    gis_miles = attrs.get("GIS_MILES")
+    seg_len = attrs.get("SEGMENT_LENGTH")
+    length_miles = None
+    if gis_miles and float(gis_miles) > 0:
+        length_miles = round(float(gis_miles), 2)
+    elif seg_len and float(seg_len) > 0:
+        length_miles = round(float(seg_len), 2)
 
     surface = (attrs.get("TRAIL_SURFACE") or "").strip().lower() or None
+    if surface == "native material":
+        surface = "dirt"
 
-    hiker = (attrs.get("HIKER_PEDESTRIAN_MANAGED") or "").strip().upper()
-    horse = (attrs.get("PACK_SADDLE_MANAGED") or "").strip().upper()
-    bike = (attrs.get("BICYCLE_MANAGED") or "").strip().upper()
+    # USFS uses date ranges (e.g. "06/01-09/15") or empty for managed uses
+    hiker = bool(attrs.get("HIKER_PEDESTRIAN_MANAGED"))
+    horse = bool(attrs.get("PACK_SADDLE_MANAGED"))
+    bike = bool(attrs.get("BICYCLE_MANAGED"))
+    motorcycle = bool(attrs.get("MOTORCYCLE_MANAGED"))
+    atv = bool(attrs.get("ATV_MANAGED"))
 
     return {
         "name": name,
         "difficulty": difficulty,
         "length_miles": length_miles,
         "surface": surface,
-        "hiking": hiker in ("Y", "YES"),
-        "horse": horse in ("Y", "YES"),
-        "bike": bike in ("Y", "YES"),
-        "motorcycle": False,
-        "atv": False,
-        "dogs": "yes-leash",
+        "hiking": hiker,
+        "horse": horse,
+        "bike": bike,
+        "motorcycle": motorcycle,
+        "atv": atv,
+        "dogs": "yes-leash",  # Generally allowed on-leash in national forests
         "manager": forest_name,
         "region": region,
         "source": "USFS",
@@ -169,42 +224,84 @@ async def main():
     db_name = os.getenv("MONGO_DB_NAME", "trailblaze")
     db = client[db_name]
 
-    # Fetch all Colorado USFS trails
-    logger.info("Fetching USFS Colorado National Forest trails...")
-    all_features = []
+    # --- Fetch all Colorado USFS trails ---
+    print("Starting USFS Colorado trail ingestion...")
+    all_features: List[Dict] = []
     offset = 0
+    batch_num = 0
+    script_start = time.time()
+
     while True:
-        features, exceeded = _fetch_page(offset)
+        batch_num += 1
+        print(f"Fetching batch {batch_num} (offset {offset})... [this may take up to 45s]")
+
+        features, exceeded = _fetch_page(batch_num, offset)
         if not features:
+            if exceeded:
+                # Empty response but more data — skip this batch
+                offset += PAGE_SIZE
+                continue
             break
+
         all_features.extend(features)
-        logger.info(f"  Fetched {len(all_features)} features so far...")
+        print(f"Batch {batch_num}: Got {len(features)} trails. Total fetched so far: {len(all_features)}")
+
         if not exceeded:
             break
-        offset += len(features)
-        time.sleep(2)
 
-    logger.info(f"Raw features fetched: {len(all_features)}")
+        offset += PAGE_SIZE
+        time.sleep(1)  # Rate-limit between paginated calls
 
-    # Parse and deduplicate by name (keep longest segment)
+        # Elapsed time warning
+        elapsed_min = (time.time() - script_start) / 60
+        if elapsed_min > 10:
+            print("WARNING: Script has been running for 10+ minutes. USFS may be "
+                  "throttling. Consider running again later.")
+
+    print(f"All batches done. Processing and upserting...")
+
+    # --- Parse and merge multi-segment trails ---
     trail_map: Dict[str, Dict] = {}
+    trail_segments: Dict[str, list] = defaultdict(list)
+    errors = 0
+
     for feat in all_features:
-        parsed = _parse_trail(feat)
+        try:
+            parsed = _parse_trail(feat)
+        except Exception as e:
+            errors += 1
+            continue
         if not parsed:
             continue
         name = parsed["name"]
+        trail_segments[name].append((
+            parsed["lat"], parsed["lng"], parsed.get("length_miles") or 0
+        ))
         if name not in trail_map:
             trail_map[name] = parsed
         else:
-            existing = trail_map[name]
-            if (parsed.get("length_miles") or 0) > (existing.get("length_miles") or 0):
-                trail_map[name] = parsed
+            # Keep the harder difficulty if segments differ
+            rank = {"easy": 0, "moderate": 1, "hard": 2}
+            if rank.get(parsed["difficulty"], 0) > rank.get(trail_map[name]["difficulty"], 0):
+                trail_map[name]["difficulty"] = parsed["difficulty"]
+
+    # Merge segment data: sum lengths, average centroids
+    for name, segs in trail_segments.items():
+        if name not in trail_map:
+            continue
+        total_len = round(sum(s[2] for s in segs), 2)
+        avg_lat = round(sum(s[0] for s in segs) / len(segs), 6)
+        avg_lng = round(sum(s[1] for s in segs) / len(segs), 6)
+        trail_map[name]["length_miles"] = total_len if total_len > 0 else trail_map[name].get("length_miles")
+        trail_map[name]["lat"] = avg_lat
+        trail_map[name]["lng"] = avg_lng
 
     trails = list(trail_map.values())
-    logger.info(f"Parsed {len(trails)} unique USFS trails")
+    skipped_noname = len(all_features) - sum(len(s) for s in trail_segments.values())
+    print(f"Parsed {len(trails)} unique trails from {len(all_features)} segments "
+          f"({skipped_noname} unnamed/skipped, {errors} errors)")
 
-    # Upsert into MongoDB
-    logger.info("Upserting into MongoDB...")
+    # --- Upsert into MongoDB ---
     trail_ops = []
     centroid_ops = []
     for t in trails:
@@ -224,20 +321,20 @@ async def main():
     inserted = 0
     modified = 0
     if trail_ops:
+        total_chunks = (len(trail_ops) + 499) // 500
         for i in range(0, len(trail_ops), 500):
             chunk = trail_ops[i:i+500]
             result = await db.trails.bulk_write(chunk)
             inserted += result.upserted_count
             modified += result.modified_count
-            logger.info(f"  Trails chunk {i//500+1}: upserted {result.upserted_count}, modified {result.modified_count}")
+            print(f"  Inserting batch {i//500+1} of {total_chunks}...")
 
     if centroid_ops:
         for i in range(0, len(centroid_ops), 500):
             chunk = centroid_ops[i:i+500]
-            result = await db.trail_centroids.bulk_write(chunk)
-            logger.info(f"  Centroids chunk {i//500+1}: upserted {result.upserted_count}, modified {result.modified_count}")
+            await db.trail_centroids.bulk_write(chunk)
 
-    # Summary
+    # --- Summary ---
     total_usfs = await db.trails.count_documents({"source": "USFS"})
     total_all = await db.trails.count_documents({})
 
@@ -248,15 +345,18 @@ async def main():
     print("\n" + "=" * 60)
     print("USFS CONNECTOR — SUMMARY")
     print("=" * 60)
-    print(f"  Raw features fetched:    {len(all_features)}")
-    print(f"  Unique trails parsed:    {len(trails)}")
-    print(f"  New trails inserted:     {inserted}")
-    print(f"  Existing trails updated: {modified}")
-    print(f"  Total USFS trails in DB: {total_usfs}")
-    print(f"  Total trails in DB:      {total_all}")
-    print(f"  MongoDB storage:         {storage_mb:.1f} MB")
+    print(f"  Trails fetched from USFS: {len(all_features)} segments")
+    print(f"  Unique trails parsed:     {len(trails)}")
+    print(f"  New trails inserted:      {inserted}")
+    print(f"  Existing trails updated:  {modified}")
+    print(f"  Duplicates skipped:       {skipped_noname}")
+    print(f"  Errors:                   {errors}")
+    print(f"  Total USFS trails in DB:  {total_usfs}")
+    print(f"  Total trails in DB:       {total_all}")
+    print(f"  MongoDB storage:          {storage_mb:.1f} MB")
     if storage_mb > 400:
-        print("  ⚠️  WARNING: Approaching MongoDB M0 512MB limit!")
+        print("  WARNING: MongoDB M0 free tier is approaching 512MB limit. "
+              "Consider pruning OSM data or upgrading tier.")
     print("=" * 60)
 
     client.close()

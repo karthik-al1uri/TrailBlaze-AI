@@ -33,12 +33,31 @@ def _get_llm() -> ChatOpenAI:
 # Node 1: Router — classifies the query intent
 # ---------------------------------------------------------------------------
 
+# Keywords that trigger national_park intent (case-insensitive)
+_NP_KEYWORDS = [
+    "rocky mountain national park", "rmnp", "estes park",
+    "national park", "bear lake", "trail ridge",
+    "longs peak", "hallett peak",
+]
+
+
 def router_agent(state: TrailBlazeState) -> Dict[str, Any]:
     """
     Classify the user query to determine routing.
     Uses conversation history for context on follow-up queries.
-    Returns route: 'trail', 'weather', or 'both'.
+    Returns route: 'trail', 'weather', 'both', or 'national_park'.
     """
+    query_lower = state["user_query"].lower()
+
+    # Check for national park keywords BEFORE LLM call
+    for kw in _NP_KEYWORDS:
+        if kw in query_lower:
+            return {
+                "route": "national_park",
+                "source_filter": ["NPS"],
+                "region_filter": "Rocky Mountains",
+            }
+
     llm = _get_llm()
 
     history_context = ""
@@ -79,15 +98,28 @@ def vector_agent(state: TrailBlazeState, faiss_index) -> Dict[str, Any]:
     """
     Retrieve trail documents from FAISS and format them as context.
     Uses location-aware filtering when the user mentions a specific Colorado area.
+    Passes source_filter/region_filter from state when set by router.
     """
     from ai.rag.retriever import retrieve_context, format_context
     from ai.services.geography import resolve_location_managers
 
-    location_managers = resolve_location_managers(state["user_query"])
-    docs = retrieve_context(
-        faiss_index, state["user_query"], top_k=3,
-        location_managers=location_managers if location_managers else None,
-    )
+    source_filter = state.get("source_filter")
+    region_filter = state.get("region_filter")
+
+    # If router set explicit filters (e.g. national_park), use those
+    if source_filter or region_filter:
+        docs = retrieve_context(
+            faiss_index, state["user_query"], top_k=3,
+            source_filter=source_filter,
+            region_filter=region_filter,
+        )
+    else:
+        # Existing location_managers path
+        location_managers = resolve_location_managers(state["user_query"])
+        docs = retrieve_context(
+            faiss_index, state["user_query"], top_k=3,
+            location_managers=location_managers if location_managers else None,
+        )
     context = format_context(docs)
     return {"retrieved_docs": docs, "trail_context": context}
 

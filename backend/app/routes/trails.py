@@ -32,6 +32,9 @@ class MapTrail(BaseModel):
     surface: Optional[str] = None
     avg_rating: Optional[float] = None
     review_count: int = 0
+    hp_rating: Optional[float] = None
+    hp_summary: Optional[str] = None
+    hp_condition: Optional[str] = None
 
 
 class MapTrailsResponse(BaseModel):
@@ -41,10 +44,10 @@ class MapTrailsResponse(BaseModel):
 
 @router.get("/featured", response_model=MapTrailsResponse)
 async def get_featured_trails(
-    limit: int = Query(2000, ge=1, le=5000),
+    limit: int = Query(10000, ge=1, le=10000),
     difficulty: Optional[str] = Query(None),
 ):
-    """Return ALL trails with REAL coordinates from cached COTREX centroids."""
+    """Return ALL trails with coordinates from cached centroids."""
     from ai.services.geography import get_region_for_manager
 
     db = get_db()
@@ -54,7 +57,7 @@ async def get_featured_trails(
     if difficulty:
         query["difficulty"] = difficulty
 
-    cursor = db.trails.find(query, {"_id": 0}).sort("elevation_gain_ft", -1).limit(limit)
+    cursor = db.trails.find(query, {"_id": 0}).limit(limit)
     raw = await cursor.to_list(length=limit)
 
     # Batch-load cached COTREX centroids for all trail names
@@ -100,6 +103,9 @@ async def get_featured_trails(
             surface=t.get("surface"),
             avg_rating=round(avg, 1) if avg else None,
             review_count=len(reviews),
+            hp_rating=t.get("hp_rating"),
+            hp_summary=t.get("hp_summary"),
+            hp_condition=t.get("hp_condition"),
         ))
 
     # Filter to only trails that have coordinates
@@ -149,14 +155,87 @@ async def list_trails(
     )
 
 
-@router.get("/{cotrex_fid}", response_model=TrailResponse)
-async def get_trail(cotrex_fid: int):
-    """Get a single trail by its COTREX FID."""
+@router.get("/nearby")
+async def get_nearby_trails(
+    lat: float,
+    lng: float,
+    radius_miles: float = 5.0,
+    limit: int = 5,
+    exclude_name: Optional[str] = None,
+):
+    """Returns trails within radius_miles of lat/lng using trail_centroids collection."""
+    from math import radians, sin, cos, sqrt, atan2
+
+    deg_radius = radius_miles / 69.0
     db = get_db()
-    trail = await db.trails.find_one({"cotrex_fid": cotrex_fid}, {"_id": 0})
-    if not trail:
-        raise HTTPException(status_code=404, detail="Trail not found")
-    return TrailResponse(**trail)
+
+    # Query centroids collection for nearby coordinates
+    centroid_query: dict = {
+        "lat": {"$gte": lat - deg_radius, "$lte": lat + deg_radius},
+        "lng": {"$gte": lng - deg_radius, "$lte": lng + deg_radius},
+    }
+    if exclude_name:
+        centroid_query["name"] = {"$ne": exclude_name}
+
+    centroid_cursor = db.trail_centroids.find(centroid_query, {"_id": 0}).limit(limit * 5)
+    centroids = await centroid_cursor.to_list(length=limit * 5)
+
+    if not centroids:
+        return []
+
+    def haversine(lat1, lng1, lat2, lng2):
+        R = 3959  # Earth radius in miles
+        dlat = radians(lat2 - lat1)
+        dlng = radians(lng2 - lng1)
+        a = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlng / 2) ** 2
+        return R * 2 * atan2(sqrt(a), sqrt(1 - a))
+
+    # Filter by actual haversine distance and sort
+    nearby_centroids = []
+    for c in centroids:
+        dist = haversine(lat, lng, c["lat"], c["lng"])
+        if dist <= radius_miles:
+            nearby_centroids.append({"name": c["name"], "lat": c["lat"], "lng": c["lng"], "dist": round(dist, 1)})
+    nearby_centroids.sort(key=lambda x: x["dist"])
+    nearby_centroids = nearby_centroids[:limit]
+
+    if not nearby_centroids:
+        return []
+
+    # Fetch full trail docs for the nearby names
+    names = [c["name"] for c in nearby_centroids]
+    trail_cursor = db.trails.find({"name": {"$in": names}}, {"_id": 0})
+    trail_docs = await trail_cursor.to_list(length=len(names))
+    trail_map = {t["name"]: t for t in trail_docs}
+
+    # Build response with distance field as plain dicts
+    results = []
+    for c in nearby_centroids:
+        t = trail_map.get(c["name"])
+        if t:
+            resp = TrailResponse(**t).model_dump()
+            resp["distance_from_here_miles"] = c["dist"]
+            results.append(resp)
+    return results
+
+
+@router.get("/by-region/{region}")
+async def get_trails_by_region(
+    region: str,
+    difficulty: Optional[str] = None,
+    limit: int = 50,
+    source: Optional[str] = None,
+):
+    """Return trails filtered by region, with optional difficulty and source filters."""
+    db = get_db()
+    query: dict = {"region": region}
+    if difficulty:
+        query["difficulty"] = difficulty
+    if source:
+        query["source"] = source
+    cursor = db.trails.find(query, {"_id": 0}).limit(limit)
+    trails = await cursor.to_list(length=limit)
+    return [TrailResponse(**t) for t in trails]
 
 
 @router.get("/search/{name}", response_model=TrailListResponse)
@@ -180,6 +259,16 @@ async def search_trails_by_name(
         page=page,
         page_size=page_size,
     )
+
+
+@router.get("/{cotrex_fid}", response_model=TrailResponse)
+async def get_trail(cotrex_fid: int):
+    """Get a single trail by its COTREX FID."""
+    db = get_db()
+    trail = await db.trails.find_one({"cotrex_fid": cotrex_fid}, {"_id": 0})
+    if not trail:
+        raise HTTPException(status_code=404, detail="Trail not found")
+    return TrailResponse(**trail)
 
 
 # --- Trailheads ---

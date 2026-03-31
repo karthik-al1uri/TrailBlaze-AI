@@ -85,7 +85,7 @@ def _trail_to_document(trail: Dict[str, Any]) -> Document:
     region = get_region_for_manager(manager)
     metadata = {
         "name": trail.get("name", "Unknown"),
-        "location": region[0] if region else trail.get("manager", "Colorado"),
+        "location": region[0] if region else trail.get("region") or trail.get("manager", "Colorado"),
         "nearby_city": region[1] if region else "",
         "lat": region[2] if region else None,
         "lng": region[3] if region else None,
@@ -97,6 +97,8 @@ def _trail_to_document(trail: Dict[str, Any]) -> Document:
         "bike": trail.get("bike"),
         "dogs": trail.get("dogs"),
         "manager": manager,
+        "source": trail.get("source"),
+        "region": trail.get("region"),
     }
     return Document(page_content=text, metadata=metadata)
 
@@ -112,7 +114,7 @@ async def initialize_ai():
     db = get_db()
 
     cursor = db.trails.find({}, {"_id": 0})
-    trails = await cursor.to_list(length=5000)
+    trails = await cursor.to_list(length=10000)
     logger.info(f"Loaded {len(trails)} trails from MongoDB.")
 
     if not trails:
@@ -156,6 +158,8 @@ async def run_query(
         "retrieved_docs": [],
         "trail_context": "",
         "weather_context": "",
+        "source_filter": None,
+        "region_filter": None,
         "answer": "",
     }
 

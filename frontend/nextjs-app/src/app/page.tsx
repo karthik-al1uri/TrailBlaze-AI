@@ -5,8 +5,9 @@ import dynamic from "next/dynamic";
 import ChatPanel from "@/components/ChatPanel";
 import TrailCards from "@/components/TrailCards";
 import TrailDetail from "@/components/TrailDetail";
+import ClusterDrawer from "@/components/ClusterDrawer";
 import { MessageSquare, X, Mountain, Search, MapPin } from "lucide-react";
-import { fetchFeaturedTrails, type TrailReference, type MapTrail } from "@/lib/api";
+import { fetchFeaturedTrails, fetchTrailsByRegion, type TrailReference, type MapTrail } from "@/lib/api";
 
 const TrailMap = dynamic(() => import("@/components/TrailMap"), { ssr: false });
 
@@ -20,10 +21,24 @@ export default function Home() {
   const [chatOpen, setChatOpen] = useState(false);
   const [filterDifficulty, setFilterDifficulty] = useState<string | undefined>();
   const [searchQuery, setSearchQuery] = useState("");
+  const [drawerTrails, setDrawerTrails] = useState<MapTrail[]>([]);
+  const [drawerOpen, setDrawerOpen] = useState(false);
+  const [activeRegion, setActiveRegion] = useState<string | null>(null);
+  const [mapBounds, setMapBounds] = useState<[[number, number], [number, number]] | null>(null);
+
+  const REGION_BOUNDS: Record<string, [[number, number], [number, number]]> = {
+    "Rocky Mountains":   [[40.1, -105.9], [40.7, -105.4]],
+    "Boulder":           [[39.9, -105.4], [40.1, -105.0]],
+    "Denver Foothills":  [[39.6, -105.3], [39.9, -104.9]],
+    "Colorado Springs":  [[38.7, -105.0], [39.0, -104.6]],
+    "Aspen":             [[39.0, -107.0], [39.3, -106.6]],
+    "Telluride":         [[37.8, -108.0], [38.0, -107.6]],
+    "Steamboat Springs": [[40.4, -107.0], [40.6, -106.6]],
+  };
 
   // Load ALL trails on mount and when filter changes
   useEffect(() => {
-    fetchFeaturedTrails(2000, filterDifficulty)
+    fetchFeaturedTrails(10000, filterDifficulty)
       .then((res) => setFeaturedTrails(res.trails))
       .catch(() => {});
   }, [filterDifficulty]);
@@ -59,11 +74,48 @@ export default function Home() {
     setSelectedTrail(trail);
   }, []);
 
-  // When a cluster is clicked on the map — show those trails in sidebar
+  // When a cluster is clicked on the map — show drawer for small, sidebar for large
   const handleClusterClick = useCallback((trails: MapTrail[]) => {
-    setClusterTrails(trails);
-    setSelectedTrail(null);
+    if (trails.length <= 5) {
+      setDrawerTrails(trails);
+      setDrawerOpen(true);
+    } else {
+      setClusterTrails(trails);
+      setSelectedTrail(null);
+    }
   }, []);
+
+  const handleRegionClick = async (region: string) => {
+    if (activeRegion === region) {
+      setActiveRegion(null);
+      setMapBounds([[37.0, -109.1], [41.0, -102.0]]);
+      fetchFeaturedTrails(10000, filterDifficulty)
+        .then((res) => setFeaturedTrails(res.trails))
+        .catch(() => {});
+    } else {
+      setActiveRegion(region);
+      setMapBounds(REGION_BOUNDS[region]);
+      try {
+        const trails = await fetchTrailsByRegion(
+          region,
+          filterDifficulty || undefined,
+          undefined,
+          200
+        );
+        setFeaturedTrails(trails.map((t) => ({
+          name: t.name,
+          difficulty: t.difficulty,
+          length_miles: t.length_miles,
+          elevation_gain_ft: t.elevation_gain_ft,
+          manager: t.manager,
+          review_count: 0,
+        })));
+      } catch (err) {
+        console.error("Failed to fetch region trails:", err);
+      }
+    }
+    setClusterTrails(null);
+  };
 
   // The trails to display in sidebar
   const sidebarTrails = clusterTrails
@@ -97,6 +149,26 @@ export default function Home() {
           >
             <MessageSquare className="w-5 h-5" />
           </button>
+        </div>
+
+        {/* Browse by Region */}
+        <div className="px-3 pt-2.5 pb-1 border-b border-gray-100">
+          <p className="text-[10px] text-gray-400 uppercase tracking-wider mb-1.5">Browse by Region</p>
+          <div className="flex flex-wrap gap-1.5 pb-1.5">
+            {Object.keys(REGION_BOUNDS).map((region) => (
+              <button
+                key={region}
+                onClick={() => handleRegionClick(region)}
+                className={`px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors border cursor-pointer ${
+                  activeRegion === region
+                    ? "bg-emerald-700 border-emerald-700 text-white"
+                    : "bg-transparent border-gray-300 text-gray-500 hover:border-emerald-600 hover:text-emerald-700"
+                }`}
+              >
+                {region}
+              </button>
+            ))}
+          </div>
         </div>
 
         {/* Search + Filters */}
@@ -180,6 +252,7 @@ export default function Home() {
           highlightedTrails={highlightedTrails}
           onTrailClick={handleMapPinClick}
           onClusterClick={handleClusterClick}
+          mapBounds={mapBounds}
         />
       </div>
 
@@ -188,6 +261,7 @@ export default function Home() {
         <TrailDetail
           trail={selectedTrail}
           onClose={() => setSelectedTrail(null)}
+          onTrailClick={(t) => setSelectedTrail(t)}
         />
       )}
 
@@ -214,6 +288,16 @@ export default function Home() {
           </div>
         </div>
       )}
+      {/* Cluster Drawer for small clusters */}
+      <ClusterDrawer
+        trails={drawerTrails}
+        isOpen={drawerOpen}
+        onTrailSelect={(trail) => {
+          setSelectedTrail(trail);
+          setDrawerOpen(false);
+        }}
+        onClose={() => setDrawerOpen(false)}
+      />
     </div>
   );
 }

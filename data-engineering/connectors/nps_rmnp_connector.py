@@ -47,12 +47,15 @@ RMNP_TRAILHEADS_URL = (
 PAGE_SIZE = 1000
 
 # Difficulty mapping from NPS trail class
+# Class 1/2 = minimally developed (backcountry) → hard
+# Class 3 = developed → moderate
+# Class 4/5 = highly/fully developed (paved, boardwalk) → easy
 TRLCLASS_TO_DIFFICULTY = {
-    "Class 1": "easy",
-    "Class 2": "easy",
+    "Class 1": "hard",
+    "Class 2": "hard",
     "Class 3": "moderate",
-    "Class 4": "hard",
-    "Class 5": "hard",
+    "Class 4": "easy",
+    "Class 5": "easy",
 }
 
 
@@ -69,7 +72,12 @@ def _fetch_page(url: str, offset: int = 0) -> Tuple[List[Dict], bool]:
     }
     for attempt in range(3):
         try:
+            t0 = time.time()
             resp = requests.get(url, params=params, timeout=30)
+            elapsed = time.time() - t0
+            if elapsed > 15:
+                print(f"WARNING: NPS API is taking too long — responded in {elapsed:.1f}s. "
+                      f"If this continues past 60s, press Ctrl+C and report the issue.")
             resp.raise_for_status()
             data = resp.json()
             if "error" in data:
@@ -78,6 +86,11 @@ def _fetch_page(url: str, offset: int = 0) -> Tuple[List[Dict], bool]:
             features = data.get("features", [])
             exceeded = data.get("exceededTransferLimit", False)
             return features, exceeded
+        except requests.exceptions.Timeout:
+            print(f"WARNING: NPS API is taking too long — possible timeout or rate limit. "
+                  f"Waited 30s. If this continues past 60s, press Ctrl+C and report the issue.")
+            logger.warning(f"Attempt {attempt+1}/3 timed out after 30s")
+            time.sleep(2 * (attempt + 1))
         except Exception as e:
             logger.warning(f"Attempt {attempt+1}/3 failed: {e}")
             time.sleep(2 * (attempt + 1))
@@ -191,23 +204,45 @@ async def main():
     raw_features = _fetch_all(RMNP_TRAILS_URL)
     logger.info(f"Raw features fetched: {len(raw_features)}")
 
-    # Parse and deduplicate by name (take longest segment if duplicates)
-    trail_map: Dict[str, Dict] = {}
+    # Parse and merge multi-segment trails (sum lengths, average centroids)
+    trail_map: Dict[str, Dict] = {}       # name -> merged trail doc
+    trail_segments: Dict[str, list] = defaultdict(list)  # name -> [(lat,lng,length), ...]
+    errors = 0
     for feat in raw_features:
-        parsed = _parse_trail(feat)
+        try:
+            parsed = _parse_trail(feat)
+        except Exception as e:
+            logger.warning(f"Error parsing feature: {e}")
+            errors += 1
+            continue
         if not parsed:
             continue
         name = parsed["name"]
+        trail_segments[name].append((
+            parsed["lat"], parsed["lng"], parsed.get("length_miles") or 0
+        ))
         if name not in trail_map:
             trail_map[name] = parsed
         else:
-            # Keep the longer segment
-            existing = trail_map[name]
-            if (parsed.get("length_miles") or 0) > (existing.get("length_miles") or 0):
-                trail_map[name] = parsed
+            # Keep the harder difficulty if segments differ
+            rank = {"easy": 0, "moderate": 1, "hard": 2}
+            if rank.get(parsed["difficulty"], 0) > rank.get(trail_map[name]["difficulty"], 0):
+                trail_map[name]["difficulty"] = parsed["difficulty"]
+
+    # Merge segment data: sum lengths, average centroids
+    for name, segs in trail_segments.items():
+        if name not in trail_map:
+            continue
+        total_len = round(sum(s[2] for s in segs), 2)
+        avg_lat = round(sum(s[0] for s in segs) / len(segs), 6)
+        avg_lng = round(sum(s[1] for s in segs) / len(segs), 6)
+        trail_map[name]["length_miles"] = total_len if total_len > 0 else trail_map[name].get("length_miles")
+        trail_map[name]["lat"] = avg_lat
+        trail_map[name]["lng"] = avg_lng
 
     trails = list(trail_map.values())
-    logger.info(f"Parsed {len(trails)} unique RMNP trails")
+    skipped = len(raw_features) - sum(len(s) for s in trail_segments.values()) 
+    logger.info(f"Parsed {len(trails)} unique RMNP trails from {len(raw_features)} segments ({skipped} skipped, {errors} errors)")
 
     # --- Upsert into MongoDB ---
     logger.info("Upserting into MongoDB...")
@@ -262,11 +297,12 @@ async def main():
     print("\n" + "=" * 60)
     print("NPS RMNP CONNECTOR — SUMMARY")
     print("=" * 60)
-    print(f"  Raw features fetched:    {len(raw_features)}")
+    print(f"  Trails fetched from NPS: {len(raw_features)} segments")
     print(f"  Unique trails parsed:    {len(trails)}")
     print(f"  New trails inserted:     {inserted}")
     print(f"  Existing trails updated: {modified}")
-    print(f"  Skipped (duplicates):    {len(raw_features) - len(trails)}")
+    print(f"  Duplicates skipped:      {len(raw_features) - sum(len(s) for s in trail_segments.values())}")
+    print(f"  Errors:                  {errors}")
     print(f"  Trailheads fetched:      {len(th_features)}")
     print(f"  Total NPS trails in DB:  {total_trails}")
     print(f"  Total centroids in DB:   {total_centroids}")

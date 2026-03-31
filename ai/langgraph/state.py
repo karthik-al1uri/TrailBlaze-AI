@@ -29,5 +29,9 @@ class TrailBlazeState(TypedDict):
     # Weather context from Open-Meteo API
     weather_context: str
 
+    # Optional filters for source/region-scoped retrieval
+    source_filter: Optional[List[str]]
+    region_filter: Optional[str]
+
     # Final synthesized answer
     answer: str
