@@ -10,6 +10,7 @@ class ChatRequest(BaseModel):
     """User chat query sent to the AI pipeline."""
     query: str = Field(..., min_length=1, max_length=1000)
     session_id: Optional[str] = None
+    language: Optional[str] = Field("en", description="Response language: 'en' or 'es'")
 
 
 class TrailReference(BaseModel):

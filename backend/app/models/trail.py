@@ -50,6 +50,9 @@ class TrailResponse(BaseModel):
     hp_url: Optional[str] = None
     osm_id: Optional[str] = None
     nps_id: Optional[str] = None
+    trailblaze_score: Optional[float] = None
+    wildlife_alert: Optional[bool] = None
+    wildlife_alert_species: Optional[List[str]] = None
 
     model_config = ConfigDict(from_attributes=True)
 

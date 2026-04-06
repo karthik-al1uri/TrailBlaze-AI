@@ -7,8 +7,13 @@ export interface TrailReference {
   name: string;
   difficulty?: string;
   length_miles?: number;
+  elevation_gain_ft?: number;
+  surface?: string;
   location?: string;
   nearby_city?: string;
+  trailblaze_score?: number;
+  wildlife_alert?: boolean;
+  wildlife_alert_species?: string[];
 }
 
 export interface ChatResponse {
@@ -36,6 +41,9 @@ export interface Trail {
   dogs?: string;
   manager?: string;
   reviews?: { text: string; rating: number; source: string }[];
+  trailblaze_score?: number;
+  wildlife_alert?: boolean;
+  wildlife_alert_species?: string[];
 }
 
 export interface TrailListResponse {
@@ -49,12 +57,13 @@ const BASE = "";
 
 export async function sendChat(
   query: string,
-  sessionId?: string
+  sessionId?: string,
+  language: string = "en"
 ): Promise<ChatResponse> {
   const res = await fetch(`${BASE}/api/chat`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ query, session_id: sessionId }),
+    body: JSON.stringify({ query, session_id: sessionId, language }),
   });
   if (!res.ok) throw new Error(`Chat failed: ${res.status}`);
   return res.json();
@@ -86,6 +95,107 @@ export async function searchTrails(
   return res.json();
 }
 
+export interface BestDayPrediction {
+  trail_name: string;
+  best_date: string;
+  score: number;
+  reason: string;
+  daily_scores: { date: string; score: number }[];
+}
+
+export async function fetchBestDayPrediction(
+  trailName: string
+): Promise<BestDayPrediction | null> {
+  try {
+    const res = await fetch(
+      `${BASE}/api/trails/best-day/${encodeURIComponent(trailName)}`
+    );
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+export interface CrowdForecastDay {
+  date: string;
+  score: number;
+  level: string;
+}
+
+export interface CrowdPrediction {
+  trail_name: string;
+  target_date: string;
+  score: number;
+  level: string;
+  best_time: string;
+  weekly_forecast: CrowdForecastDay[];
+}
+
+export async function fetchCrowdPrediction(
+  trailName: string,
+  date?: string
+): Promise<CrowdPrediction | null> {
+  try {
+    const params = new URLSearchParams();
+    if (date) params.set("date", date);
+    const q = params.toString();
+    const res = await fetch(
+      `${BASE}/api/trails/crowd/${encodeURIComponent(trailName)}${q ? `?${q}` : ""}`
+    );
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+export interface SeasonalHeatmap {
+  trail_name: string;
+  best_months: number[];
+  worst_months: number[];
+  monthly_scores: Record<string, number>;
+}
+
+export async function fetchSeasonalHeatmap(
+  trailName: string
+): Promise<SeasonalHeatmap | null> {
+  try {
+    const res = await fetch(
+      `${BASE}/api/trails/seasonal/${encodeURIComponent(trailName)}`
+    );
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+export interface IsochroneResponse {
+  polygon: {
+    type: string;
+    coordinates: number[][][];
+  } | null;
+  duration_minutes: number;
+  center: { lat: number; lng: number };
+  error?: string;
+}
+
+export async function fetchIsochrone(
+  lat: number,
+  lng: number,
+  durationMinutes: number = 60
+): Promise<IsochroneResponse> {
+  const params = new URLSearchParams({
+    lat: String(lat),
+    lng: String(lng),
+    duration_minutes: String(durationMinutes),
+  });
+  const res = await fetch(`${BASE}/api/isochrone?${params}`);
+  if (!res.ok) throw new Error(`Isochrone fetch failed: ${res.status}`);
+  return res.json();
+}
+
 export interface MapTrail {
   name: string;
   difficulty?: string;
@@ -104,6 +214,9 @@ export interface MapTrail {
   hp_rating?: number;
   hp_summary?: string;
   hp_condition?: string;
+  trailblaze_score?: number;
+  wildlife_alert?: boolean;
+  wildlife_alert_species?: string[];
 }
 
 export interface MapTrailsResponse {
@@ -340,6 +453,197 @@ export async function fetchWildlifeNearTrail(
     return results;
   } catch {
     return [];
+  }
+}
+
+// --- Reviews ---
+
+export interface Review {
+  id: string;
+  trail_name: string;
+  rating: number;
+  title: string;
+  body: string;
+  hike_date: string;
+  difficulty_felt: string;
+  reported_at: string;
+}
+
+export interface ReviewSummary {
+  average_rating: number;
+  total_reviews: number;
+  rating_breakdown: Record<number, number>;
+  difficulty_breakdown: {
+    easier: number;
+    as_expected: number;
+    harder: number;
+  };
+  sentiment_summary?: {
+    positive_pct: number;
+    themes: Record<string, number>;
+    last_analyzed: string;
+    review_count_analyzed: number;
+  } | null;
+}
+
+export async function fetchReviews(
+  trailName: string,
+  limit: number = 10
+): Promise<Review[]> {
+  try {
+    const params = new URLSearchParams({
+      limit: String(limit),
+      sort: "newest",
+    });
+    const res = await fetch(
+      `${BASE}/api/reviews/${encodeURIComponent(trailName)}?${params}`
+    );
+    if (!res.ok) return [];
+    return res.json();
+  } catch {
+    return [];
+  }
+}
+
+export async function fetchReviewSummary(
+  trailName: string
+): Promise<ReviewSummary | null> {
+  try {
+    const res = await fetch(
+      `${BASE}/api/reviews/${encodeURIComponent(trailName)}/summary`
+    );
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+export async function submitReview(review: {
+  trail_name: string;
+  rating: number;
+  title?: string;
+  body?: string;
+  hike_date?: string;
+  difficulty_felt?: string;
+}): Promise<boolean> {
+  try {
+    const res = await fetch(`${BASE}/api/reviews`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(review),
+    });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
+export interface SunTimesResponse {
+  sunrise?: string | null;
+  sunset?: string | null;
+  solar_noon?: string | null;
+  day_length?: string | null;
+  golden_hour_start?: string | null;
+  error?: string | null;
+}
+
+export async function fetchSunTimes(
+  lat: number,
+  lng: number
+): Promise<SunTimesResponse> {
+  try {
+    const res = await fetch(`${BASE}/api/sun?lat=${lat}&lng=${lng}`);
+    if (!res.ok) return { error: "Failed to fetch" };
+    return res.json();
+  } catch {
+    return { error: "Network error" };
+  }
+}
+
+export async function generateItinerary(
+  days: number = 3,
+  difficulty?: string,
+  region?: string,
+  interests?: string
+): Promise<{ itinerary: string; days: number }> {
+  try {
+    const res = await fetch(`${BASE}/api/itineraries/generate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ days, difficulty, region, interests }),
+    });
+    if (!res.ok) return { itinerary: "Failed to generate itinerary.", days };
+    return res.json();
+  } catch {
+    return { itinerary: "Network error generating itinerary.", days };
+  }
+}
+
+export interface SurpriseTrailResponse {
+  trail: TrailReference;
+  tagline: string;
+}
+
+export async function fetchSurpriseTrail(
+  difficulty?: string
+): Promise<SurpriseTrailResponse | null> {
+  try {
+    const params = new URLSearchParams();
+    if (difficulty) params.set("difficulty", difficulty);
+    const q = params.toString();
+    const res = await fetch(`${BASE}/api/trails/surprise${q ? `?${q}` : ""}`);
+    if (!res.ok) return null;
+    return res.json();
+  } catch {
+    return null;
+  }
+}
+
+export interface NPSAlert {
+  title: string;
+  description: string;
+  category: string;
+  url?: string | null;
+}
+
+export interface NPSAlertsResponse {
+  alerts: NPSAlert[];
+  park_code: string;
+  error?: string | null;
+}
+
+export async function fetchNPSAlerts(
+  parkCode: string = "romo"
+): Promise<NPSAlertsResponse> {
+  try {
+    const res = await fetch(`${BASE}/api/nps/alerts?park_code=${encodeURIComponent(parkCode)}`);
+    if (!res.ok) return { alerts: [], park_code: parkCode, error: "Failed to fetch" };
+    return res.json();
+  } catch {
+    return { alerts: [], park_code: parkCode, error: "Network error" };
+  }
+}
+
+export async function fetchNarrative(
+  trailName: string,
+  weatherSummary: string = "",
+  season: string = ""
+): Promise<{ narrative: string }> {
+  try {
+    const res = await fetch(`${BASE}/api/trails/narrate`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({
+        trail_name: trailName,
+        weather_summary: weatherSummary,
+        season: season,
+      }),
+    });
+    if (!res.ok) return { narrative: "" };
+    return res.json();
+  } catch {
+    return { narrative: "" };
   }
 }
 

@@ -28,6 +28,11 @@ from backend.app.routes.geometry import router as geometry_router
 from backend.app.routes.photos import router as photos_router
 from backend.app.routes.weather import router as weather_router
 from backend.app.routes.conditions import router as conditions_router
+from backend.app.routes.reviews import router as reviews_router
+from backend.app.routes.isochrone import router as isochrone_router
+from backend.app.routes.narrate import router as narrate_router
+from backend.app.routes.nps import router as nps_router
+from backend.app.routes.sun import router as sun_router
 
 
 @asynccontextmanager
@@ -70,3 +75,8 @@ app.include_router(geometry_router)
 app.include_router(photos_router)
 app.include_router(weather_router)
 app.include_router(conditions_router)
+app.include_router(reviews_router)
+app.include_router(isochrone_router)
+app.include_router(narrate_router)
+app.include_router(nps_router)
+app.include_router(sun_router)

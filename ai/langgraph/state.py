@@ -33,5 +33,8 @@ class TrailBlazeState(TypedDict):
     source_filter: Optional[List[str]]
     region_filter: Optional[str]
 
+    # Response language: "en" or "es"
+    language: str
+
     # Final synthesized answer
     answer: str

@@ -258,7 +258,11 @@ def synthesizer_agent(state: TrailBlazeState) -> Dict[str, Any]:
             "use conversation history to understand what they mean.\n"
             "7. Format your response with markdown: use **bold** for trail names, bullet lists "
             "for details, and ### headings for sections.\n"
-            "8. Keep responses concise and actionable."
+            "8. Keep responses concise and actionable.\n"
+            "9. LANGUAGE: You MUST respond in the language specified below. "
+            "If Spanish ('es'), write your ENTIRE response in Spanish. "
+            "If English ('en'), respond in English.\n"
+            f"   → Respond in: {'Spanish (español)' if state.get('language') == 'es' else 'English'}"
         )),
     ]
 

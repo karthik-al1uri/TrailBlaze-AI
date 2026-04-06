@@ -91,7 +91,7 @@ async def chat(body: ChatRequest):
     # Try live AI pipeline
     if ai_service._compiled_graph is not None:
         try:
-            result = await ai_service.run_query(body.query, chat_history=chat_history)
+            result = await ai_service.run_query(body.query, chat_history=chat_history, language=body.language or "en")
             trail_refs = ai_service.extract_trail_references(result)
             quality = ai_service.run_quality_checks(result)
 

@@ -6,8 +6,8 @@ import ChatPanel from "@/components/ChatPanel";
 import TrailCards from "@/components/TrailCards";
 import TrailDetail from "@/components/TrailDetail";
 import ClusterDrawer from "@/components/ClusterDrawer";
-import { MessageSquare, X, Mountain, Search, MapPin } from "lucide-react";
-import { fetchFeaturedTrails, fetchTrailsByRegion, type TrailReference, type MapTrail } from "@/lib/api";
+import { MessageSquare, X, Mountain, Search, MapPin, Car, Loader2, Settings, Heart } from "lucide-react";
+import { fetchFeaturedTrails, fetchTrailsByRegion, fetchIsochrone, fetchSurpriseTrail, type TrailReference, type MapTrail, type IsochroneResponse } from "@/lib/api";
 
 const TrailMap = dynamic(() => import("@/components/TrailMap"), { ssr: false });
 
@@ -26,6 +26,77 @@ export default function Home() {
   const [activeRegion, setActiveRegion] = useState<string | null>(null);
   const [mapBounds, setMapBounds] = useState<[[number, number], [number, number]] | null>(null);
 
+  // Fitness profile state
+  interface FitnessProfile {
+    fitness_level: "beginner" | "intermediate" | "advanced";
+    max_distance_miles: number;
+    max_elevation_gain_ft: number;
+    pace_min_per_mile: number;
+    preferred_surface: "any" | "paved" | "dirt" | "gravel";
+  }
+  const defaultFitness: FitnessProfile = {
+    fitness_level: "intermediate",
+    max_distance_miles: 10,
+    max_elevation_gain_ft: 2000,
+    pace_min_per_mile: 30,
+    preferred_surface: "any",
+  };
+  const [fitnessProfile, setFitnessProfile] = useState<FitnessProfile>(defaultFitness);
+  const [fitnessFilterOn, setFitnessFilterOn] = useState(false);
+  const [fitnessOpen, setFitnessOpen] = useState(false);
+
+  // Favorites state
+  const [favorites, setFavorites] = useState<string[]>([]);
+  const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
+  const [surpriseLoading, setSurpriseLoading] = useState(false);
+
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("trailblaze_favorites");
+      if (saved) setFavorites(JSON.parse(saved));
+    } catch {}
+  }, []);
+
+  const toggleFavorite = (name: string) => {
+    setFavorites((prev) => {
+      const next = prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name];
+      try { localStorage.setItem("trailblaze_favorites", JSON.stringify(next)); } catch {}
+      return next;
+    });
+  };
+
+  // Load fitness profile from localStorage on mount
+  useEffect(() => {
+    try {
+      const saved = localStorage.getItem("trailblaze_fitness");
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        setFitnessProfile({ ...defaultFitness, ...parsed });
+        if (parsed._filterOn) setFitnessFilterOn(true);
+      }
+    } catch {}
+  }, []);
+
+  const updateFitness = (updates: Partial<FitnessProfile & { _filterOn?: boolean }>) => {
+    setFitnessProfile((prev) => {
+      const next = { ...prev, ...updates };
+      try {
+        localStorage.setItem("trailblaze_fitness", JSON.stringify({ ...next, _filterOn: updates._filterOn ?? fitnessFilterOn }));
+      } catch {}
+      return next;
+    });
+    if (updates._filterOn !== undefined) {
+      setFitnessFilterOn(updates._filterOn);
+    }
+  };
+
+  // Isochrone state
+  const [isoAddress, setIsoAddress] = useState("");
+  const [isoDuration, setIsoDuration] = useState<number>(60);
+  const [isoPolygon, setIsoPolygon] = useState<IsochroneResponse["polygon"] | null>(null);
+  const [isoLoading, setIsoLoading] = useState(false);
+  const [isoError, setIsoError] = useState<string | null>(null);
+
   const REGION_BOUNDS: Record<string, [[number, number], [number, number]]> = {
     "Rocky Mountains":   [[40.1, -105.9], [40.7, -105.4]],
     "Boulder":           [[39.9, -105.4], [40.1, -105.0]],
@@ -42,6 +113,71 @@ export default function Home() {
       .then((res) => setFeaturedTrails(res.trails))
       .catch(() => {});
   }, [filterDifficulty]);
+
+  // Point-in-polygon ray casting (no npm package)
+  function pointInPolygon(point: [number, number], polygon: number[][]): boolean {
+    const [y, x] = point; // [lat, lng]
+    let inside = false;
+    for (let i = 0, j = polygon.length - 1; i < polygon.length; j = i++) {
+      const xi = polygon[i][0], yi = polygon[i][1];
+      const xj = polygon[j][0], yj = polygon[j][1];
+      const intersect = ((yi > y) !== (yj > y)) && (x < (xj - xi) * (y - yi) / (yj - yi) + xi);
+      if (intersect) inside = !inside;
+    }
+    return inside;
+  }
+
+  const handleIsochroneSearch = async () => {
+    if (!isoAddress.trim()) return;
+    setIsoLoading(true);
+    setIsoError(null);
+    try {
+      // Geocode the address using Nominatim
+      const geoRes = await fetch(
+        `https://nominatim.openstreetmap.org/search?q=${encodeURIComponent(isoAddress)}&format=json&limit=1`,
+        { headers: { "User-Agent": "TrailBlazeAI/1.0" } }
+      );
+      const geoData = await geoRes.json();
+      if (!geoData.length) {
+        setIsoError("Location not found. Try a more specific address.");
+        setIsoLoading(false);
+        return;
+      }
+      const lat = parseFloat(geoData[0].lat);
+      const lng = parseFloat(geoData[0].lon);
+
+      const result = await fetchIsochrone(lat, lng, isoDuration);
+      if (result.error) {
+        setIsoError(result.error);
+        setIsoPolygon(null);
+      } else if (result.polygon) {
+        setIsoPolygon(result.polygon);
+      }
+    } catch (err) {
+      setIsoError("Failed to calculate drive time area.");
+    } finally {
+      setIsoLoading(false);
+    }
+  };
+
+  const clearIsochrone = () => {
+    setIsoPolygon(null);
+    setIsoAddress("");
+    setIsoError(null);
+  };
+
+  const handleSurpriseMe = async () => {
+    setSurpriseLoading(true);
+    try {
+      const result = await fetchSurpriseTrail(filterDifficulty);
+      if (result?.trail) {
+        setHighlightedTrails([result.trail]);
+        setWeatherContext(result.tagline);
+        handleCardClick(result.trail);
+      }
+    } catch {}
+    setSurpriseLoading(false);
+  };
 
   const handleTrailsReferenced = (trails: TrailReference[], weather?: string) => {
     setHighlightedTrails(trails);
@@ -65,6 +201,7 @@ export default function Home() {
         location: trail.location,
         nearby_city: trail.nearby_city,
         review_count: 0,
+        trailblaze_score: trail.trailblaze_score,
       });
     }
   }, [featuredTrails]);
@@ -109,6 +246,7 @@ export default function Home() {
           elevation_gain_ft: t.elevation_gain_ft,
           manager: t.manager,
           review_count: 0,
+          trailblaze_score: t.trailblaze_score,
         })));
       } catch (err) {
         console.error("Failed to fetch region trails:", err);
@@ -118,14 +256,28 @@ export default function Home() {
   };
 
   // The trails to display in sidebar
+  const filteredByIsochrone = isoPolygon && isoPolygon.coordinates
+    ? featuredTrails.filter((t) => {
+        if (!t.lat || !t.lng) return false;
+        const ring = isoPolygon.coordinates[0];
+        return pointInPolygon([t.lat, t.lng], ring);
+      })
+    : null;
+
+  const baseTrails = filteredByIsochrone ?? featuredTrails;
+
+  const favFiltered = showFavoritesOnly
+    ? baseTrails.filter((t) => favorites.includes(t.name))
+    : baseTrails;
+
   const sidebarTrails = clusterTrails
     ? clusterTrails
     : searchQuery
-      ? featuredTrails.filter((t) =>
+      ? favFiltered.filter((t) =>
           t.name.toLowerCase().includes(searchQuery.toLowerCase()) ||
           (t.nearby_city || "").toLowerCase().includes(searchQuery.toLowerCase())
         )
-      : featuredTrails;
+      : favFiltered;
 
   const sidebarTitle = clusterTrails
     ? `${clusterTrails.length} Trails in Area`
@@ -143,6 +295,13 @@ export default function Home() {
             <p className="text-[11px] text-emerald-200">Colorado Trail Explorer</p>
           </div>
           <button
+            onClick={() => setFitnessOpen(!fitnessOpen)}
+            className={`p-2 rounded-lg transition-colors ${fitnessOpen ? "bg-white/20 text-white" : "bg-white/10 text-emerald-200 hover:bg-white/20 hover:text-white"}`}
+            title="Fitness Profile"
+          >
+            <Settings className="w-5 h-5" />
+          </button>
+          <button
             onClick={() => setChatOpen(!chatOpen)}
             className={`p-2 rounded-lg transition-colors ${chatOpen ? "bg-white/20 text-white" : "bg-white/10 text-emerald-200 hover:bg-white/20 hover:text-white"}`}
             title="AI Assistant"
@@ -151,9 +310,22 @@ export default function Home() {
           </button>
         </div>
 
-        {/* Browse by Region */}
+        {/* Saved Trails chip + Browse by Region */}
         <div className="px-3 pt-2.5 pb-1 border-b border-gray-100">
-          <p className="text-[10px] text-gray-400 uppercase tracking-wider mb-1.5">Browse by Region</p>
+          <div className="flex items-center gap-2 mb-1.5">
+            <button
+              onClick={() => setShowFavoritesOnly(!showFavoritesOnly)}
+              className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-medium transition-colors border cursor-pointer ${
+                showFavoritesOnly
+                  ? "bg-red-50 border-red-300 text-red-600"
+                  : "bg-transparent border-gray-300 text-gray-500 hover:border-red-400 hover:text-red-500"
+              }`}
+            >
+              <Heart className={`w-3 h-3 ${showFavoritesOnly ? "fill-red-500 text-red-500" : ""}`} />
+              Saved ({favorites.length})
+            </button>
+            <p className="text-[10px] text-gray-400 uppercase tracking-wider">Browse by Region</p>
+          </div>
           <div className="flex flex-wrap gap-1.5 pb-1.5">
             {Object.keys(REGION_BOUNDS).map((region) => (
               <button
@@ -169,6 +341,73 @@ export default function Home() {
               </button>
             ))}
           </div>
+        </div>
+
+        {/* Surprise Me */}
+        <div className="px-3 py-2 border-b border-gray-100">
+          <button
+            onClick={handleSurpriseMe}
+            disabled={surpriseLoading}
+            className="w-full flex items-center justify-center gap-2 px-3 py-2 bg-gradient-to-r from-purple-500 to-indigo-500 text-white text-xs font-semibold rounded-lg hover:from-purple-600 hover:to-indigo-600 disabled:opacity-50 transition-all cursor-pointer"
+          >
+            {surpriseLoading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <span>🎲</span>}
+            {surpriseLoading ? "Finding a gem..." : "Surprise Me!"}
+          </button>
+        </div>
+
+        {/* Isochrone / Drive-Time Filter */}
+        <div className="px-3 py-2.5 border-b border-gray-100 space-y-2">
+          <div className="flex items-center gap-1.5">
+            <Car className="w-3.5 h-3.5 text-blue-600" />
+            <p className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold">Within drive time</p>
+          </div>
+          <div className="flex gap-1">
+            {[{ label: "30 min", value: 30 }, { label: "1 hr", value: 60 }, { label: "1.5 hr", value: 90 }, { label: "2 hr", value: 120 }].map((opt) => (
+              <button
+                key={opt.value}
+                onClick={() => setIsoDuration(opt.value)}
+                className={`flex-1 px-1.5 py-1 rounded-md text-[10px] font-medium transition-colors border cursor-pointer ${
+                  isoDuration === opt.value
+                    ? "bg-blue-600 text-white border-blue-600"
+                    : "bg-gray-50 text-gray-500 border-gray-200 hover:border-blue-400"
+                }`}
+              >
+                {opt.label}
+              </button>
+            ))}
+          </div>
+          <input
+            type="text"
+            placeholder="e.g. Denver, CO"
+            value={isoAddress}
+            onChange={(e) => setIsoAddress(e.target.value)}
+            onKeyDown={(e) => { if (e.key === "Enter") handleIsochroneSearch(); }}
+            className="w-full px-3 py-1.5 rounded-lg border border-gray-200 text-xs focus:outline-none focus:ring-2 focus:ring-blue-500 focus:border-transparent bg-gray-50"
+          />
+          {isoError && <p className="text-[10px] text-red-500">{isoError}</p>}
+          <div className="flex gap-1.5">
+            <button
+              onClick={handleIsochroneSearch}
+              disabled={isoLoading || !isoAddress.trim()}
+              className="flex-1 px-3 py-1.5 bg-blue-600 text-white text-xs font-medium rounded-lg hover:bg-blue-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center justify-center gap-1.5"
+            >
+              {isoLoading ? <Loader2 className="w-3 h-3 animate-spin" /> : <Car className="w-3 h-3" />}
+              {isoLoading ? "Calculating..." : "Show trails"}
+            </button>
+            {isoPolygon && (
+              <button
+                onClick={clearIsochrone}
+                className="px-3 py-1.5 bg-gray-100 text-gray-600 text-xs font-medium rounded-lg hover:bg-gray-200 transition-colors"
+              >
+                Clear
+              </button>
+            )}
+          </div>
+          {isoPolygon && (
+            <p className="text-[10px] text-blue-600 font-medium">
+              Showing {filteredByIsochrone?.length ?? 0} trails within {isoDuration} min drive
+            </p>
+          )}
         </div>
 
         {/* Search + Filters */}
@@ -235,11 +474,17 @@ export default function Home() {
               name: t.name,
               difficulty: t.difficulty,
               length_miles: t.length_miles,
+              elevation_gain_ft: t.elevation_gain_ft,
+              surface: t.surface,
               location: t.location,
               nearby_city: t.nearby_city,
+              trailblaze_score: t.trailblaze_score,
             }))}
             title={sidebarTitle}
             onTrailClick={handleCardClick}
+            fitnessProfile={fitnessFilterOn ? fitnessProfile : undefined}
+            favorites={favorites}
+            onToggleFavorite={toggleFavorite}
           />
         </div>
       </div>
@@ -253,6 +498,7 @@ export default function Home() {
           onTrailClick={handleMapPinClick}
           onClusterClick={handleClusterClick}
           mapBounds={mapBounds}
+          isochronePolygon={isoPolygon}
         />
       </div>
 
@@ -262,6 +508,8 @@ export default function Home() {
           trail={selectedTrail}
           onClose={() => setSelectedTrail(null)}
           onTrailClick={(t) => setSelectedTrail(t)}
+          isFavorite={favorites.includes(selectedTrail.name)}
+          onToggleFavorite={() => toggleFavorite(selectedTrail.name)}
         />
       )}
 
@@ -285,6 +533,117 @@ export default function Home() {
               sessionId={sessionId}
               onSessionCreated={setSessionId}
             />
+          </div>
+        </div>
+      )}
+      {/* Fitness Profile Settings Panel */}
+      {fitnessOpen && (
+        <div className="fixed inset-0 z-[9998]" onClick={() => setFitnessOpen(false)}>
+          <div
+            className="absolute top-0 left-[360px] w-[300px] h-full bg-white shadow-2xl border-r border-gray-200 overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="px-4 py-3 bg-gradient-to-r from-emerald-700 to-emerald-600 flex items-center justify-between">
+              <span className="text-sm font-semibold text-white flex items-center gap-2">
+                <Settings className="w-4 h-4" /> My Fitness Profile
+              </span>
+              <button onClick={() => setFitnessOpen(false)} className="p-1 rounded hover:bg-white/20 text-white transition-colors">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-4 space-y-5">
+              {/* Filter toggle */}
+              <div className="flex items-center justify-between">
+                <span className="text-sm font-medium text-gray-700">Filter trails to my level</span>
+                <button
+                  onClick={() => updateFitness({ _filterOn: !fitnessFilterOn })}
+                  className={`relative w-11 h-6 rounded-full transition-colors ${
+                    fitnessFilterOn ? "bg-emerald-600" : "bg-gray-300"
+                  }`}
+                >
+                  <span className={`absolute top-0.5 left-0.5 w-5 h-5 bg-white rounded-full shadow transition-transform ${
+                    fitnessFilterOn ? "translate-x-5" : ""
+                  }`} />
+                </button>
+              </div>
+
+              {/* Fitness level */}
+              <div>
+                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Fitness Level</label>
+                <div className="flex gap-2 mt-1.5">
+                  {(["beginner", "intermediate", "advanced"] as const).map((level) => (
+                    <button
+                      key={level}
+                      onClick={() => updateFitness({ fitness_level: level })}
+                      className={`flex-1 py-1.5 text-xs font-medium rounded-lg border transition-colors capitalize ${
+                        fitnessProfile.fitness_level === level
+                          ? "bg-emerald-600 text-white border-emerald-600"
+                          : "bg-gray-50 text-gray-600 border-gray-200 hover:border-emerald-400"
+                      }`}
+                    >
+                      {level}
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              {/* Max distance */}
+              <div>
+                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                  Max Distance: {fitnessProfile.max_distance_miles} mi
+                </label>
+                <input
+                  type="range"
+                  min={1}
+                  max={30}
+                  step={1}
+                  value={fitnessProfile.max_distance_miles}
+                  onChange={(e) => updateFitness({ max_distance_miles: Number(e.target.value) })}
+                  className="w-full mt-1.5 accent-emerald-600"
+                />
+                <div className="flex justify-between text-[10px] text-gray-400">
+                  <span>1 mi</span><span>30 mi</span>
+                </div>
+              </div>
+
+              {/* Max elevation gain */}
+              <div>
+                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">
+                  Max Elevation Gain: {fitnessProfile.max_elevation_gain_ft.toLocaleString()} ft
+                </label>
+                <input
+                  type="range"
+                  min={0}
+                  max={5000}
+                  step={100}
+                  value={fitnessProfile.max_elevation_gain_ft}
+                  onChange={(e) => updateFitness({ max_elevation_gain_ft: Number(e.target.value) })}
+                  className="w-full mt-1.5 accent-emerald-600"
+                />
+                <div className="flex justify-between text-[10px] text-gray-400">
+                  <span>0 ft</span><span>5,000 ft</span>
+                </div>
+              </div>
+
+              {/* Surface preference */}
+              <div>
+                <label className="text-xs font-semibold text-gray-500 uppercase tracking-wider">Surface Preference</label>
+                <select
+                  value={fitnessProfile.preferred_surface}
+                  onChange={(e) => updateFitness({ preferred_surface: e.target.value as FitnessProfile["preferred_surface"] })}
+                  className="w-full mt-1.5 px-3 py-2 text-sm border border-gray-200 rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="any">Any</option>
+                  <option value="paved">Paved</option>
+                  <option value="dirt">Dirt</option>
+                  <option value="gravel">Gravel</option>
+                </select>
+              </div>
+
+              <p className="text-[10px] text-gray-400 text-center">
+                Settings saved automatically
+              </p>
+            </div>
           </div>
         </div>
       )}

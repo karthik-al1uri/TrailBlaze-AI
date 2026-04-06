@@ -140,6 +140,7 @@ async def initialize_ai():
 async def run_query(
     user_query: str,
     chat_history: Optional[List[Dict[str, str]]] = None,
+    language: str = "en",
 ) -> Dict[str, Any]:
     """
     Run a user query through the full LangGraph pipeline.
@@ -161,6 +162,7 @@ async def run_query(
         "source_filter": None,
         "region_filter": None,
         "answer": "",
+        "language": language,
     }
 
     loop = asyncio.get_event_loop()

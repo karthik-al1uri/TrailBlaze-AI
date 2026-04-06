@@ -201,6 +201,56 @@ async def _fetch_elevation_profile(coords: List[List[float]]) -> List[ElevationP
     return profile
 
 
+@router.get("/gpx")
+async def get_gpx_export(
+    names: str = Query(..., description="Trail name for GPX export"),
+):
+    """Export trail geometry as GPX XML file for download."""
+    from fastapi.responses import Response
+
+    trail_name = names.strip()
+    if not trail_name:
+        raise HTTPException(status_code=400, detail="No trail name provided")
+
+    geom = _fetch_trail_geometry(trail_name)
+    if not geom or not geom.coordinates:
+        raise HTTPException(status_code=404, detail="Trail geometry not found")
+
+    # Build elevation profile for GPX
+    elev_profile = await _fetch_elevation_profile(geom.coordinates)
+    elev_map = {(ep.distance_mi): ep.elev_ft for ep in elev_profile}
+
+    # Build GPX XML
+    trkpts = []
+    for coord in geom.coordinates:
+        lng, lat = coord[0], coord[1]
+        ele_val = coord[2] if len(coord) > 2 else None
+        ele_xml = f"\n        <ele>{ele_val:.0f}</ele>" if ele_val else ""
+        trkpts.append(
+            f'      <trkpt lat="{lat:.6f}" lon="{lng:.6f}">{ele_xml}\n      </trkpt>'
+        )
+
+    gpx_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="TrailBlaze AI"
+     xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>{trail_name}</name>
+    <trkseg>
+{chr(10).join(trkpts)}
+    </trkseg>
+  </trk>
+</gpx>"""
+
+    safe_name = trail_name.replace(" ", "_").replace("/", "-")
+    return Response(
+        content=gpx_xml,
+        media_type="application/gpx+xml",
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_name}.gpx"'
+        },
+    )
+
+
 @router.get("", response_model=GeometryResponse)
 async def get_trail_geometries(
     names: str = Query(..., description="Comma-separated trail names"),

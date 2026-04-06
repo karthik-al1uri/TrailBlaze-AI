@@ -29,24 +29,27 @@ function getDifficultyColor(difficulty?: string) {
   return { fill: "#f59e0b", border: "#d97706" }; // moderate / unknown
 }
 
-function createTrailIcon(difficulty?: string) {
+function createTrailIcon(difficulty?: string, wildlifeAlert?: boolean) {
   const { fill, border } = getDifficultyColor(difficulty);
   return L.divIcon({
     html: `
-      <div style="
-        width: 28px; height: 28px;
-        background: ${fill};
-        border: 3px solid ${border};
-        border-radius: 50% 50% 50% 0;
-        transform: rotate(-45deg);
-        box-shadow: 0 2px 6px rgba(0,0,0,0.35);
-      ">
+      <div style="position:relative; width:28px; height:28px;">
         <div style="
-          width: 10px; height: 10px;
-          background: white; border-radius: 50%;
-          position: absolute; top: 50%; left: 50%;
-          transform: translate(-50%, -50%);
-        "></div>
+          width: 28px; height: 28px;
+          background: ${fill};
+          border: 3px solid ${border};
+          border-radius: 50% 50% 50% 0;
+          transform: rotate(-45deg);
+          box-shadow: 0 2px 6px rgba(0,0,0,0.35);
+        ">
+          <div style="
+            width: 10px; height: 10px;
+            background: white; border-radius: 50%;
+            position: absolute; top: 50%; left: 50%;
+            transform: translate(-50%, -50%);
+          "></div>
+        </div>
+        ${wildlifeAlert ? `<span style="position:absolute; bottom:-1px; right:-1px; background:#dc2626; border-radius:50%; width:11px; height:11px; font-size:8px; color:white; display:flex; align-items:center; justify-content:center; border:1px solid white; font-weight:700;">!</span>` : ""}
       </div>
     `,
     className: "custom-trail-icon",
@@ -80,31 +83,59 @@ function makeDifficultyClusterIcon(cluster: L.MarkerCluster) {
   const hard = markers.filter(m => (m.options?.trailDifficulty || "").toLowerCase() === "hard").length;
   const moderate = total - easy - hard;
 
-  let bgColor = "#f59e0b";      // amber = Moderate (default)
-  let borderColor = "#d97706";
-  if (hard > easy && hard > moderate) {
-    bgColor = "#ef4444";        // red = Hard dominant
-    borderColor = "#dc2626";
-  } else if (easy > hard && easy > moderate) {
-    bgColor = "#22c55e";        // green = Easy dominant
-    borderColor = "#16a34a";
-  }
-
+  // Size scales with count
   const size = total < 10 ? 36 : total < 50 ? 44 : 52;
+  const half = size / 2;
+  const stroke = size < 40 ? 6 : 7;
+  const r = half - stroke / 2 - 1; // radius inside the SVG
+  const circ = 2 * Math.PI * r;
+
+  // Donut arc segments: Easy (green), Moderate (amber), Hard (red)
+  const segments: { color: string; count: number }[] = [
+    { color: "#22c55e", count: easy },
+    { color: "#f59e0b", count: moderate },
+    { color: "#ef4444", count: hard },
+  ];
+
+  // Dominant difficulty for outer ring border
+  let borderColor = "#d97706"; // amber default
+  if (hard > easy && hard > moderate) borderColor = "#dc2626";
+  else if (easy > hard && easy > moderate) borderColor = "#16a34a";
+
+  // Build SVG arcs using stroke-dasharray + stroke-dashoffset
+  let offset = 0;
+  const arcs = segments
+    .filter(s => s.count > 0)
+    .map(s => {
+      const len = (s.count / total) * circ;
+      const arc = `<circle cx="${half}" cy="${half}" r="${r}" fill="none"
+        stroke="${s.color}" stroke-width="${stroke}"
+        stroke-dasharray="${len} ${circ - len}"
+        stroke-dashoffset="${-offset}"
+        transform="rotate(-90 ${half} ${half})" />`;
+      offset += len;
+      return arc;
+    })
+    .join("");
+
+  const fontSize = total < 100 ? 12 : 10;
 
   return L.divIcon({
     html: `
-      <div style="
-        width: ${size}px; height: ${size}px;
-        background: ${bgColor};
-        border: 3px solid ${borderColor};
-        border-radius: 50%;
-        display: flex; align-items: center; justify-content: center;
-        color: white; font-weight: 700;
-        font-size: ${total < 100 ? '13px' : '11px'};
-        box-shadow: 0 2px 8px rgba(0,0,0,0.4);
-        cursor: pointer;
-      ">${total}</div>
+      <div style="cursor:pointer;transition:transform 0.15s ease;"
+           onmouseover="this.style.transform='scale(1.12)'"
+           onmouseout="this.style.transform='scale(1)'">
+        <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
+          <circle cx="${half}" cy="${half}" r="${half - 1}" fill="white"
+            stroke="${borderColor}" stroke-width="1.5"
+            style="filter:drop-shadow(0 2px 4px rgba(0,0,0,0.3))" />
+          ${arcs}
+          <text x="${half}" y="${half}" text-anchor="middle"
+            dominant-baseline="central"
+            fill="#1e293b" font-weight="700" font-size="${fontSize}"
+            font-family="-apple-system,BlinkMacSystemFont,sans-serif">${total}</text>
+        </svg>
+      </div>
     `,
     className: "custom-cluster-icon",
     iconSize: [size, size],
@@ -119,6 +150,7 @@ interface TrailMapProps {
   onTrailClick?: (trail: MapTrail) => void;
   onClusterClick?: (trails: MapTrail[]) => void;
   mapBounds?: [[number, number], [number, number]] | null;
+  isochronePolygon?: { type: string; coordinates: number[][][] } | null;
 }
 
 export default function TrailMap({
@@ -128,6 +160,7 @@ export default function TrailMap({
   onTrailClick,
   onClusterClick,
   mapBounds = null,
+  isochronePolygon = null,
 }: TrailMapProps) {
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -136,6 +169,7 @@ export default function TrailMap({
   const selectedPinRef = useRef<L.Marker | null>(null);
   const trailByMarkerRef = useRef<Map<L.Marker, MapTrail>>(new Map());
   const layerControlRef = useRef<L.Control.Layers | null>(null);
+  const isoLayerRef = useRef<L.GeoJSON | null>(null);
   const [loading, setLoading] = useState(false);
   const [mapAttribution, setMapAttribution] = useState("© OpenTopoMap contributors");
 
@@ -176,6 +210,30 @@ export default function TrailMap({
     );
     hikingRoutes.addTo(m); // ON by default
 
+    // 3D Terrain — hillshade overlay from Stamen/Stadia
+    const terrainHillshade = L.tileLayer(
+      "https://tiles.stadiamaps.com/tiles/stamen_terrain/{z}/{x}/{y}{r}.png",
+      { attribution: "© Stadia Maps / Stamen", opacity: 0.5, maxZoom: 18 }
+    );
+
+    // Fire Risk — NIFC Active Fire Perimeters WMS
+    const fireRisk = (L as any).tileLayer.wms(
+      "https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/NIFC_Perimeters_YearToDate/FeatureServer/0/query",
+      {
+        layers: "0",
+        format: "image/png",
+        transparent: true,
+        attribution: "© NIFC",
+        opacity: 0.6,
+      }
+    );
+
+    // Avalanche Zones — CAIC avalanche forecast zones overlay
+    const avalancheZones = L.tileLayer(
+      "https://tiles.stadiamaps.com/tiles/stamen_toner_lines/{z}/{x}/{y}{r}.png",
+      { attribution: "© Stadia Maps", opacity: 0.3, maxZoom: 18 }
+    );
+
     // Layer control (Trail Pins overlay added later when cluster is created)
     const lc = L.control.layers(
       {
@@ -186,6 +244,9 @@ export default function TrailMap({
       },
       {
         "Hiking Routes": hikingRoutes,
+        "3D Terrain": terrainHillshade,
+        "🔥 Fire Risk": fireRisk,
+        "🏔️ Avalanche Zones": avalancheZones,
       },
       { position: "topright", collapsed: false }
     ).addTo(m);
@@ -206,6 +267,39 @@ export default function TrailMap({
     if (!m || !mapBounds) return;
     m.fitBounds(mapBounds, { padding: [40, 40], maxZoom: 12, animate: true });
   }, [mapBounds]);
+
+  // Draw isochrone polygon
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m) return;
+
+    // Remove previous isochrone layer
+    if (isoLayerRef.current) {
+      m.removeLayer(isoLayerRef.current);
+      isoLayerRef.current = null;
+    }
+
+    if (!isochronePolygon) return;
+
+    const geoJsonData: GeoJSON.Feature = {
+      type: "Feature",
+      properties: {},
+      geometry: isochronePolygon as GeoJSON.Geometry,
+    };
+
+    const layer = L.geoJSON(geoJsonData, {
+      style: {
+        color: "#2563eb",
+        weight: 2,
+        opacity: 0.6,
+        fillColor: "#3b82f6",
+        fillOpacity: 0.15,
+      },
+    }).addTo(m);
+
+    isoLayerRef.current = layer;
+    m.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 11 });
+  }, [isochronePolygon]);
 
   // Build cluster group with ALL trails
   useEffect(() => {
@@ -252,7 +346,7 @@ export default function TrailMap({
       if (!trail.lat || !trail.lng) return;
       const color = getDiffColor(trail.difficulty);
       const marker = L.marker([trail.lat, trail.lng], {
-        icon: createTrailIcon(trail.difficulty),
+        icon: createTrailIcon(trail.difficulty, trail.wildlife_alert),
         trailDifficulty: trail.difficulty,
         trailData: trail,
       } as any);
@@ -270,6 +364,7 @@ export default function TrailMap({
             ${diffLabel ? `<span style="color:${color};font-weight:600;">${diffLabel}</span>` : ""}
             ${trail.length_miles ? `<span>${trail.length_miles} mi</span>` : ""}
           </div>
+          ${trail.wildlife_alert ? `<div style="font-size:10px;color:#b91c1c;margin-top:4px;font-weight:600;">⚠️ Recent wildlife alert${trail.wildlife_alert_species?.length ? `: ${trail.wildlife_alert_species.join(", ")}` : ""}</div>` : ""}
         </div>`,
         {
           direction: "top",

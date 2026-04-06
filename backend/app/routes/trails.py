@@ -1,6 +1,7 @@
 """Trail and Trailhead API routes."""
 
 from typing import Optional, List
+import requests
 from fastapi import APIRouter, Query, HTTPException
 from pydantic import BaseModel
 
@@ -11,6 +12,9 @@ from backend.app.models.trail import (
     TrailheadResponse,
     TrailheadListResponse,
 )
+from backend.app.services.scoring import calculate_trailblaze_score
+from backend.app.services.crowd_predictor import predict_crowd, parse_target_date
+from backend.app.services.seasonal_analyzer import analyze_seasonal_scores
 
 router = APIRouter(prefix="/api/trails", tags=["trails"])
 
@@ -35,11 +39,34 @@ class MapTrail(BaseModel):
     hp_rating: Optional[float] = None
     hp_summary: Optional[str] = None
     hp_condition: Optional[str] = None
+    trailblaze_score: Optional[float] = None
+    wildlife_alert: Optional[bool] = None
+    wildlife_alert_species: Optional[List[str]] = None
 
 
 class MapTrailsResponse(BaseModel):
     trails: List[MapTrail]
     total: int
+
+
+def _with_trailblaze_score(trail_doc: dict) -> dict:
+    if trail_doc.get("trailblaze_score") is None:
+        embedded_reviews = trail_doc.get("reviews", [])
+        ratings = [
+            r.get("rating", 0)
+            for r in embedded_reviews
+            if isinstance(r, dict) and r.get("rating")
+        ]
+        review_summary = {
+            "average_rating": (sum(ratings) / len(ratings)) if ratings else 0,
+            "total_reviews": len(ratings),
+        }
+        trail_doc["trailblaze_score"] = calculate_trailblaze_score(
+            trail_doc,
+            reviews=review_summary,
+            weather=None,
+        )
+    return trail_doc
 
 
 @router.get("/featured", response_model=MapTrailsResponse)
@@ -70,6 +97,7 @@ async def get_featured_trails(
 
     trails = []
     for t in raw:
+        t = _with_trailblaze_score(t)
         name = t.get("name", "")
         manager = t.get("manager", "")
         region = get_region_for_manager(manager)
@@ -106,6 +134,9 @@ async def get_featured_trails(
             hp_rating=t.get("hp_rating"),
             hp_summary=t.get("hp_summary"),
             hp_condition=t.get("hp_condition"),
+            trailblaze_score=t.get("trailblaze_score"),
+            wildlife_alert=t.get("wildlife_alert", False),
+            wildlife_alert_species=t.get("wildlife_alert_species", []),
         ))
 
     # Filter to only trails that have coordinates
@@ -146,6 +177,7 @@ async def list_trails(
 
     cursor = db.trails.find(query, {"_id": 0}).skip(skip).limit(page_size)
     trails = await cursor.to_list(length=page_size)
+    trails = [_with_trailblaze_score(t) for t in trails]
 
     return TrailListResponse(
         trails=[TrailResponse(**t) for t in trails],
@@ -153,6 +185,255 @@ async def list_trails(
         page=page,
         page_size=page_size,
     )
+
+
+def _score_forecast_day(temp_max_f: float, rain_in: float, snow_in: float, wind_mph: float) -> int:
+    score = 100.0
+
+    if temp_max_f < 30 or temp_max_f > 90:
+        score -= 30
+    elif temp_max_f < 40 or temp_max_f > 85:
+        score -= 15
+
+    score -= rain_in * 40
+    score -= snow_in * 60
+
+    if wind_mph > 30:
+        score -= 25
+    elif wind_mph > 20:
+        score -= 10
+
+    return int(max(0, round(score)))
+
+
+def _build_best_day_reason(day: dict) -> str:
+    reasons: List[str] = []
+    temp_max = day["temp_max_f"]
+    rain = day["rain_in"]
+    snow = day["snow_in"]
+    wind = day["wind_mph"]
+
+    if 45 <= temp_max <= 80:
+        reasons.append("mild temperatures")
+    elif temp_max < 45:
+        reasons.append("cool but manageable temperatures")
+    else:
+        reasons.append("warm conditions")
+
+    if rain < 0.1 and snow == 0:
+        reasons.append("dry trails expected")
+    elif rain < 0.25 and snow < 0.25:
+        reasons.append("low precipitation risk")
+
+    if wind < 15:
+        reasons.append("light winds")
+    elif wind < 25:
+        reasons.append("moderate winds")
+
+    if not reasons:
+        return "best balance of forecast conditions this week"
+    return ", ".join(reasons)
+
+
+@router.get("/best-day/{trail_name}")
+async def get_best_day_for_trail(trail_name: str):
+    """Find the best hiking day in the next 7 days for a trail."""
+    db = get_db()
+
+    centroid = await db.trail_centroids.find_one({"name": trail_name}, {"_id": 0, "lat": 1, "lng": 1})
+    if not centroid:
+        centroid = await db.trail_centroids.find_one(
+            {"name": {"$regex": f"^{trail_name}$", "$options": "i"}},
+            {"_id": 0, "lat": 1, "lng": 1},
+        )
+    if not centroid:
+        raise HTTPException(status_code=404, detail="Trail coordinates not found")
+
+    params = {
+        "latitude": centroid["lat"],
+        "longitude": centroid["lng"],
+        "daily": [
+            "temperature_2m_max",
+            "precipitation_sum",
+            "snowfall_sum",
+            "wind_speed_10m_max",
+        ],
+        "temperature_unit": "fahrenheit",
+        "wind_speed_unit": "mph",
+        "precipitation_unit": "inch",
+        "forecast_days": 7,
+        "timezone": "America/Denver",
+    }
+
+    try:
+        resp = requests.get("https://api.open-meteo.com/v1/forecast", params=params, timeout=10)
+        resp.raise_for_status()
+        data = resp.json()
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Weather service error: {e}")
+
+    daily = data.get("daily", {})
+    dates = daily.get("time", [])
+    if not dates:
+        raise HTTPException(status_code=502, detail="No forecast data available")
+
+    scored_days = []
+    for i, date in enumerate(dates):
+        day = {
+            "date": date,
+            "temp_max_f": daily.get("temperature_2m_max", [0] * len(dates))[i],
+            "rain_in": daily.get("precipitation_sum", [0] * len(dates))[i],
+            "snow_in": daily.get("snowfall_sum", [0] * len(dates))[i],
+            "wind_mph": daily.get("wind_speed_10m_max", [0] * len(dates))[i],
+        }
+        day["score"] = _score_forecast_day(
+            day["temp_max_f"],
+            day["rain_in"],
+            day["snow_in"],
+            day["wind_mph"],
+        )
+        scored_days.append(day)
+
+    best = max(scored_days, key=lambda d: d["score"])
+    reason = _build_best_day_reason(best)
+
+    return {
+        "trail_name": trail_name,
+        "best_date": best["date"],
+        "score": best["score"],
+        "reason": reason,
+        "daily_scores": [{"date": d["date"], "score": d["score"]} for d in scored_days],
+    }
+
+
+@router.get("/crowd/{trail_name}")
+async def get_crowd_prediction(trail_name: str, date: Optional[str] = None):
+    """Predict trail crowd level for target date and next 7 days."""
+    db = get_db()
+
+    trail = await db.trails.find_one({"name": trail_name}, {"_id": 0})
+    if not trail:
+        trail = await db.trails.find_one(
+            {"name": {"$regex": f"^{trail_name}$", "$options": "i"}},
+            {"_id": 0},
+        )
+    if not trail:
+        raise HTTPException(status_code=404, detail="Trail not found")
+
+    centroid = await db.trail_centroids.find_one({"name": trail.get("name")}, {"_id": 0, "lat": 1, "lng": 1})
+    if not centroid:
+        centroid = await db.trail_centroids.find_one(
+            {"name": {"$regex": f"^{trail_name}$", "$options": "i"}},
+            {"_id": 0, "lat": 1, "lng": 1},
+        )
+    if not centroid:
+        raise HTTPException(status_code=404, detail="Trail coordinates not found")
+
+    params = {
+        "latitude": centroid["lat"],
+        "longitude": centroid["lng"],
+        "daily": [
+            "temperature_2m_max",
+            "precipitation_sum",
+            "wind_speed_10m_max",
+        ],
+        "temperature_unit": "fahrenheit",
+        "wind_speed_unit": "mph",
+        "precipitation_unit": "inch",
+        "forecast_days": 7,
+        "timezone": "America/Denver",
+    }
+
+    forecast_days = []
+    try:
+        resp = requests.get("https://api.open-meteo.com/v1/forecast", params=params, timeout=10)
+        resp.raise_for_status()
+        data = resp.json().get("daily", {})
+        dates = data.get("time", [])
+        temps = data.get("temperature_2m_max", [])
+        prec = data.get("precipitation_sum", [])
+        winds = data.get("wind_speed_10m_max", [])
+
+        for i, day in enumerate(dates):
+            forecast_days.append({
+                "date": day,
+                "temp_high_f": temps[i] if i < len(temps) else 0,
+                "precipitation_sum_in": prec[i] if i < len(prec) else 0,
+                "wind_max_mph": winds[i] if i < len(winds) else 0,
+            })
+    except Exception:
+        forecast_days = []
+
+    target_date = parse_target_date(date)
+    target_date_iso = target_date.isoformat()
+    target_forecast = next((d for d in forecast_days if d["date"] == target_date_iso), None)
+    today_prediction = predict_crowd(trail, target_date, target_forecast)
+
+    weekly = []
+    for d in forecast_days:
+        pred = predict_crowd(trail, parse_target_date(d["date"]), d)
+        weekly.append({
+            "date": d["date"],
+            "score": pred["score"],
+            "level": pred["level"],
+        })
+
+    return {
+        "trail_name": trail.get("name", trail_name),
+        "target_date": target_date_iso,
+        "score": today_prediction["score"],
+        "level": today_prediction["level"],
+        "best_time": today_prediction["best_time"],
+        "weekly_forecast": weekly,
+    }
+
+
+@router.get("/seasonal/{trail_name}")
+async def get_seasonal_heatmap(trail_name: str):
+    """Return monthly trail quality scores from weather + review seasonality."""
+    db = get_db()
+
+    trail = await db.trails.find_one({"name": trail_name}, {"_id": 0, "name": 1})
+    if not trail:
+        trail = await db.trails.find_one(
+            {"name": {"$regex": f"^{trail_name}$", "$options": "i"}},
+            {"_id": 0, "name": 1},
+        )
+    if not trail:
+        raise HTTPException(status_code=404, detail="Trail not found")
+
+    centroid = await db.trail_centroids.find_one({"name": trail.get("name")}, {"_id": 0, "lat": 1, "lng": 1})
+    if not centroid:
+        centroid = await db.trail_centroids.find_one(
+            {"name": {"$regex": f"^{trail_name}$", "$options": "i"}},
+            {"_id": 0, "lat": 1, "lng": 1},
+        )
+    if not centroid:
+        raise HTTPException(status_code=404, detail="Trail coordinates not found")
+
+    try:
+        seasonal = analyze_seasonal_scores(
+            db,
+            trail_name=trail.get("name", trail_name),
+            lat=float(centroid["lat"]),
+            lng=float(centroid["lng"]),
+        )
+    except Exception as e:
+        raise HTTPException(status_code=502, detail=f"Seasonal analysis failed: {e}")
+
+    await db.trails.update_one(
+        {"name": trail.get("name", trail_name)},
+        {"$set": {
+            "best_months": seasonal["best_months"],
+            "worst_months": seasonal["worst_months"],
+            "monthly_scores": seasonal["monthly_scores"],
+        }},
+    )
+
+    return {
+        "trail_name": trail.get("name", trail_name),
+        **seasonal,
+    }
 
 
 @router.get("/nearby")
@@ -206,6 +487,7 @@ async def get_nearby_trails(
     names = [c["name"] for c in nearby_centroids]
     trail_cursor = db.trails.find({"name": {"$in": names}}, {"_id": 0})
     trail_docs = await trail_cursor.to_list(length=len(names))
+    trail_docs = [_with_trailblaze_score(t) for t in trail_docs]
     trail_map = {t["name"]: t for t in trail_docs}
 
     # Build response with distance field as plain dicts
@@ -235,6 +517,7 @@ async def get_trails_by_region(
         query["source"] = source
     cursor = db.trails.find(query, {"_id": 0}).limit(limit)
     trails = await cursor.to_list(length=limit)
+    trails = [_with_trailblaze_score(t) for t in trails]
     return [TrailResponse(**t) for t in trails]
 
 
@@ -252,6 +535,7 @@ async def search_trails_by_name(
 
     cursor = db.trails.find(query, {"_id": 0}).skip(skip).limit(page_size)
     trails = await cursor.to_list(length=page_size)
+    trails = [_with_trailblaze_score(t) for t in trails]
 
     return TrailListResponse(
         trails=[TrailResponse(**t) for t in trails],
@@ -268,7 +552,50 @@ async def get_trail(cotrex_fid: int):
     trail = await db.trails.find_one({"cotrex_fid": cotrex_fid}, {"_id": 0})
     if not trail:
         raise HTTPException(status_code=404, detail="Trail not found")
+    trail = _with_trailblaze_score(trail)
     return TrailResponse(**trail)
+
+
+@router.post("/surprise")
+async def surprise_trail(
+    difficulty: Optional[str] = Query(None, description="Filter by difficulty"),
+):
+    """Return a random 'hidden gem' trail — prefers trails with good scores."""
+    import random
+
+    db = get_db()
+    query: dict = {}
+    if difficulty:
+        query["difficulty"] = difficulty.lower()
+
+    pipeline = [
+        {"$match": query},
+        {"$sample": {"size": 5}},
+        {"$project": {"_id": 0}},
+    ]
+    results = await db.trails.aggregate(pipeline).to_list(length=5)
+    if not results:
+        raise HTTPException(status_code=404, detail="No trails found")
+
+    # Pick the one with the best trailblaze score, or random if no scores
+    scored = [_with_trailblaze_score(t) for t in results]
+    scored.sort(key=lambda t: t.get("trailblaze_score") or 0, reverse=True)
+    pick = scored[0]
+
+    return {
+        "trail": {
+            "name": pick.get("name", "Unknown"),
+            "difficulty": pick.get("difficulty"),
+            "length_miles": pick.get("length_miles"),
+            "elevation_gain_ft": pick.get("elevation_gain_ft"),
+            "location": pick.get("location"),
+            "nearby_city": pick.get("nearby_city"),
+            "trailblaze_score": pick.get("trailblaze_score"),
+            "surface": pick.get("surface"),
+            "manager": pick.get("manager"),
+        },
+        "tagline": "Hidden gem picked just for you!",
+    }
 
 
 # --- Trailheads ---

@@ -1,9 +1,9 @@
 "use client";
 
 import { useState, useRef, useEffect } from "react";
-import { Send, Mountain, Bot, User } from "lucide-react";
+import { Send, Mountain, Bot, User, Calendar, Mic, MicOff, Globe } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import { sendChat, type ChatResponse, type TrailReference } from "@/lib/api";
+import { sendChat, generateItinerary, type ChatResponse, type TrailReference } from "@/lib/api";
 
 interface Message {
   role: "user" | "assistant";
@@ -33,6 +33,10 @@ export default function ChatPanel({
   ]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [itineraryLoading, setItineraryLoading] = useState(false);
+  const [isListening, setIsListening] = useState(false);
+  const [chatLang, setChatLang] = useState<"en" | "es">("en");
+  const recognitionRef = useRef<any>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -49,7 +53,7 @@ export default function ChatPanel({
     setIsLoading(true);
 
     try {
-      const res: ChatResponse = await sendChat(query, sessionId);
+      const res: ChatResponse = await sendChat(query, sessionId, chatLang);
 
       if (res.session_id && onSessionCreated) {
         onSessionCreated(res.session_id);
@@ -92,12 +96,20 @@ export default function ChatPanel({
       {/* Header */}
       <div className="flex items-center gap-3 px-4 py-3 border-b border-gray-200 bg-gradient-to-r from-emerald-800 to-emerald-700">
         <Mountain className="w-6 h-6 text-amber-400" />
-        <div>
+        <div className="flex-1">
           <h1 className="text-lg font-bold text-white leading-tight">
             TrailBlaze AI
           </h1>
           <p className="text-xs text-emerald-200">Colorado Trail Guide</p>
         </div>
+        <button
+          onClick={() => setChatLang((prev) => (prev === "en" ? "es" : "en"))}
+          className="flex items-center gap-1 px-2 py-1 rounded-full bg-white/15 hover:bg-white/25 text-white text-[11px] font-medium transition-colors"
+          title="Toggle language"
+        >
+          <Globe className="w-3.5 h-3.5" />
+          {chatLang === "en" ? "EN" : "ES"}
+        </button>
       </div>
 
       {/* Messages */}
@@ -161,6 +173,60 @@ export default function ChatPanel({
             className="flex-1 px-4 py-2.5 rounded-xl border border-gray-300 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-transparent bg-white"
             disabled={isLoading}
           />
+          <button
+            onClick={() => {
+              const SpeechRecognition = (window as any).webkitSpeechRecognition || (window as any).SpeechRecognition;
+              if (!SpeechRecognition) {
+                alert("Speech recognition is not supported in this browser.");
+                return;
+              }
+              if (isListening && recognitionRef.current) {
+                recognitionRef.current.stop();
+                setIsListening(false);
+                return;
+              }
+              const recognition = new SpeechRecognition();
+              recognition.lang = "en-US";
+              recognition.interimResults = false;
+              recognition.maxAlternatives = 1;
+              recognition.onresult = (event: any) => {
+                const transcript = event.results[0][0].transcript;
+                setInput((prev) => (prev ? prev + " " + transcript : transcript));
+                setIsListening(false);
+              };
+              recognition.onerror = () => setIsListening(false);
+              recognition.onend = () => setIsListening(false);
+              recognitionRef.current = recognition;
+              recognition.start();
+              setIsListening(true);
+            }}
+            className={`p-2.5 rounded-xl transition-colors ${
+              isListening
+                ? "bg-red-500 text-white animate-pulse"
+                : "bg-gray-200 text-gray-600 hover:bg-gray-300"
+            }`}
+            title={isListening ? "Stop listening" : "Voice input"}
+          >
+            {isListening ? <MicOff className="w-5 h-5" /> : <Mic className="w-5 h-5" />}
+          </button>
+          <button
+            onClick={async () => {
+              setItineraryLoading(true);
+              setMessages((prev) => [...prev, { role: "user", content: "Build me a 3-day hiking itinerary" }]);
+              try {
+                const res = await generateItinerary(3);
+                setMessages((prev) => [...prev, { role: "assistant", content: res.itinerary }]);
+              } catch {
+                setMessages((prev) => [...prev, { role: "assistant", content: "Failed to generate itinerary." }]);
+              }
+              setItineraryLoading(false);
+            }}
+            disabled={isLoading || itineraryLoading}
+            className="p-2.5 rounded-xl bg-indigo-600 text-white hover:bg-indigo-500 disabled:opacity-40 disabled:cursor-not-allowed transition-colors"
+            title="Build Itinerary"
+          >
+            <Calendar className="w-5 h-5" />
+          </button>
           <button
             onClick={handleSend}
             disabled={isLoading || !input.trim()}

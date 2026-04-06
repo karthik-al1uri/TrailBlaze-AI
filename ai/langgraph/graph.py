@@ -6,7 +6,7 @@ and synthesis agents based on query intent.
 
 from functools import partial
 
-from langgraph.graph import StateGraph, END
+from langgraph.graph import StateGraph, END as LANGGRAPH_END
 
 from ai.langgraph.state import TrailBlazeState
 from ai.langgraph.agents import (
@@ -83,6 +83,6 @@ def build_graph(faiss_index) -> StateGraph:
     graph.add_edge("weather_agent", "synthesizer")
 
     # After synthesizer: end
-    graph.add_edge("synthesizer", END)
+    graph.add_edge("synthesizer", LANGGRAPH_END)
 
     return graph.compile()
