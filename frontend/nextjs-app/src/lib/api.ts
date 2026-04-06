@@ -179,6 +179,8 @@ export interface IsochroneResponse {
   duration_minutes: number;
   center: { lat: number; lng: number };
   error?: string;
+  approximate?: boolean;
+  message?: string;
 }
 
 export async function fetchIsochrone(
@@ -592,7 +594,11 @@ export async function fetchSurpriseTrail(
     const params = new URLSearchParams();
     if (difficulty) params.set("difficulty", difficulty);
     const q = params.toString();
-    const res = await fetch(`${BASE}/api/trails/surprise${q ? `?${q}` : ""}`);
+    const res = await fetch(`${BASE}/api/trails/surprise${q ? `?${q}` : ""}`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({}),
+    });
     if (!res.ok) return null;
     return res.json();
   } catch {

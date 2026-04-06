@@ -1343,7 +1343,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
             </div>
           </div>
           <button
-            onClick={() => window.open(`/api/geometry/gpx?names=${encodeURIComponent(trail.name)}`, "_blank")}
+            onClick={() => window.open(`/gpx-preview?trail=${encodeURIComponent(trail.name)}`, "_blank")}
             className="mt-2 w-full flex items-center justify-center gap-1.5 px-3 py-2 bg-emerald-50 text-emerald-700 text-xs font-semibold rounded-lg border border-emerald-200 hover:bg-emerald-100 transition-colors cursor-pointer"
           >
             ⬇ Download GPX

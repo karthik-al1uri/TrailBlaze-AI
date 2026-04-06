@@ -19,6 +19,7 @@ export default function Home() {
   const [weatherContext, setWeatherContext] = useState<string | undefined>();
   const [sessionId, setSessionId] = useState<string | undefined>();
   const [chatOpen, setChatOpen] = useState(false);
+  const [chatSeen, setChatSeen] = useState(true);
   const [filterDifficulty, setFilterDifficulty] = useState<string | undefined>();
   const [searchQuery, setSearchQuery] = useState("");
   const [drawerTrails, setDrawerTrails] = useState<MapTrail[]>([]);
@@ -55,7 +56,14 @@ export default function Home() {
       const saved = localStorage.getItem("trailblaze_favorites");
       if (saved) setFavorites(JSON.parse(saved));
     } catch {}
+    setChatSeen(!!localStorage.getItem("chat_seen"));
   }, []);
+
+  const handleOpenChat = () => {
+    setChatOpen(true);
+    setChatSeen(true);
+    localStorage.setItem("chat_seen", "1");
+  };
 
   const toggleFavorite = (name: string) => {
     setFavorites((prev) => {
@@ -302,7 +310,7 @@ export default function Home() {
             <Settings className="w-5 h-5" />
           </button>
           <button
-            onClick={() => setChatOpen(!chatOpen)}
+            onClick={() => chatOpen ? setChatOpen(false) : handleOpenChat()}
             className={`p-2 rounded-lg transition-colors ${chatOpen ? "bg-white/20 text-white" : "bg-white/10 text-emerald-200 hover:bg-white/20 hover:text-white"}`}
             title="AI Assistant"
           >
@@ -657,6 +665,19 @@ export default function Home() {
         }}
         onClose={() => setDrawerOpen(false)}
       />
+
+      {/* Floating Chat FAB — always visible bottom-right */}
+      {!chatOpen && (
+        <button
+          onClick={handleOpenChat}
+          className={`fixed bottom-6 right-6 z-[9999] bg-green-600 hover:bg-green-700 text-white rounded-full w-16 h-16 flex items-center justify-center shadow-2xl transition-all duration-200 hover:scale-110 ${!chatSeen ? "animate-pulse" : ""}`}
+          aria-label="Open AI Chat"
+        >
+          <svg className="w-7 h-7" fill="none" stroke="currentColor" viewBox="0 0 24 24">
+            <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M8 10h.01M12 10h.01M16 10h.01M9 16H5a2 2 0 01-2-2V6a2 2 0 012-2h14a2 2 0 012 2v8a2 2 0 01-2 2h-5l-5 5v-5z" />
+          </svg>
+        </button>
+      )}
     </div>
   );
 }
