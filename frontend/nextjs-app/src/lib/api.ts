@@ -1,6 +1,6 @@
 /**
  * API client for the TrailBlaze backend.
- * Uses Next.js rewrites to proxy /api/* to localhost:8000.
+ * Uses Next.js rewrites to proxy /api/* to the backend.
  */
 
 export interface TrailReference {
@@ -52,6 +52,11 @@ export interface TrailListResponse {
   page: number;
   page_size: number;
 }
+
+const API_BASE =
+  process.env.NEXT_PUBLIC_API_BASE_URL ||
+  process.env.NEXT_PUBLIC_API_URL ||
+  'http://localhost:8000';
 
 const BASE = "";
 

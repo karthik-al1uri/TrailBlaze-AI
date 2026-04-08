@@ -1,12 +1,15 @@
 """
 AI Service — connects the backend to the LangGraph pipeline.
-Loads trail data from MongoDB, builds a FAISS index, and runs queries
+Loads a pre-built FAISS index from disk and runs queries
 through the full LangGraph orchestration (router → retriever → weather → synthesizer).
 """
 
+import os
 import logging
+import pickle
 from typing import Dict, Any, Optional, List
 
+import faiss
 from langchain_core.documents import Document
 from langchain_openai import OpenAIEmbeddings
 from langchain_community.vectorstores import FAISS
@@ -22,12 +25,32 @@ logger = logging.getLogger(__name__)
 _faiss_index: Optional[FAISS] = None
 _compiled_graph = None
 
+INDEX_PATH = "ai/vector-store/index.faiss"
+PKL_PATH   = "ai/vector-store/index.pkl"
+
 
 def _get_embeddings() -> OpenAIEmbeddings:
     """Return OpenAI embeddings instance."""
-    import os
     model = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
     return OpenAIEmbeddings(model=model)
+
+
+def load_faiss_index():
+    """Load existing FAISS index from disk. Never rebuild automatically."""
+    if os.path.exists(INDEX_PATH) and os.path.exists(PKL_PATH):
+        index = faiss.read_index(INDEX_PATH)
+        with open(PKL_PATH, "rb") as f:
+            metadata = pickle.load(f)
+        print(f"FAISS index loaded: {index.ntotal} vectors")
+        return index, metadata
+    else:
+        print("WARNING: FAISS index not found.")
+        print("Run: python -m ai.rag.rebuild_index")
+        return None, []
+
+
+# Call this ONCE at module load — never rebuild automatically
+faiss_index, trail_metadata = load_faiss_index()
 
 
 def _trail_to_text(trail: Dict[str, Any]) -> str:
@@ -105,32 +128,21 @@ def _trail_to_document(trail: Dict[str, Any]) -> Document:
 
 async def initialize_ai():
     """
-    Load trails from MongoDB, build FAISS index, and compile LangGraph.
+    Load pre-built FAISS index from disk and compile LangGraph.
     Called once at application startup.
     """
     global _faiss_index, _compiled_graph
 
-    logger.info("Loading trails from MongoDB for FAISS indexing...")
-    db = get_db()
-
-    cursor = db.trails.find({}, {"_id": 0})
-    trails = await cursor.to_list(length=10000)
-    logger.info(f"Loaded {len(trails)} trails from MongoDB.")
-
-    if not trails:
-        logger.warning("No trails found in MongoDB. Using sample data as fallback.")
-        from ai.vector_store.sample_trails import SAMPLE_TRAIL_DOCUMENTS
-        documents = []
-        for doc in SAMPLE_TRAIL_DOCUMENTS:
-            metadata = {k: v for k, v in doc.items() if k != "text"}
-            documents.append(Document(page_content=doc["text"], metadata=metadata))
+    # Load pre-built FAISS index from disk — never rebuild automatically
+    faiss_dir = "ai/vector-store"
+    if os.path.exists(os.path.join(faiss_dir, "index.faiss")):
+        embeddings = _get_embeddings()
+        _faiss_index = FAISS.load_local(
+            faiss_dir, embeddings, allow_dangerous_deserialization=True
+        )
+        logger.info(f"FAISS index loaded from {faiss_dir}")
     else:
-        documents = [_trail_to_document(t) for t in trails]
-
-    logger.info(f"Building FAISS index from {len(documents)} documents...")
-    embeddings = _get_embeddings()
-    _faiss_index = FAISS.from_documents(documents, embeddings)
-    logger.info("FAISS index built successfully.")
+        logger.warning("FAISS index files not found. Run: python -m ai.rag.rebuild_index")
 
     logger.info("Compiling LangGraph...")
     _compiled_graph = build_graph(_faiss_index)
