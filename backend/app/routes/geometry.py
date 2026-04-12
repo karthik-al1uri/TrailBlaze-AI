@@ -251,6 +251,84 @@ async def get_gpx_export(
     )
 
 
+@router.get("/gpx-data")
+async def get_gpx_data(
+    names: str = Query(..., description="Trail name for GPX data"),
+):
+    """Return GPX XML as a JSON string field for inline rendering."""
+    trail_name = names.strip()
+    if not trail_name:
+        raise HTTPException(status_code=400, detail="No trail name provided")
+
+    geom = _fetch_trail_geometry(trail_name)
+    if not geom or not geom.coordinates:
+        raise HTTPException(status_code=404, detail="Trail geometry not found")
+
+    elev_profile = await _fetch_elevation_profile(geom.coordinates)
+
+    # Build GPX XML
+    trkpts = []
+    for coord in geom.coordinates:
+        lng, lat = coord[0], coord[1]
+        ele_val = coord[2] if len(coord) > 2 else None
+        ele_xml = f"\n        <ele>{ele_val:.0f}</ele>" if ele_val else ""
+        trkpts.append(
+            f'      <trkpt lat="{lat:.6f}" lon="{lng:.6f}">{ele_xml}\n      </trkpt>'
+        )
+
+    gpx_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="TrailBlaze AI"
+     xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>{trail_name}</name>
+    <trkseg>
+{chr(10).join(trkpts)}
+    </trkseg>
+  </trk>
+</gpx>"""
+
+    # Compute stats from elevation profile
+    total_distance = 0.0
+    if geom.coordinates and len(geom.coordinates) >= 2:
+        for i in range(1, len(geom.coordinates)):
+            total_distance += _haversine_mi(
+                geom.coordinates[i - 1][1], geom.coordinates[i - 1][0],
+                geom.coordinates[i][1], geom.coordinates[i][0],
+            )
+
+    elevation_gain = 0.0
+    elevation_loss = 0.0
+    min_elev = None
+    max_elev = None
+    for i in range(1, len(elev_profile)):
+        diff = elev_profile[i].elev_ft - elev_profile[i - 1].elev_ft
+        if diff > 0:
+            elevation_gain += diff
+        else:
+            elevation_loss += abs(diff)
+    for ep in elev_profile:
+        if min_elev is None or ep.elev_ft < min_elev:
+            min_elev = ep.elev_ft
+        if max_elev is None or ep.elev_ft > max_elev:
+            max_elev = ep.elev_ft
+
+    return {
+        "gpx": gpx_xml,
+        "stats": {
+            "distance_mi": round(total_distance, 2),
+            "elevation_gain_ft": round(elevation_gain, 0),
+            "elevation_loss_ft": round(elevation_loss, 0),
+            "min_elevation_ft": round(min_elev, 0) if min_elev is not None else None,
+            "max_elevation_ft": round(max_elev, 0) if max_elev is not None else None,
+            "waypoint_count": len(geom.coordinates),
+        },
+        "elevation_profile": [
+            {"distance_mi": ep.distance_mi, "elev_ft": ep.elev_ft}
+            for ep in elev_profile
+        ],
+    }
+
+
 @router.get("", response_model=GeometryResponse)
 async def get_trail_geometries(
     names: str = Query(..., description="Comma-separated trail names"),

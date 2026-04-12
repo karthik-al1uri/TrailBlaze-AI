@@ -26,6 +26,7 @@ class Settings(BaseSettings):
     MONGO_DB_NAME: str = os.getenv("MONGO_DB_NAME", "trailblaze")
     CORS_ORIGINS: str = os.getenv(
         "CORS_ORIGINS", "http://localhost:3000")
+    ORS_API_KEY: str = os.getenv("ORS_API_KEY", "")
 
 
 settings = Settings()

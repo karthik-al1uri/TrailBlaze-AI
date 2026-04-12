@@ -2,16 +2,12 @@
 
 import logging
 import math
-import os
 from typing import Optional
 
 import requests
 from fastapi import APIRouter, Query, HTTPException
-from dotenv import load_dotenv
 
-# Load env from ai/.env
-_env_path = os.path.join(os.path.dirname(__file__), "..", "..", "..", "ai", ".env")
-load_dotenv(_env_path)
+from backend.app.config import settings
 
 logger = logging.getLogger(__name__)
 
@@ -47,7 +43,7 @@ async def get_isochrone(
     within `duration_minutes` from the given lat/lng origin.
     Uses the OpenRouteService Isochrones API.
     """
-    ors_key = os.environ.get("ORS_API_KEY", "")
+    ors_key = settings.ORS_API_KEY
     if not ors_key:
         logger.info("ORS_API_KEY not set — using driving distance approximation")
         return {
@@ -103,4 +99,5 @@ async def get_isochrone(
         "polygon": polygon,
         "duration_minutes": duration_minutes,
         "center": {"lat": lat, "lng": lng},
+        "approximate": False,
     }
