@@ -11,8 +11,8 @@ ROOT/
 ├── SETUP.md
 ├── claude.md
 ├── requirements-deploy.txt
-├── start.sh
-├── stop.sh
+├── scripts/start.sh
+├── scripts/stop.sh
 
 .github/
 └── workflows/
@@ -47,7 +47,7 @@ ai/
 │   ├── test_retriever.py
 │   ├── test_sample_trails.py
 │   └── test_state.py
-├── vector-store/              (binary index files)
+├── index/                     (binary index files)
 │   ├── index.faiss
 │   └── index.pkl
 └── vector_store/

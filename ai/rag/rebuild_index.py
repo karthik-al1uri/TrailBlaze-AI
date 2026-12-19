@@ -3,7 +3,7 @@ Rebuild the FAISS vector index from all trails in MongoDB.
 
 Loads every trail document, builds embedding text, calls OpenAI
 text-embedding-3-small in batches, and saves a LangChain-compatible
-FAISS index to ai/vector-store/.
+FAISS index to ai/index/.
 
 Usage:
     python ai/rag/rebuild_index.py            # full rebuild
@@ -31,7 +31,7 @@ from pymongo import MongoClient
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
 
-INDEX_DIR = os.path.join(os.path.dirname(__file__), "..", "vector-store")
+INDEX_DIR = os.path.join(os.path.dirname(__file__), "..", "index")
 
 
 def _get_embeddings() -> OpenAIEmbeddings:
@@ -200,7 +200,7 @@ def main():
     # Save index
     print("All embeddings done. Building FAISS index...")
     os.makedirs(INDEX_DIR, exist_ok=True)
-    print("Saving index to ai/vector-store/...")
+    print("Saving index to ai/index/...")
     faiss_index.save_local(INDEX_DIR)
     print(f"Index saved. Contains {faiss_index.index.ntotal} vectors.")
 
