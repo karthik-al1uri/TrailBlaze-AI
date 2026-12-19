@@ -75,7 +75,7 @@ best_months: list[int]       # NOT YET BUILT — seasonal heatmap data
 
 ## FAISS VECTOR INDEX
 
-- **Location:** `ai/vector-store/index.faiss` + `index.pkl`
+- **Location:** `ai/index/index.faiss` + `index.pkl`
 - **Vectors:** ~5,600 (all 4 sources embedded)
 - **Model:** text-embedding-3-small
 - **Last rebuilt:** after all 4 connectors ran (full rebuild)
@@ -168,7 +168,7 @@ ai/
 │   ├── bm25_index.py        BM25 keyword index + search
 │   ├── reranker.py          Cross-encoder reranking (singleton)
 │   └── rebuild_index.py     FAISS rebuild script
-└── vector-store/
+└── index/
     ├── index.faiss
     └── index.pkl
 ```
@@ -367,8 +367,8 @@ backend/scripts/
 
 ## STARTUP
 ```bash
-bash start.sh     # starts both servers with health checks
-bash stop.sh      # stops both servers
+bash scripts/start.sh     # starts both servers with health checks
+bash scripts/stop.sh      # stops both servers
 ```
 
 Logs: `logs/backend.log` | `logs/frontend.log`
@@ -380,7 +380,7 @@ Logs: `logs/backend.log` | `logs/frontend.log`
 | Page goes blank | `cd frontend/nextjs-app && rm -rf .next && npm run dev` |
 | Chat returns empty | `python -m ai.rag.rebuild_index` |
 | No photos | `python -m backend.scripts.cache_trail_photos` |
-| Port conflict | `bash stop.sh` then `bash start.sh` |
+| Port conflict | `bash scripts/stop.sh` then `bash scripts/start.sh` |
 
 ---
 

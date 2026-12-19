@@ -79,7 +79,7 @@ Generating embeddings in batches of 100...
 FAISS rebuild complete.
 ```
 
-This creates `ai/vector-store/index.faiss` and `ai/vector-store/index.pkl`.
+This creates `ai/index/index.faiss` and `ai/index/index.pkl`.
 
 ## 6. Cache Trail Photos (Optional)
 
@@ -100,7 +100,7 @@ This populates the `trail_photos` collection in MongoDB. Takes ~2 minutes.
 ### Quick Start (Recommended)
 
 ```bash
-bash start.sh
+bash scripts/start.sh
 ```
 
 This starts both servers, checks health, and prints URLs when ready.
@@ -123,7 +123,7 @@ npm run dev
 ### Stop Servers
 
 ```bash
-bash stop.sh
+bash scripts/stop.sh
 ```
 
 ## 8. Verify Everything Works
@@ -133,7 +133,7 @@ bash stop.sh
 | Backend health | `curl http://localhost:8000/health` | `{"status": "healthy"}` |
 | Frontend loads | Open http://localhost:3000 | Map renders with trail pins |
 | API docs | Open http://localhost:8000/docs | Swagger UI |
-| FAISS index | `python -c "import faiss; idx = faiss.read_index('ai/vector-store/index.faiss'); print(idx.ntotal)"` | `5661` |
+| FAISS index | `python -c "import faiss; idx = faiss.read_index('ai/index/index.faiss'); print(idx.ntotal)"` | `5661` |
 | Trail search | `curl "http://localhost:8000/api/trails/search/Bear?page_size=3"` | JSON with trail results |
 
 ## Project Structure
@@ -143,7 +143,7 @@ TrailBlaze-AI/
 ├── ai/                          # AI pipeline
 │   ├── langgraph/               # LangGraph agents (router, vector, weather, synthesizer)
 │   ├── rag/                     # RAG pipeline and FAISS index builder
-│   ├── vector-store/            # FAISS index files (generated)
+│   ├── index/                   # FAISS index files (generated)
 │   ├── services/                # Geography and utility services
 │   └── .env                     # Environment variables (not in git)
 ├── backend/                     # FastAPI backend
@@ -169,8 +169,8 @@ TrailBlaze-AI/
 │       │   └── ClusterDrawer.tsx
 │       └── src/lib/api.ts       # API client functions
 ├── data-engineering/            # Scrapers and data connectors
-├── start.sh                     # Start both servers
-├── stop.sh                      # Stop both servers
+├── scripts/start.sh             # Start both servers
+├── scripts/stop.sh              # Stop both servers
 └── logs/                        # Server logs (gitignored)
 ```
 
@@ -214,7 +214,7 @@ PYTHONPATH=. python -m uvicorn backend.app.main:app --port 8000
 Common causes:
 - `MONGO_URI` not set or wrong credentials
 - `OPENAI_API_KEY` not set
-- Port 8000 already in use → `bash stop.sh` first
+- Port 8000 already in use → `bash scripts/stop.sh` first
 
 ### FAISS index is empty or missing
 

@@ -155,7 +155,7 @@
 | **State Machine** | `ai/langgraph/graph.py` | Compiles agent graph, defines execution order |
 | **Shared State** | `ai/langgraph/state.py` | `TrailBlazeState` TypedDict (query, intent, context, weather, response, filters) |
 | **RAG Retriever** | `ai/rag/retriever.py` | `retrieve_context()` — 3-stage retrieval with HyDE, hybrid search, reranking |
-| **FAISS Store** | `ai/vector_store/faiss_store.py` | Vector index management, loaded from `ai/vector-store/index.faiss` |
+| **FAISS Store** | `ai/vector_store/faiss_store.py` | Vector index management, loaded from `ai/index/index.faiss` |
 | **Quality Checks** | `ai/quality_checks/rag_quality.py` | Evaluation metrics for retrieval accuracy |
 | **Geography** | `ai/services/geography.py` | Region coordinate mapping for Colorado areas |
 | **Weather** | `ai/services/weather.py` | Open-Meteo API wrapper |
@@ -221,8 +221,8 @@
 ### Local Development
 
 ```bash
-bash start.sh    # Starts backend (port 8000) + frontend (port 3000) with health checks
-bash stop.sh     # Stops both servers
+bash scripts/start.sh    # Starts backend (port 8000) + frontend (port 3000) with health checks
+bash scripts/stop.sh     # Stops both servers
 ```
 
 ### Containerization (Backend)

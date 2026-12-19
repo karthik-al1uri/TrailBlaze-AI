@@ -7,7 +7,7 @@ on:
     paths:
       - 'backend/**'
       - 'Dockerfile'
-      - 'taskdef-trailblaze.json'
+      - 'infra/aws/taskdef-trailblaze.json'
       - '.github/workflows/deploy-ecs.yml'
 
 env:
@@ -15,7 +15,7 @@ env:
   ECR_REPOSITORY: trailblaze-backend
   ECS_SERVICE: trailblaze-backend-service
   ECS_CLUSTER: trailblaze-cluster
-  ECS_TASK_DEFINITION: taskdef-trailblaze.json
+  ECS_TASK_DEFINITION: infra/aws/taskdef-trailblaze.json
   CONTAINER_NAME: trailblaze-backend
 
 jobs:

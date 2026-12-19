@@ -187,7 +187,7 @@ TrailBlaze-AI/
 │   ├── services/                # External service integrations
 │   │   ├── weather.py           # Open-Meteo weather fetching
 │   │   └── geography.py         # Manager→region coordinate mapping
-│   └── vector-store/            # FAISS index files
+│   └── index/                   # FAISS index files
 │
 ├── backend/                     # FastAPI backend
 │   └── app/

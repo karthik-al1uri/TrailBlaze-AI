@@ -25,8 +25,8 @@ logger = logging.getLogger(__name__)
 _faiss_index: Optional[FAISS] = None
 _compiled_graph = None
 
-INDEX_PATH = "ai/vector-store/index.faiss"
-PKL_PATH   = "ai/vector-store/index.pkl"
+INDEX_PATH = "ai/index/index.faiss"
+PKL_PATH   = "ai/index/index.pkl"
 
 
 def _get_embeddings() -> OpenAIEmbeddings:
@@ -134,7 +134,7 @@ async def initialize_ai():
     global _faiss_index, _compiled_graph
 
     # Load pre-built FAISS index from disk — never rebuild automatically
-    faiss_dir = "ai/vector-store"
+    faiss_dir = "ai/index"
     if os.path.exists(os.path.join(faiss_dir, "index.faiss")):
         embeddings = _get_embeddings()
         _faiss_index = FAISS.load_local(

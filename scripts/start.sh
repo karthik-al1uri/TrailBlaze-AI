@@ -7,8 +7,8 @@ RED='\033[0;31m'
 YELLOW='\033[1;33m'
 NC='\033[0m'
 
-# ── Move to project root (same dir as this script) ─────────
-cd "$(dirname "$0")"
+# ── Move to project root (parent of scripts/) ──────────────
+cd "$(dirname "$0")/.."
 
 echo ""
 echo "TrailBlaze AI — Starting servers"

@@ -29,7 +29,7 @@ EXPO_PUBLIC_API_URL=http://localhost:8000
 
 ```bash
 # Start the backend (from project root)
-bash start.sh
+bash scripts/start.sh
 
 # Start Expo dev server
 npx expo start

@@ -10,3 +10,12 @@ __pycache__/
 venv/
 dist/
 build/
+
+# Private planning notes (never commit: public repo)
+context-summary.md
+project-review-summary.md
+
+# OS / editor / IDE-tool files
+.DS_Store
+.vscode/
+.github/modernize/
