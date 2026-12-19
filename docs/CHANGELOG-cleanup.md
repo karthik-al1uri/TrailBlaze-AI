@@ -1,0 +1,120 @@
+# Cleanup changelog (December 2026)
+
+Branch: `cleanup/dec-2026`, one commit per phase. This file lists what changed, where the content of merged documents went, which claims were corrected, and what is still open. Phases 3 to 6 (code health, CI, live-site diagnosis, evaluation harness) have not started.
+
+## Phase 0: baseline (no changes)
+
+- The GitHub `main` branch (`c295326`) matched the local working copy except for an IDE-generated `.github/modernize/` folder and private planning notes.
+- Python 3.11 virtual environments for `ai/` + `backend/` requirements and for `requirements-deploy.txt`: both install, `pip check` passes, shared packages resolve to the same versions, `backend.app.main` imports.
+- Tests: **53 passed, 23 errors** (76 tests in 11 files). All 23 errors are `backend/tests/` fixtures failing to reach MongoDB (`ServerSelectionTimeoutError`); no assertion failures. No database or API keys were available.
+- Frontend: `npm ci` succeeded (6 audit vulnerabilities: 1 critical, 4 high, 1 moderate); `npm run dev` served `/` with HTTP 200; `npm run build` passed.
+- Not done: running the full app against MongoDB and checking chat (no `ai/.env` available).
+
+## Phase 1: repository hygiene
+
+| Change | Reason |
+|---|---|
+| Deleted `.DS_Store`, `assets/.DS_Store`, `assets/Diagrams/.DS_Store` | macOS Finder metadata |
+| Deleted root `package-lock.json` | Empty (no packages, no `package.json`); it made Next.js pick the wrong workspace root (warning gone after removal) |
+| Deleted `.vscode/mcp.json` | Empty personal tool config |
+| `.github/modernize/` deleted locally (it was never in git) | IDE tool runtime and telemetry hooks, not project code |
+| `.gitignore`: added `.DS_Store`, `.vscode/`, `.github/modernize/` and two private planning notes | keep these out of the public repo |
+| Renamed `ai/vector-store/` → `ai/index/` | Avoid confusion with the `ai/vector_store/` Python package. Updated `ai/rag/rebuild_index.py` (lines 6, 34, 203), `backend/app/services/ai_service.py` (lines 28, 29, 137) and doc references |
+| Moved `start.sh`, `stop.sh`, `test_features.sh` → `scripts/` | Tidy root. `scripts/start.sh` now `cd`s to the parent of `scripts/` (line 11); doc references updated |
+| Moved `taskdef-trailblaze.json`, `ecs-secrets-policy.json` → `infra/aws/` | Tidy root. Updated `ECS_TASK_DEFINITION` and the `paths` filter in `.github/workflows/deploy-ecs.yml` (lines 10, 18) |
+| Kept `logs/` (with `.gitkeep`) | `scripts/start.sh` writes `logs/backend.log` and `logs/frontend.log` |
+
+Tests after Phase 1: 53 passed, 23 errors (unchanged). `npm run build`: passed.
+
+## Phase 2: documentation
+
+### New layout
+
+| File | Content |
+|---|---|
+| `README.md` (rewritten) | overview, live-demo status, features, data counts, diagrams with corrected captions, stack, quick start, tests, layout, planned items, mobile status |
+| `docs/architecture.md` (new) | system design, AI pipeline, API reference (38 operations), frontend features, data flows, collections, external services, design decisions, limitations, planned work, repository layout, project background |
+| `docs/setup.md` (new) | prerequisites, Python and Node setup, dependency notes, environment variables, index, data scripts, start/stop, checks, tests, troubleshooting |
+| `docs/data-pipeline.md` (new) | sources, COTREX pipeline, deduplication, synthetic reviews, datasets, enrichment scripts, index build |
+| `docs/deployment.md` (new) | Dockerfile, GitHub Actions, ECS task definition, Vercel, environment variables per environment |
+| `docs/agent-context.md` (moved from `claude.md`, corrected) | context file for AI coding assistants |
+| `docs/CHANGELOG-cleanup.md` (new) | this file; placed in `docs/` so the root holds only the README, config files and folders |
+
+Also: moved the three diagram images from `assets/Diagrams/Diagrams/` to `assets/Diagrams/` (doubled folder removed) and updated the README image links. All three images exist and are valid PNG/JPEG files; the README links resolve (checked by script, with `%20` decoded).
+
+### Where each merged document went
+
+| Source (deleted unless noted) | Destination |
+|---|---|
+| `README.md` (old) | Overview and features → new `README.md`; diagram captions → `README.md` (corrected); tech stack and external APIs → `README.md`, `architecture.md#external-services`; project structure → `README.md`, `architecture.md#repository-layout`; run instructions → `setup.md` (the old `cd backend && uvicorn app.main:app` and `python -m langgraph.graph` commands did not work and were replaced); deployment → `deployment.md`; course context → `README.md` |
+| `SETUP.md` | `docs/setup.md` (all sections). Fixed: there is no root `requirements.txt`; there is no `frontend/nextjs-app/.env.local.example`; `NEXT_PUBLIC_MAPBOX_TOKEN` is used (optional layer); `/health` returns `app` and `version` too. API endpoint table → `architecture.md#api-reference` |
+| `Project-Desc.txt` | Overview → `architecture.md#purpose`; ASCII architecture → `architecture.md#system-overview` (updated); how it works → `architecture.md#ai-pipeline-rag`, `data-pipeline.md`; endpoint list → `architecture.md#api-reference`; how to run → `setup.md`; external APIs → `architecture.md#external-services`; original feature list and focus areas → `architecture.md` (Project background, "Original feature list" with corrections) |
+| `assets/Project_Description.txt` | `architecture.md#project-background-spring-2026-plan` (overview, problem statement, objectives, planned technology, planned skeleton, compliance and security notes, deployment intent, end state) |
+| `assets/tasks.txt` | `architecture.md#project-background-spring-2026-plan` ("Original task breakdown", all six tasks with stacks, descriptions and outputs, plus what was actually built) |
+| `PROJECT-SUMMARY.md` | Purpose and feature list → `README.md`; tech stack → `README.md`, `architecture.md` (technology roles); architecture diagram and request flow → `architecture.md#system-overview`; components → `architecture.md#backend`, `#frontend`; data engineering and source counts → `data-pipeline.md`; external services → `architecture.md#external-services`; deployment and secrets → `deployment.md`; environment variables → `setup.md`, `deployment.md`; design decisions → `architecture.md#design-decisions`; constraints → `architecture.md#known-limitations`; database schema → `architecture.md#mongodb-collections`; completed features → `architecture.md#frontend`, `agent-context.md` |
+| `project-structure.txt` | Replaced by a tree regenerated from `git ls-files` in `architecture.md#repository-layout` (the old tree listed files that are not tracked, such as `ai/.env`, `logs/*.log`, `frontend/nextjs-app/.env.local` and `.github/workflows/deploy.yml`) |
+| `docs/PROJECT_EXPLANATION.md` | Section A (how it works) → `architecture.md#purpose`, `#end-to-end-data-flows`; Section B (tool by tool) → `architecture.md` "How each technology is used"; Section C (vs AllTrails) → `architecture.md#how-it-differs-from-alltrails`; Section E (external APIs) → `architecture.md#external-services`; Section D (12 design questions) → `architecture.md#design-decisions` (Q1, Q5 to Q11), `#planned-not-implemented` (Q2 to Q4, Q12). Removed the personal local path in its footer |
+| `docs/imp-points.md` | Same text as `PROJECT_EXPLANATION.md` sections A, B (partial) and C; no unique content beyond the sentence "The project uses RAG with architectural support for HyDE, BM25 hybrid search, and cross-encoder reranking", which was false and is now covered by `#planned-not-implemented` |
+| `docs/rag.md` | `architecture.md#ai-pipeline-rag` (what RAG is, the steps, key design decisions table, "what it is not") |
+| `docs/Project Documentation.md` | Sections 1.1 to 1.38 (frontend features) → `architecture.md#frontend`; section 2 (endpoints) → `architecture.md#api-reference`; section 3 (AI pipeline) → `architecture.md#ai-pipeline-rag`; section 4 (component map) → `architecture.md#components-and-what-they-call`; section 5 (data flows A to E) → `architecture.md#end-to-end-data-flows`; section 6 (external APIs) → `architecture.md#external-services`. Its closing "files read / word count" lines were authoring notes and were dropped |
+| `claude.md` (moved, not deleted) | `docs/agent-context.md`; corrected as listed below |
+
+### Claims corrected or removed (with the evidence)
+
+| Earlier claim | What the code shows |
+|---|---|
+| HyDE, BM25 hybrid search and a cross-encoder / DistilBERT reranker are built; files `ai/rag/hyde.py`, `bm25_index.py`, `reranker.py` | None of these files or features exist; `rank-bm25` and `sentence-transformers` are never imported. Moved to "Planned, not implemented" |
+| DistilBERT is a reranker | DistilBERT (`distilbert-base-uncased-finetuned-sst-2-english`) is used only for review sentiment in `sentiment_analyzer.py` |
+| "Rolling deployments ensure zero downtime"; Fargate "auto-scaling" and health checks | Nothing in the task definition or workflow configures these; removed |
+| GitHub Actions deploys the frontend to Vercel; `VERCEL_*` secrets | The workflow has one job (`deploy`) for the backend only |
+| FAISS index files (~12 MB) are excluded from git and `.dockerignore` excludes `*.faiss`/`*.pkl` | The index (34 MB + 2 MB) is committed and included in the Docker image |
+| Reviews scraped from AllTrails with Selenium/BeautifulSoup | No scraping code exists; reviews are synthetic (`review_generator.py`, `seed_reviews.py`) |
+| 5,661 trails from COTREX / COTREX for 5,600+ trails | 1,272 COTREX; 3,220 USFS; 1,009 OSM; 160 NPS (counted in `ai/index/index.pkl`); only the COTREX pipeline is in this repo |
+| Weather agent uses the recommended trail's coordinates and a 4-day forecast | Index metadata has no coordinates, so it uses a place name from the query or a central-Colorado default, current conditions only |
+| Photos from Lorem Picsum or Wikimedia Commons | Photos come from the MongoDB cache filled from Unsplash |
+| Pins colored by difficulty; SVG donut cluster icons | Pins and clusters are a single emerald color; difficulty colors apply to route polylines |
+| "Avalanche Zones" overlay shows CAIC data | It loads Stadia `stamen_toner_lines` tiles |
+| Surprise Me has an AI-generated tagline (and is a POST) | `GET /api/trails/surprise` returns a fixed tagline |
+| Narrator uses 150 tokens / `max_tokens=100` | `max_tokens=120`, `temperature=0.4` |
+| Wildlife within 3 km in the past 30 days | Frontend: `radius=2`, no date filter, up to 6 species. Backend alerts: `radius=1`, last 14 days, three species |
+| Conditions feed shows 15 reports | The feed requests 12 (the endpoint default is 15) |
+| Condition reports feed the difficulty adjustment and the AI pipeline | Neither uses them |
+| Seasonal scores from elevation, region and difficulty | From last year's Open-Meteo archive weather plus review months |
+| Isochrone endpoint is `/api/trails/isochrone` and returns an error without a key | It is `/api/isochrone/` and falls back to a circle approximation |
+| `/api/trails/narrate` is a GET; NPS alerts cached for 1 hour | It is a POST; no caching |
+| 22 endpoints across 14 route files / 25+ endpoints | 38 operations across 15 route modules (from the OpenAPI schema) |
+| "~25 state variables" in `page.tsx` | 34 `useState` hooks |
+| Uvicorn runs multiple workers | The Docker command runs one process |
+| MongoDB geospatial indexing for nearby search | Bounding box on `trail_centroids` plus haversine distance |
+| 3-layer deduplication (exact, fuzzy > 90%, 0.5 mi) in this pipeline | This repo dedups by name only; the 3-layer version is described for the OSM connector, which is not in this repo |
+| GPX button with a download in the detail panel | "View Route" opens a preview modal with no download; the download button is on the unlinked `/gpx-preview` page |
+| `NEXT_PUBLIC_MAPBOX_TOKEN` is not used | It adds an optional Mapbox layer |
+| `claude.md`: `reviews` collection "NOT YET BUILT", endpoints for NPS, GPX, narrator and surprise "not yet built", TrailBlaze Score "stored in trail document", wildlife "badge on pin icon" | All four endpoints exist; `reviews` exists; the score is computed per request; the alert is shown in the tooltip |
+| Itinerary shown as formatted markdown | Shown as plain pre-wrapped text |
+
+### TODO: verify (could not be confirmed from the repository)
+
+1. Where the USFS, NPS and OSM connector code lives, and how those records were loaded.
+2. MongoDB document counts (19,103 centroids, 4,977 photos, 5,661 trails), storage (~4 MB), cluster tier (M0) and the 92 trails without coordinates.
+3. Third-party rate limits and prices quoted in earlier docs (Unsplash, iNaturalist, Open-Meteo, NPS, Nominatim, OpenAI).
+4. Whether the deployed ECS service receives `OPENAI_API_KEY` (not in the task definition; without it chat returns the fallback answer).
+5. Vercel project settings and the current value of `NEXT_PUBLIC_API_BASE_URL`.
+6. The unit of iNaturalist's `radius` parameter (the code assumes miles in one place).
+7. The minimum supported Node.js version.
+8. Unmeasured performance figures from earlier docs: FAISS queries under 10 ms, a 60+ s cold start without the pre-built index, about 2 minutes for the photo cache, about 2 s of HyDE latency, GPT-4o-mini about a tenth of GPT-4o's cost.
+9. That the Hiking Project API shut down in December 2020.
+10. "6 contributors across 6 task areas" (git history shows two commit authors).
+11. Whether the donut cluster icons were ever merged (git history).
+12. That `infra/aws/ecs-secrets-policy.json` is attached to the task execution role.
+
+### Open questions
+
+- Duplicate diagram sources: `assets/Diagrams/XML-code/*.xml` and `docs/diagrams/xml/*.xml` are byte-identical. Keep one copy?
+- `assets/rag-diagram.xml` is not referenced anywhere. Keep or remove?
+- `frontend/nextjs-app/tsconfig.tsbuildinfo` (a TypeScript build cache) is committed. Remove it and add it to `.gitignore`?
+- The FAISS index (36 MB) is committed without Git LFS. Options: Git LFS, or build the index at startup or in CI.
+- Merging this branch to `main` changes `backend/**` and the workflow file, which triggers an ECS deploy.
+- The deploy workflow's `paths` filter ignores `ai/**` and `requirements-deploy.txt`, although both are in the image.
+- `mobile/trailblaze-mobile/` was kept and marked experimental; it was not built or tested.
+
+Tests after Phase 2: see the Phase 2 commit message.

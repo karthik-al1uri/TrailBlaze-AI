@@ -1,0 +1,188 @@
+# TrailBlaze AI: Setup
+
+How to install, configure, run and test TrailBlaze AI locally. For how the system works, see [architecture.md](architecture.md); for cloud deployment, see [deployment.md](deployment.md).
+
+## Prerequisites
+
+| Requirement | Version | Notes |
+|---|---|---|
+| Python | 3.11 | The Docker image uses `python:3.11-slim`; the December 2026 checks used Python 3.11. |
+| Node.js | tested with 26.13 | `package.json` sets no `engines` field. Earlier docs said 18+ (TODO: verify the minimum). |
+| MongoDB | Atlas connection string | The backend will not start without a reachable MongoDB. |
+| OpenAI API key | | Needed for chat, the AI trail preview, itineraries and index rebuilds. Without it, chat returns a canned fallback answer. |
+
+## 1. Get the code
+
+```bash
+git clone https://github.com/karthik-al1uri/TrailBlaze-AI.git
+cd TrailBlaze-AI
+```
+
+All commands below run from the repository root unless noted.
+
+## 2. Python environment
+
+```bash
+python3.11 -m venv .venv
+source .venv/bin/activate              # Windows: .venv\Scripts\activate
+pip install -r ai/requirements.txt -r backend/requirements.txt
+```
+
+`scripts/start.sh` activates `.venv` (or `venv`) automatically if it exists.
+
+### Python dependencies
+
+There are three requirements files, all with minimum versions only (nothing is pinned):
+
+| File | Used for | Notes |
+|---|---|---|
+| `ai/requirements.txt` | AI pipeline and its tests | LangChain, LangGraph, FAISS, OpenAI, pytest |
+| `backend/requirements.txt` | FastAPI backend and its tests | FastAPI, Uvicorn, Motor/PyMongo, httpx, pytest-asyncio |
+| `requirements-deploy.txt` | Docker image (`Dockerfile`) | union of the above minus test tools, plus extras |
+
+Checked on 2026-12-19: installing `ai/` + `backend/` requirements together, or `requirements-deploy.txt` alone, gives no conflicts (`pip check` passes) and every shared package resolves to the same version. Known gaps:
+- `backend/app/config.py` imports `pydantic_settings` and several modules import `requests`, but `backend/requirements.txt` lists neither. They currently arrive as dependencies of `langchain-community`.
+- `data_engineering/pipeline/sentiment_analyzer.py` needs `transformers` (and a backend such as PyTorch), which no requirements file lists. Install it separately to run that script.
+- `requirements-deploy.txt` lists `rank-bm25` and `sentence-transformers` (which pulls in PyTorch), but no code imports them.
+
+## 3. Environment variables
+
+```bash
+cp ai/.env.example ai/.env
+```
+
+The backend loads `ai/.env` when `MONGO_URI` is not already set in the environment (`backend/app/config.py`). Variables read by the code:
+
+| Variable | Required | Read by | Purpose |
+|---|---|---|---|
+| `MONGO_URI` | yes | `backend/app/config.py`, scripts | MongoDB connection string |
+| `OPENAI_API_KEY` | yes for AI features | LangChain/OpenAI clients, `narrate.py`, `itineraries.py` | chat, embeddings, preview, itineraries |
+| `MONGO_DB_NAME` | no (default `trailblaze`) | `config.py`, scripts | database name |
+| `OPENAI_CHAT_MODEL` | no (default `gpt-4o-mini`) | agents, narrator, itineraries | chat model |
+| `OPENAI_EMBEDDING_MODEL` | no (default `text-embedding-3-small`) | `ai_service.py`, `rebuild_index.py` | embedding model (must match the index) |
+| `NPS_API_KEY` | no | `routes/nps.py` | park alerts; without it the endpoint returns an error message |
+| `ORS_API_KEY` | no | `routes/isochrone.py` | real drive-time polygons; without it a circle approximation is used |
+| `UNSPLASH_ACCESS_KEY` | no | `backend/scripts/cache_trail_photos.py` | photo caching script only |
+| `CORS_ORIGINS` | no (default `http://localhost:3000`) | `config.py` | comma-separated allowed origins |
+| `DEBUG` | no | `config.py` | debug flag |
+
+Frontend variables (optional for local use; create `frontend/nextjs-app/.env.local` if needed, as there is no example file):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000` | backend URL for the `/api/*` rewrite in `next.config.ts`; the browser always calls relative `/api/...` paths |
+| `NEXT_PUBLIC_API_URL` | set by `next.config.ts` | older name; `api.ts` reads it into an `API_BASE` constant that nothing uses |
+| `NEXT_PUBLIC_MAPBOX_TOKEN` | unset | adds an optional Mapbox satellite layer to the map (`TrailMap.tsx`) |
+
+Never commit `ai/.env` or `.env.local`; `.gitignore` excludes `.env` and `.env.*` (except `.env.example`).
+
+## 4. Frontend dependencies
+
+```bash
+cd frontend/nextjs-app
+npm ci          # installs exactly what package-lock.json lists
+cd ../..
+```
+
+On 2026-12-19, `npm ci` reported 6 vulnerabilities (1 critical, 4 high, 1 moderate) from `npm audit`; they have not been addressed yet.
+
+## 5. FAISS index
+
+The index is committed in `ai/index/` (`index.faiss`, 34 MB, and `index.pkl`, 2 MB), so a fresh clone can run chat without rebuilding. Check it:
+
+```bash
+python -c "import faiss; print(faiss.read_index('ai/index/index.faiss').ntotal)"   # 5661
+```
+
+To rebuild it from the `trails` collection (needs `MONGO_URI` and `OPENAI_API_KEY`; makes embedding API calls for every trail):
+
+```bash
+python -m ai.rag.rebuild_index                 # full rebuild
+python -m ai.rag.rebuild_index --source NPS    # embed one source and merge into the existing index
+```
+
+It prints, among other lines: `Loading trails from MongoDB...`, `Generating embeddings in batches of 100...`, `Saving index to ai/index/...`, a per-source breakdown, and `FAISS rebuild complete. AI chat now covers all N trails.`
+
+## 6. Optional data scripts
+
+These write to MongoDB. Details are in [data-pipeline.md](data-pipeline.md).
+
+```bash
+python -m backend.scripts.cache_trail_centroids         # trail_centroids from COTREX (map pins, nearby)
+python -m backend.scripts.cache_trail_photos --dry-run  # preview; drop --dry-run to cache Unsplash photos
+python -m backend.scripts.cache_wildlife_alerts         # bear/lion/moose alerts on map pins (--max-trails N)
+python -m backend.scripts.seed_reviews                  # sample reviews
+python -m backend.scripts.seed_conditions               # sample condition reports
+python -m data_engineering.pipeline.sentiment_analyzer  # needs transformers; writes sentiment_summary
+```
+
+An earlier doc said the photo cache takes about 2 minutes (TODO: verify).
+
+## 7. Start the app
+
+### Quick start
+
+```bash
+bash scripts/start.sh
+```
+
+The script `cd`s to the repository root, checks that `ai/.env` exists and sets `MONGO_URI` and `OPENAI_API_KEY`, activates `.venv`, **kills whatever is listening on ports 8000 and 3000**, starts the backend and frontend, waits for each to respond (30 s and 45 s), and writes logs to `logs/backend.log` and `logs/frontend.log`. Press `Ctrl+C` to stop both.
+
+```bash
+bash scripts/stop.sh    # stops whatever is listening on ports 8000 and 3000
+```
+
+### Manual start
+
+```bash
+# Backend (from the repository root)
+source .venv/bin/activate
+PYTHONPATH=. uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
+
+# Frontend (second terminal)
+cd frontend/nextjs-app
+npm run dev
+```
+
+Open http://localhost:3000. API docs (Swagger) are at http://localhost:8000/docs.
+
+## 8. Check that it works
+
+| Check | Command | Expected |
+|---|---|---|
+| Backend health | `curl http://localhost:8000/health` | `{"status":"healthy","app":"TrailBlaze AI","version":"0.1.0"}` |
+| Frontend | open http://localhost:3000 | map with trail pins |
+| Trail search | `curl "http://localhost:8000/api/trails/search/Bear?page_size=3"` | JSON with trails |
+| Chat | ask a question in the chat panel | an answer whose `quality_check.status` is not `mock` |
+| Smoke tests | `bash scripts/test_features.sh` | curl checks against both running servers |
+
+A Postman collection is in `backend/postman-tests/`.
+
+## 9. Run the tests
+
+```bash
+pytest ai/tests backend/tests data_engineering/tests
+```
+
+76 tests in 11 files. Measured on 2026-12-19:
+
+| Folder | Tests | Without a database |
+|---|---|---|
+| `ai/tests` | 16 | pass |
+| `data_engineering/tests` | 37 | pass (3 of them call the live COTREX API) |
+| `backend/tests` | 23 | error during setup: each test connects to MongoDB first |
+
+With no database, each backend test waits for MongoDB's 30-second server selection timeout. To fail fast, set a short timeout for that run: `MONGO_URI="mongodb://127.0.0.1:27017/?serverSelectionTimeoutMS=2000" pytest ...`.
+
+## Troubleshooting
+
+| Problem | Fix |
+|---|---|
+| Frontend shows "Internal Server Error" or a blank page | stale Next.js cache: `cd frontend/nextjs-app && rm -rf .next node_modules/.cache && npm run dev` |
+| Backend will not start | check `logs/backend.log`, or run `PYTHONPATH=. python -m uvicorn backend.app.main:app --port 8000` to see the error. Common causes: `MONGO_URI` missing or wrong, MongoDB unreachable, port 8000 in use (`bash scripts/stop.sh`). |
+| Chat always recommends Royal Arch Trail and Mount Sanitas Trail | that is the fallback answer: AI initialization failed or the pipeline raised an error. Check `OPENAI_API_KEY`, that `ai/index/` exists, and the backend log. |
+| Chat finds nothing useful | rebuild the index: `python -m ai.rag.rebuild_index` |
+| Trail cards show gradient placeholders instead of photos | run `python -m backend.scripts.cache_trail_photos` (needs `UNSPLASH_ACCESS_KEY`) |
+| Drive-time filter says "Using distance approximation" | set `ORS_API_KEY` |
+| NPS alerts missing | set `NPS_API_KEY` |
+| Port conflict | `bash scripts/stop.sh`, then `bash scripts/start.sh` |
