@@ -8,7 +8,7 @@ Branch: `cleanup/dec-2026`, one commit per phase. This file lists what changed, 
 - Python 3.11 virtual environments for `ai/` + `backend/` requirements and for `requirements-deploy.txt`: both install, `pip check` passes, shared packages resolve to the same versions, `backend.app.main` imports.
 - Tests: **53 passed, 23 errors** (76 tests in 11 files). All 23 errors are `backend/tests/` fixtures failing to reach MongoDB (`ServerSelectionTimeoutError`); no assertion failures. No database or API keys were available.
 - Frontend: `npm ci` succeeded (6 audit vulnerabilities: 1 critical, 4 high, 1 moderate); `npm run dev` served `/` with HTTP 200; `npm run build` passed.
-- Not done: running the full app against MongoDB and checking chat (no `ai/.env` available).
+- Not done: running the full app against MongoDB and checking chat (no root `.env` with real keys available).
 
 ## Phase 1: repository hygiene
 
@@ -123,12 +123,12 @@ Tests after Phase 2: see the Phase 2 commit message.
 
 | Change | Reason |
 |---|---|
-| `backend/app/routes/narrate.py`, `backend/scripts/seed_reviews.py`, `backend/scripts/seed_conditions.py`: `load_dotenv(..., override=True)` → `load_dotenv(...)` | With `override=True`, importing `narrate.py` (or running a seed script) replaced an already-set `MONGO_URI` with the value from `ai/.env`. Now a variable that is already set always wins. |
-| `backend/conftest.py`: test-only setting `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017`) and `TEST_MONGO_DB_NAME` (default `trailblaze`) | The backend tests write sessions, chat history and itineraries. The URI is written into `MONGO_URI` before any backend import (so `ai/.env` is never used for it); non-local hosts and an already-loaded non-test configuration are refused. |
+| `backend/app/routes/narrate.py`, `backend/scripts/seed_reviews.py`, `backend/scripts/seed_conditions.py`: `load_dotenv(..., override=True)` → `load_dotenv(...)` | With `override=True`, importing `narrate.py` (or running a seed script) replaced an already-set `MONGO_URI` with the value from the root `.env`. Now a variable that is already set always wins. |
+| `backend/conftest.py`: test-only setting `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017`) and `TEST_MONGO_DB_NAME` (default `trailblaze`) | The backend tests write sessions, chat history and itineraries. The URI is written into `MONGO_URI` before any backend import (so the root `.env` is never used for it); non-local hosts and an already-loaded non-test configuration are refused. |
 | New `docker-compose.yml` | Local MongoDB 7.0 bound to `127.0.0.1:27017`, with a healthcheck and a named volume, for development and the tests. |
 | Docs: `README.md`, `docs/setup.md`, `docs/agent-context.md`, `docs/architecture.md` | Describe the local test database. |
 
-Checks: no `override=True` remains in the code; all nine MongoDB clients take their URI from `MONGO_URI`; tests reach MongoDB only through `connect_db()`. A non-local `TEST_MONGO_URI` stops the run with a usage error, and a `MONGO_URI` set in the shell is ignored by the tests. The maintenance scripts (`backend/scripts/*`, `mongo_loader.py`, `sentiment_analyzer.py`, `ai/rag/rebuild_index.py`) still fall back to `ai/.env` when `MONGO_URI` is **not** set; that is how they reach the production database on purpose. Set `MONGO_URI` to the local URI to run them locally.
+Checks: no `override=True` remains in the code; all nine MongoDB clients take their URI from `MONGO_URI`; tests reach MongoDB only through `connect_db()`. A non-local `TEST_MONGO_URI` stops the run with a usage error, and a `MONGO_URI` set in the shell is ignored by the tests. The maintenance scripts (`backend/scripts/*`, `mongo_loader.py`, `sentiment_analyzer.py`, `ai/rag/rebuild_index.py`) still fall back to the root `.env` when `MONGO_URI` is **not** set; that is how they reach the production database on purpose. Set `MONGO_URI` to the local URI to run them locally.
 
 Tests with the local MongoDB (trails and trailheads loaded): **74 passed, 2 failed**. The two failures are chat end-to-end tests (`test_e2e_trail_query_returns_grounded_answer`, `test_e2e_both_query_combines_trail_and_weather`); without a valid OpenAI key, chat returns the fallback answer.
 
@@ -167,7 +167,7 @@ One `.env` in the repository root (git-ignored) replaces `ai/.env` and `frontend
 | Change | Why |
 |---|---|
 | `ai/.env.example` → `.env.example`, with every variable the code reads | One template for the backend, scripts and frontend. The `LLM_*`, `GEMINI_API_KEY` and `OPENROUTER_API_KEY` entries are reserved for a planned model comparison and are not read by the code yet. |
-| `backend/app/config.py`, routes, `backend/scripts/*`, `ai/rag/rebuild_index.py`, `ai/run_demo.py`, `data_engineering/*`: load the root `.env` | Same file everywhere; `load_dotenv` never overrides variables already set. Entries above that say these scripts "fall back to `ai/.env`" now mean the root `.env`. |
+| `backend/app/config.py`, routes, `backend/scripts/*`, `ai/rag/rebuild_index.py`, `ai/run_demo.py`, `data_engineering/*`: load the root `.env` | Same file everywhere; `load_dotenv` never overrides variables already set. |
 | `backend/conftest.py`: reads only the `TEST_*` keys from the root `.env` | Tests still use only a local MongoDB; `MONGO_URI` in `.env` is ignored by the tests. |
 | `frontend/nextjs-app/next.config.ts`: `loadEnvConfig(<repo root>, dev, undefined, true)` from `@next/env` | `forceReload` is needed: without it, Next returns the env it already loaded from the app folder and never reads the root `.env` (checked by loading the config with and without it). Variables set in the environment (for example on Vercel) still win. |
 | `scripts/start.sh`, `.dockerignore`, current docs | Point at the root `.env`. |

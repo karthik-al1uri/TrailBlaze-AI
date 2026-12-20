@@ -25,7 +25,7 @@ There are 27 findings: 6 high, 12 medium and 9 low severity.
 - **Screenshots:** in [`docs/design-review/`](design-review/). Desktop images are downscaled to 1200 px wide. The black "N" circle at the bottom left is the Next.js development indicator, not part of the app.
 - **Backend-down states:** captured with the API server stopped.
 
-**Not seen with real data.** `ai/.env` contains only the placeholder values from `ai/.env.example`, and the local database contains only the COTREX subset, so these screens were reviewed in their fallback or error state only:
+**Not seen with real data.** The root `.env` contains only the placeholder values from `.env.example`, and the local database contains only the COTREX subset, so these screens were reviewed in their fallback or error state only:
 - real AI chat answers,
 - the AI Preview text,
 - "Trails Like This" (similar trails),
