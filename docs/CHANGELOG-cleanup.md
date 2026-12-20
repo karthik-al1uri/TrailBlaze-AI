@@ -109,8 +109,8 @@ Also: moved the three diagram images from `assets/Diagrams/Diagrams/` to `assets
 
 ### Open questions
 
-- Duplicate diagram sources: `assets/Diagrams/XML-code/*.xml` and `docs/diagrams/xml/*.xml` are byte-identical. Keep one copy?
-- `assets/rag-diagram.xml` is not referenced anywhere. Keep or remove?
+- ~~Duplicate diagram sources~~: resolved in the unused-file cleanup (the `docs/diagrams/xml/` copy was removed; `assets/Diagrams/XML-code/` kept).
+- `assets/rag-diagram.xml` is not referenced anywhere. It is a simpler, accurate draw.io diagram of the four-agent pipeline. Keep, render for the README, or remove?
 - `frontend/nextjs-app/tsconfig.tsbuildinfo` (a TypeScript build cache) is committed. Remove it and add it to `.gitignore`?
 - The FAISS index (36 MB) is committed without Git LFS. Options: Git LFS, or build the index at startup or in CI.
 - Merging this branch to `main` changes `backend/**` and the workflow file, which triggers an ECS deploy.
@@ -137,3 +137,25 @@ Tests with the local MongoDB (trails and trailheads loaded): **74 passed, 2 fail
 - New `docs/design-review.md` with 30 screenshots in `docs/design-review/` (1440 × 900 and 390 × 844, local MongoDB with repository data, placeholder API keys). 27 findings: 6 high, 12 medium, 9 low. No UI code was changed.
 - Doc corrections found during the review: the "Fire Risk" overlay never draws (every request returned HTTP 400); the dark-mode toggle has no `dark:` styles; the map has an "N trails on map" pill; on mobile the list, detail panel and modals render under the map. Updated `README.md`, `docs/architecture.md` and `docs/agent-context.md` accordingly.
 - Verified locally: `cache_trail_centroids.py` caches 19,103 centroids from COTREX, matching the earlier docs.
+
+## Unused-file cleanup
+
+Tools: `knip@6.51.1` and `depcheck@1.4.7` (frontend), `vulture 2.14` (Python, report only), plus import and reference searches with `git grep` and an AST import map of every Python module.
+
+| Deleted | Proof |
+|---|---|
+| `frontend/nextjs-app/src/components/ElevationChart.tsx` | knip "Unused files"; no file imports it. `GpxViewerModal.tsx` defines and uses its own local `ElevationChart` function. |
+| `docs/diagrams/xml/Diagram-A-RAG-Application.xml`, `Diagram-B-Platform-Services.xml`, `Diagram-C-Integration-IO.xml` | Not referenced by any tracked file; byte-identical to the copies kept in `assets/Diagrams/XML-code/`. |
+
+Kept although unreferenced (owner's decision): `assets/Diagrams/XML-code/*.xml` (only editable sources of the README diagrams), `assets/rag-diagram.xml`, `frontend/nextjs-app/tsconfig.tsbuildinfo` (build cache; see open questions), and the `/gpx-preview` page (a route, never imported by design). Every Python module is imported or is a documented `python -m` entry point.
+
+Dependencies that look unused (left in place; not changed):
+- npm: `react-leaflet` (knip and depcheck; never imported). `postcss.config.mjs` type-imports `postcss-load-config`, which isn't listed. depcheck's devDependency hits (`tailwindcss`, `@tailwindcss/postcss`, `postcss`, `typescript`, `@types/*`) are false positives used by config and the build.
+- Python: `langchain` (only `langchain_core`, `langchain_openai` and `langchain_community` are imported), `rank-bm25`, `sentence-transformers`, `numpy`, `python-dateutil`, `python-multipart`.
+
+Dead code reported by vulture (not changed):
+- `ai/vector_store/faiss_store.py`: `retrieve_trails`, `save_index` and `load_index` are never called.
+- `backend/app/services/ai_service.py:53` loads the FAISS index at import time into unused globals; `initialize_ai()` loads it again, so it is loaded twice at startup.
+- `backend/app/routes/geometry.py:221`: the GPX export fetches a USGS elevation profile and builds `elev_map`, but never uses it. That is a slow network call with no effect.
+- `ai/quality_checks/rag_quality.py:57` (`context_lower`) and `data_engineering/connectors/cotrex_api.py:29` (`LAYER_DESIGNATED_TRAILS`) are unused.
+- Most other vulture hits are Pydantic or TypedDict fields and FastAPI handlers registered by decorators (false positives).

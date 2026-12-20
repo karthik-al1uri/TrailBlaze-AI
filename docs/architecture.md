@@ -258,7 +258,7 @@ page.tsx  (34 useState hooks; sidebar, map, detail panel, chat, settings)
   │            fetchCrowdPrediction, fetchSeasonalHeatmap, fetchReviews,
   │            fetchReviewSummary, submitReview, fetchNarrative, fetchNPSAlerts,
   │            fetchSunTimes, fetchSimilarTrails, fetchWildlifeNearTrail (iNaturalist)
-  │     uses:  ElevationProfile.tsx, GpxViewerModal.tsx (→ fetchGpxData, ElevationChart.tsx)
+  │     uses:  ElevationProfile.tsx, GpxViewerModal.tsx (→ fetchGpxData; draws its own elevation chart)
   ├── ChatPanel.tsx
   │     props: onTrailsReferenced, sessionId, onSessionCreated
   │     calls: sendChat() → POST /api/chat, generateItinerary()
@@ -499,8 +499,8 @@ Generated from `git ls-files` (December 2026). `__init__.py` files and dataset c
 │   └── run_demo.py             Task 1 demo: sample trails through the graph
 ├── assets/
 │   ├── Diagrams/               RAG.drawio.png, Pipeline Service.jpg, Final-Integration.drawio.png
-│   │   └── XML-code/           draw.io sources (identical copies in docs/diagrams/xml/)
-│   └── rag-diagram.xml
+│   │   └── XML-code/           draw.io sources of the three diagrams
+│   └── rag-diagram.xml         draw.io source of a simpler pipeline diagram (not rendered)
 ├── backend/
 │   ├── app/
 │   │   ├── models/             chat.py, itinerary.py, session.py, trail.py
@@ -521,11 +521,11 @@ Generated from `git ls-files` (December 2026). `__init__.py` files and dataset c
 │   ├── tests/                  5 test files
 │   └── conftest.py
 ├── docs/                       architecture, setup, data-pipeline, deployment, agent-context,
-│   │                           CHANGELOG-cleanup
-│   └── diagrams/xml/           draw.io sources
+│   │                           design-review, CHANGELOG-cleanup
+│   └── design-review/          screenshots for design-review.md
 ├── frontend/nextjs-app/
 │   ├── src/app/                page.tsx, layout.tsx, globals.css, gpx-preview/page.tsx
-│   ├── src/components/         12 components
+│   ├── src/components/         11 components
 │   ├── src/lib/api.ts
 │   └── next.config.ts, package.json, package-lock.json, tsconfig.json
 ├── infra/aws/                  taskdef-trailblaze.json, ecs-secrets-policy.json

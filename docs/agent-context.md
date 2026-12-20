@@ -288,8 +288,7 @@ frontend/nextjs-app/src/
 │   ├── ClusterDrawer.tsx    bottom drawer for clusters of ≤ 5
 │   ├── ConditionsFeed.tsx   live conditions feed
 │   ├── ElevationProfile.tsx SVG elevation chart (detail panel)
-│   ├── ElevationChart.tsx   elevation chart (GPX modal)
-│   ├── GpxViewerModal.tsx   "View Route" modal
+│   ├── GpxViewerModal.tsx   "View Route" modal (with its own inline elevation chart)
 │   ├── ItineraryBuilder.tsx AI itinerary modal
 │   ├── RouteMap.tsx         map for /gpx-preview
 │   └── TrailComparison.tsx  compare up to 4 trails
