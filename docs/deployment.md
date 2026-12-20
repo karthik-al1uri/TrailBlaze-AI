@@ -21,7 +21,7 @@ CMD ["python", "-m", "uvicorn", "backend.app.main:app", "--host", "0.0.0.0", "--
 
 - The image includes `ai/`, and therefore the committed FAISS index in `ai/index/` (about 36 MB).
 - Uvicorn runs a single process (no `--workers` option).
-- `.dockerignore` excludes `.git`, virtual environments, `__pycache__`, `*.pyc`, `node_modules`, `frontend`, `data_engineering`, `data-engineering`, `logs`, `.next`, `ai/.env` and `.DS_Store`. It does **not** exclude the index files.
+- `.dockerignore` excludes `.git`, virtual environments, `__pycache__`, `*.pyc`, `node_modules`, `frontend`, `data_engineering`, `data-engineering`, `logs`, `.next`, `.env` and `**/.env`, and `.DS_Store`. It does **not** exclude the index files.
 - `requirements-deploy.txt` installs `sentence-transformers` (and with it PyTorch) and `rank-bm25`, which the code does not use, so the image is larger than it needs to be.
 
 Build and run locally:
@@ -72,7 +72,7 @@ The one setting the code needs is `NEXT_PUBLIC_API_BASE_URL`, the public URL of 
 
 ## Environment variables by environment
 
-| Variable | Local (`ai/.env`, `.env.local`) | ECS (task definition) | Vercel |
+| Variable | Local (root `.env`) | ECS (task definition) | Vercel |
 |---|---|---|---|
 | `MONGO_URI` | required | Secrets Manager | n/a |
 | `MONGO_DB_NAME` | optional | `trailblaze` | n/a |

@@ -68,7 +68,7 @@ Difference: only OpenAI models are used.
 Short version (details and troubleshooting in [docs/setup.md](docs/setup.md)):
 
 ```bash
-cp ai/.env.example ai/.env              # set MONGO_URI and OPENAI_API_KEY
+cp .env.example .env                    # set MONGO_URI and OPENAI_API_KEY
 python3.11 -m venv .venv && source .venv/bin/activate
 pip install -r ai/requirements.txt -r backend/requirements.txt
 (cd frontend/nextjs-app && npm ci)
@@ -78,7 +78,7 @@ bash scripts/start.sh                   # backend :8000, frontend :3000
 ## Tests
 
 ```bash
-docker compose up -d --wait     # local MongoDB; the tests never use ai/.env or Atlas
+docker compose up -d --wait     # local MongoDB; the tests never use MONGO_URI or Atlas
 pytest ai/tests backend/tests data_engineering/tests
 ```
 

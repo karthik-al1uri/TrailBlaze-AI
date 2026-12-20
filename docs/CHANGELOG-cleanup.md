@@ -159,3 +159,17 @@ Dead code reported by vulture (not changed):
 - `backend/app/routes/geometry.py:221`: the GPX export fetches a USGS elevation profile and builds `elev_map`, but never uses it. That is a slow network call with no effect.
 - `ai/quality_checks/rag_quality.py:57` (`context_lower`) and `data_engineering/connectors/cotrex_api.py:29` (`LAYER_DESIGNATED_TRAILS`) are unused.
 - Most other vulture hits are Pydantic or TypedDict fields and FastAPI handlers registered by decorators (false positives).
+
+## Single root .env
+
+One `.env` in the repository root (git-ignored) replaces `ai/.env` and `frontend/nextjs-app/.env.local`. Its template is the root `.env.example` (moved from `ai/.env.example`; placeholders only).
+
+| Change | Why |
+|---|---|
+| `ai/.env.example` → `.env.example`, with every variable the code reads | One template for the backend, scripts and frontend. The `LLM_*`, `GEMINI_API_KEY` and `OPENROUTER_API_KEY` entries are reserved for a planned model comparison and are not read by the code yet. |
+| `backend/app/config.py`, routes, `backend/scripts/*`, `ai/rag/rebuild_index.py`, `ai/run_demo.py`, `data_engineering/*`: load the root `.env` | Same file everywhere; `load_dotenv` never overrides variables already set. Entries above that say these scripts "fall back to `ai/.env`" now mean the root `.env`. |
+| `backend/conftest.py`: reads only the `TEST_*` keys from the root `.env` | Tests still use only a local MongoDB; `MONGO_URI` in `.env` is ignored by the tests. |
+| `frontend/nextjs-app/next.config.ts`: `loadEnvConfig(<repo root>, dev, undefined, true)` from `@next/env` | `forceReload` is needed: without it, Next returns the env it already loaded from the app folder and never reads the root `.env` (checked by loading the config with and without it). Variables set in the environment (for example on Vercel) still win. |
+| `scripts/start.sh`, `.dockerignore`, current docs | Point at the root `.env`. |
+
+Checks: backend tests against the local Docker MongoDB: 21 passed, 2 chat end-to-end tests failed with an OpenAI 401 because `.env` holds the placeholder key (the same 2 as the documented baseline). `npm run build` succeeded and reported `Environments: .env`.

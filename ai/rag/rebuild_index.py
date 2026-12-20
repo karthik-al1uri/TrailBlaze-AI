@@ -19,8 +19,8 @@ from typing import Any, Dict, List
 
 from dotenv import load_dotenv
 
-# Load environment from ai/.env
-_env_path = os.path.join(os.path.dirname(__file__), "..", ".env")
+# Load environment from the root .env
+_env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
 load_dotenv(_env_path)
 
 from langchain_core.documents import Document
@@ -118,10 +118,10 @@ def main():
 
     mongo_uri = os.getenv("MONGO_URI")
     if not mongo_uri:
-        print("ERROR: MONGO_URI not set. Add it to ai/.env")
+        print("ERROR: MONGO_URI not set. Add it to .env")
         sys.exit(1)
     if not os.getenv("OPENAI_API_KEY"):
-        print("ERROR: OPENAI_API_KEY not set. Add it to ai/.env")
+        print("ERROR: OPENAI_API_KEY not set. Add it to .env")
         sys.exit(1)
 
     # Connect to MongoDB (sync client)

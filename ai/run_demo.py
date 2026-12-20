@@ -19,7 +19,7 @@ import sys
 from dotenv import load_dotenv
 
 # Load .env from the ai/ directory
-load_dotenv(os.path.join(os.path.dirname(__file__), ".env"))
+load_dotenv(os.path.join(os.path.dirname(__file__), "..", ".env"))
 
 from ai.vector_store.sample_trails import SAMPLE_TRAIL_DOCUMENTS
 from ai.vector_store.faiss_store import build_faiss_index
@@ -85,7 +85,7 @@ def main():
     if not os.getenv("OPENAI_API_KEY"):
         print("ERROR: OPENAI_API_KEY not set.")
         print("Set it via: export OPENAI_API_KEY=sk-your-key-here")
-        print("Or create ai/.env with the key.")
+        print("Or add it to the root .env.")
         sys.exit(1)
 
     print("TrailBlaze AI — Task 1 Demo")

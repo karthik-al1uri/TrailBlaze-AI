@@ -15,9 +15,9 @@ echo "TrailBlaze AI — Starting servers"
 echo "────────────────────────────────"
 
 # ── Environment ──────────────────────────────────────────────
-if [ ! -f "ai/.env" ]; then
-  echo -e "${RED}ERROR: ai/.env not found.${NC}"
-  echo "Copy ai/.env.example to ai/.env and fill in your keys."
+if [ ! -f ".env" ]; then
+  echo -e "${RED}ERROR: .env not found.${NC}"
+  echo "Copy .env.example to .env and fill in your keys."
   exit 1
 fi
 
@@ -31,7 +31,7 @@ while IFS= read -r line; do
   key="$(echo "$key" | xargs)"
   val="$(echo "$val" | xargs)"
   export "$key=$val"
-done < ai/.env
+done < .env
 
 MISSING=()
 [ -z "$MONGO_URI" ]       && MISSING+=("MONGO_URI")
@@ -42,7 +42,7 @@ if [ ${#MISSING[@]} -gt 0 ]; then
   for key in "${MISSING[@]}"; do
     echo "  - $key"
   done
-  echo "Add them to ai/.env and try again."
+  echo "Add them to .env and try again."
   exit 1
 fi
 

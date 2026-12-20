@@ -6,7 +6,7 @@ Usage:
     python -m backend.scripts.cache_trail_photos            # full run
     python -m backend.scripts.cache_trail_photos --dry-run   # preview only
 
-Requires UNSPLASH_ACCESS_KEY in ai/.env
+Requires UNSPLASH_ACCESS_KEY in the root .env
 Rate limit: 50 requests/hour on free tier.
 Strategy: build a filtered nature-only photo pool, then assign to trails.
 High-value trails get contextual searches for better photo relevance.
@@ -26,7 +26,7 @@ from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient
 
 # Load .env from ai/ directory (shared secrets)
-_env_path = os.path.join(os.path.dirname(__file__), "..", "..", "ai", ".env")
+_env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
 load_dotenv(_env_path)
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -167,7 +167,7 @@ async def main():
     if not access_key:
         logger.error(
             "UNSPLASH_ACCESS_KEY not found in environment.\n"
-            "Add it to ai/.env:\n"
+            "Add it to .env:\n"
             "  UNSPLASH_ACCESS_KEY=your_key_here\n\n"
             "Get your free key at https://unsplash.com/developers"
         )

@@ -77,11 +77,11 @@ The 1,272 trails in `trails_enriched.json` match the 1,272 COTREX documents in t
 
 ### MongoDB load: `data_engineering/connectors/mongo_loader.py`
 
-Upserts trails into the `trails` collection keyed on `cotrex_fid` (re-runs update instead of duplicating), and loads trailheads. Reads `MONGO_URI` from `ai/.env`.
+Upserts trails into the `trails` collection keyed on `cotrex_fid` (re-runs update instead of duplicating), and loads trailheads. Reads `MONGO_URI` from the environment or the root `.env`.
 
 ## Enrichment scripts
 
-All read `ai/.env` and write to MongoDB.
+All read the root `.env` (variables already set in the environment win) and write to MongoDB.
 
 | Script | What it does |
 |---|---|
