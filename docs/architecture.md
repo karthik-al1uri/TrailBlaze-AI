@@ -532,7 +532,8 @@ Generated from `git ls-files` (December 2026). `__init__.py` files and dataset c
 ├── logs/                       .gitkeep (scripts/start.sh writes logs here)
 ├── mobile/trailblaze-mobile/   Expo app (experimental, not maintained)
 ├── scripts/                    start.sh, stop.sh, test_features.sh
-├── .dockerignore, .gitignore, Dockerfile, README.md, requirements-deploy.txt
+├── .dockerignore, .gitignore, Dockerfile, docker-compose.yml (local MongoDB), README.md,
+│   requirements-deploy.txt
 ```
 
 ---

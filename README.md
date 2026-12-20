@@ -78,10 +78,11 @@ bash scripts/start.sh                   # backend :8000, frontend :3000
 ## Tests
 
 ```bash
+docker compose up -d --wait     # local MongoDB; the tests never use ai/.env or Atlas
 pytest ai/tests backend/tests data_engineering/tests
 ```
 
-76 tests in 11 files. Result on 2026-12-19 with no database available: 53 passed; the 23 tests in `backend/tests/` connect to MongoDB and errored during setup. The GitHub Actions workflow does not run tests yet.
+76 tests in 11 files. The backend tests need the local MongoDB with trail data loaded (see [docs/setup.md](docs/setup.md#9-run-the-tests)). Result on 2026-12-19: 74 passed; 2 chat end-to-end tests fail without a valid OpenAI key. The GitHub Actions workflow does not run tests yet.
 
 ## Repository layout
 
