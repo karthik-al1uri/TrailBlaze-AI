@@ -35,14 +35,14 @@ THEME_KEYWORDS = {
 
 
 def _load_env() -> None:
-    env_path = os.path.join(os.path.dirname(__file__), "..", "..", "ai", ".env")
+    env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
     load_dotenv(env_path)
 
 
 def _connect_db() -> MongoClient:
     mongo_uri = os.getenv("MONGO_URI")
     if not mongo_uri:
-        raise RuntimeError("MONGO_URI not found in ai/.env")
+        raise RuntimeError("MONGO_URI not set (environment or root .env)")
     return MongoClient(mongo_uri)
 
 

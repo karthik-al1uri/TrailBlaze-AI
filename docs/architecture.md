@@ -147,7 +147,7 @@ Retrieval-augmented generation: instead of relying only on what the language mod
 
 FastAPI app in `backend/app/main.py`. On startup (`lifespan`) it connects to MongoDB (`database.py`, a Motor client that pings the server) and calls `initialize_ai()`, which loads the FAISS index from `ai/index/` and compiles the LangGraph graph. If AI initialization fails (for example, no `OPENAI_API_KEY`), the app still starts and chat uses the fallback described above. If MongoDB is unreachable, startup fails.
 
-Configuration (`backend/app/config.py`) reads environment variables, loading `ai/.env` when `MONGO_URI` is not already set. CORS origins come from `CORS_ORIGINS` (comma-separated, default `http://localhost:3000`).
+Configuration (`backend/app/config.py`) reads environment variables and loads the repository-root `.env` without overriding variables that are already set. CORS origins come from `CORS_ORIGINS` (comma-separated, default `http://localhost:3000`).
 
 | Module | Role |
 |---|---|

@@ -49,10 +49,10 @@ Checked on 2026-12-19: installing `ai/` + `backend/` requirements together, or `
 ## 3. Environment variables
 
 ```bash
-cp ai/.env.example ai/.env
+cp .env.example .env
 ```
 
-The backend loads `ai/.env` when `MONGO_URI` is not already set in the environment (`backend/app/config.py`). Variables read by the code:
+There is one `.env` file, in the repository root. The backend (`backend/app/config.py`), the maintenance scripts and the Next.js app (`frontend/nextjs-app/next.config.ts`) all read it. A variable already set in the environment always wins over the file. Variables read by the code:
 
 | Variable | Required | Read by | Purpose |
 |---|---|---|---|
@@ -67,7 +67,7 @@ The backend loads `ai/.env` when `MONGO_URI` is not already set in the environme
 | `CORS_ORIGINS` | no (default `http://localhost:3000`) | `config.py` | comma-separated allowed origins |
 | `DEBUG` | no | `config.py` | debug flag |
 
-Frontend variables (optional for local use; create `frontend/nextjs-app/.env.local` if needed, as there is no example file):
+Frontend variables (optional for local use; set them in the same root `.env`):
 
 | Variable | Default | Purpose |
 |---|---|---|
@@ -75,7 +75,7 @@ Frontend variables (optional for local use; create `frontend/nextjs-app/.env.loc
 | `NEXT_PUBLIC_API_URL` | set by `next.config.ts` | older name; `api.ts` reads it into an `API_BASE` constant that nothing uses |
 | `NEXT_PUBLIC_MAPBOX_TOKEN` | unset | adds an optional Mapbox satellite layer to the map (`TrailMap.tsx`) |
 
-Never commit `ai/.env` or `.env.local`; `.gitignore` excludes `.env` and `.env.*` (except `.env.example`).
+Never commit `.env`; `.gitignore` excludes `.env` and `.env.*` (except `.env.example`).
 
 ## 4. Frontend dependencies
 
@@ -127,7 +127,7 @@ An earlier doc said the photo cache takes about 2 minutes (TODO: verify).
 bash scripts/start.sh
 ```
 
-The script `cd`s to the repository root, checks that `ai/.env` exists and sets `MONGO_URI` and `OPENAI_API_KEY`, activates `.venv`, **kills whatever is listening on ports 8000 and 3000**, starts the backend and frontend, waits for each to respond (30 s and 45 s), and writes logs to `logs/backend.log` and `logs/frontend.log`. Press `Ctrl+C` to stop both.
+The script `cd`s to the repository root, checks that `.env` exists and sets `MONGO_URI` and `OPENAI_API_KEY`, activates `.venv`, **kills whatever is listening on ports 8000 and 3000**, starts the backend and frontend, waits for each to respond (30 s and 45 s), and writes logs to `logs/backend.log` and `logs/frontend.log`. Press `Ctrl+C` to stop both.
 
 ```bash
 bash scripts/stop.sh    # stops whatever is listening on ports 8000 and 3000
@@ -161,7 +161,7 @@ A Postman collection is in `backend/postman-tests/`.
 
 ## 9. Run the tests
 
-The backend tests read and write MongoDB, so they only ever use a **local** database: the one in `docker-compose.yml`. They take its address from the test-only setting `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017`) and never from `ai/.env`. `backend/conftest.py` refuses any non-local host, and it ignores a `MONGO_URI` in your shell.
+The backend tests read and write MongoDB, so they only ever use a **local** database: the one in `docker-compose.yml`. They take its address from the test-only setting `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017`), from the environment or the `TEST_*` keys of the root `.env`, and never from `MONGO_URI`. `backend/conftest.py` refuses any non-local host, and it ignores a `MONGO_URI` in your shell.
 
 ```bash
 docker compose up -d --wait                 # local MongoDB 7.0 on 127.0.0.1:27017
@@ -185,7 +185,7 @@ Optional settings: `TEST_MONGO_URI` (must point at localhost) and `TEST_MONGO_DB
 | `data_engineering/tests` | 37 | pass (3 of them call the live COTREX API) |
 | `backend/tests` | 23 | 21 pass; 2 chat end-to-end tests fail without a valid `OPENAI_API_KEY`, because chat then returns the fallback answer |
 
-The chat tests call OpenAI when a valid `OPENAI_API_KEY` is available (from the environment, or from `ai/.env` through the app's own settings loading).
+The chat tests call OpenAI when a valid `OPENAI_API_KEY` is available (from the environment, or from the root `.env` through the app's own settings loading).
 
 ## Troubleshooting
 

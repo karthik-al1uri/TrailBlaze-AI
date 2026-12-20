@@ -22,7 +22,7 @@ from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient
 
 # Load .env from ai/ directory (shared secrets)
-_env_path = os.path.join(os.path.dirname(__file__), "..", "..", "ai", ".env")
+_env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
 load_dotenv(_env_path)
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)

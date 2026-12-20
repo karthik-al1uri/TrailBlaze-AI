@@ -9,5 +9,6 @@ data_engineering
 data-engineering
 logs
 .next
-ai/.env
+.env
+**/.env
 .DS_Store

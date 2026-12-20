@@ -13,8 +13,8 @@ from pathlib import Path
 
 # Load env (never override variables already set, e.g. a local MONGO_URI)
 for candidate in [
-    Path(__file__).resolve().parent.parent.parent / "ai" / ".env",
-    Path.cwd() / "ai" / ".env",
+    Path(__file__).resolve().parent.parent.parent / ".env",
+    Path.cwd() / ".env",
 ]:
     if candidate.is_file():
         load_dotenv(candidate)

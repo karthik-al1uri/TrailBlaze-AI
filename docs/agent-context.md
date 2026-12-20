@@ -384,7 +384,7 @@ queries, urban filter, 3 photos per trail), `cache_trail_centroids.py`,
 
 ## ENVIRONMENT VARIABLES
 
-### `ai/.env` (template: `ai/.env.example`)
+### Root `.env` (template: `.env.example`)
 
 | Variable | Notes |
 |---|---|
@@ -398,7 +398,7 @@ queries, urban filter, 3 photos per trail), `cache_trail_centroids.py`,
 | `ORS_API_KEY` | drive-time polygons; without it a circle approximation is returned |
 | `CORS_ORIGINS` | default `http://localhost:3000` |
 
-### `frontend/nextjs-app/.env.local` (no example file exists)
+### Frontend keys (same root `.env`, loaded by `next.config.ts`)
 
 | Variable | Notes |
 |---|---|
@@ -433,7 +433,7 @@ pytest ai/tests backend/tests data_engineering/tests   # 76 tests, 11 files
 Backend tests use only the local MongoDB via `TEST_MONGO_URI` (default
 `mongodb://127.0.0.1:27017`, enforced in `backend/conftest.py`); they need the
 trails/trailheads datasets loaded (see docs/setup.md). Never call
-`load_dotenv(..., override=True)`: it would let `ai/.env` replace a local `MONGO_URI`.
+`load_dotenv(..., override=True)`: it would let the root `.env` replace a local `MONGO_URI`.
 
 ---
 

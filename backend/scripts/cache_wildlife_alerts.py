@@ -14,8 +14,8 @@ from pymongo import MongoClient
 
 from backend.app.services.wildlife_alerts import refresh_wildlife_alert_cache
 
-# Load shared env from ai/.env
-_env_path = os.path.join(os.path.dirname(__file__), "..", "..", "ai", ".env")
+# Load shared env from the root .env
+_env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
 load_dotenv(_env_path)
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
@@ -25,7 +25,7 @@ logger = logging.getLogger(__name__)
 def main(max_trails: int | None = None):
     mongo_uri = os.getenv("MONGO_URI")
     if not mongo_uri:
-        raise RuntimeError("MONGO_URI not set in ai/.env")
+        raise RuntimeError("MONGO_URI not set (environment or root .env)")
 
     client = MongoClient(mongo_uri)
     db_name = os.getenv("MONGO_DB_NAME", "trailblaze")
