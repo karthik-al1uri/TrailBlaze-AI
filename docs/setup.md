@@ -8,7 +8,8 @@ How to install, configure, run and test TrailBlaze AI locally. For how the syste
 |---|---|---|
 | Python | 3.11 | The Docker image uses `python:3.11-slim`; the December 2026 checks used Python 3.11. |
 | Node.js | tested with 26.13 | `package.json` sets no `engines` field. Earlier docs said 18+ (TODO: verify the minimum). |
-| MongoDB | Atlas connection string | The backend will not start without a reachable MongoDB. |
+| MongoDB | Atlas, or local via `docker compose up -d --wait` | The backend will not start without a reachable MongoDB. The tests always use the local one. |
+| Docker | with Compose | For the local MongoDB in `docker-compose.yml`. |
 | OpenAI API key | | Needed for chat, the AI trail preview, itineraries and index rebuilds. Without it, chat returns a canned fallback answer. |
 
 ## 1. Get the code
@@ -160,19 +161,31 @@ A Postman collection is in `backend/postman-tests/`.
 
 ## 9. Run the tests
 
+The backend tests read and write MongoDB, so they only ever use a **local** database: the one in `docker-compose.yml`. They take its address from the test-only setting `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017`) and never from `ai/.env`. `backend/conftest.py` refuses any non-local host, and it ignores a `MONGO_URI` in your shell.
+
 ```bash
+docker compose up -d --wait                 # local MongoDB 7.0 on 127.0.0.1:27017
+
+# The backend tests expect trail and trailhead data (one-time load):
+MONGO_URI=mongodb://127.0.0.1:27017 python -c "
+from data_engineering.connectors.mongo_loader import load_json_file_to_mongo as load
+load('data_engineering/datasets/trails_enriched.json', collection_name='trails')
+load('data_engineering/datasets/trailheads.json', collection_name='trailheads')"
+
 pytest ai/tests backend/tests data_engineering/tests
 ```
 
-76 tests in 11 files. Measured on 2026-12-19:
+Optional settings: `TEST_MONGO_URI` (must point at localhost) and `TEST_MONGO_DB_NAME` (default `trailblaze`).
 
-| Folder | Tests | Without a database |
+76 tests in 11 files. Measured on 2026-12-19 against the local MongoDB above, without a working OpenAI key:
+
+| Folder | Tests | Result |
 |---|---|---|
 | `ai/tests` | 16 | pass |
 | `data_engineering/tests` | 37 | pass (3 of them call the live COTREX API) |
-| `backend/tests` | 23 | error during setup: each test connects to MongoDB first |
+| `backend/tests` | 23 | 21 pass; 2 chat end-to-end tests fail without a valid `OPENAI_API_KEY`, because chat then returns the fallback answer |
 
-With no database, each backend test waits for MongoDB's 30-second server selection timeout. To fail fast, set a short timeout for that run: `MONGO_URI="mongodb://127.0.0.1:27017/?serverSelectionTimeoutMS=2000" pytest ...`.
+The chat tests call OpenAI when a valid `OPENAI_API_KEY` is available (from the environment, or from `ai/.env` through the app's own settings loading).
 
 ## Troubleshooting
 

@@ -1,0 +1,23 @@
+# Local MongoDB for development and the backend tests.
+#   docker compose up -d --wait     # start and wait until healthy
+#   docker compose down             # stop (data stays in the named volume)
+#   docker compose down -v          # stop and delete the data
+# Bound to localhost only. The backend tests use it through TEST_MONGO_URI
+# (default mongodb://127.0.0.1:27017); see backend/conftest.py.
+name: trailblaze
+
+services:
+  mongo:
+    image: mongo:7.0
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+volumes:
+  mongo-data:

@@ -427,9 +427,13 @@ Logs: `logs/backend.log` | `logs/frontend.log`
 
 ### Tests
 ```bash
+docker compose up -d --wait                            # local MongoDB 7.0
 pytest ai/tests backend/tests data_engineering/tests   # 76 tests, 11 files
 ```
-Backend tests (23) need a reachable MongoDB.
+Backend tests use only the local MongoDB via `TEST_MONGO_URI` (default
+`mongodb://127.0.0.1:27017`, enforced in `backend/conftest.py`); they need the
+trails/trailheads datasets loaded (see docs/setup.md). Never call
+`load_dotenv(..., override=True)`: it would let `ai/.env` replace a local `MONGO_URI`.
 
 ---
 
