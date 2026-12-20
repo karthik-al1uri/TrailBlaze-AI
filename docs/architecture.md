@@ -271,7 +271,7 @@ gpx-preview/page.tsx → RouteMap.tsx; download button opens GET /api/geometry/g
 
 ### Features
 
-**Map** (`TrailMap.tsx`). Centered at 39.55, −105.78. Trails load from `GET /api/trails/featured?limit=10000` (re-fetched when the difficulty filter changes). Pins are a single emerald color; tooltips show name, difficulty, distance, nearby city and any wildlife alert. Clusters are emerald circles sized 34, 40 or 48 px by count. Clicking a cluster of 5 or fewer trails opens `ClusterDrawer`; larger clusters load their trails into the sidebar. Base layers: Street (OpenStreetMap), Topo (OpenTopoMap), Satellite (ESRI World Imagery), USGS Topo, plus a Mapbox satellite-streets layer only when `NEXT_PUBLIC_MAPBOX_TOKEN` is set. Overlays: Hiking Routes (WaymarkedTrails), 3D Terrain (Stadia/Stamen terrain tiles), Fire Risk (NIFC year-to-date fire perimeters), Avalanche Zones, Trail Pins, and Crowd Density (circles sized by each trail's `review_count`). **The "Avalanche Zones" overlay loads Stadia `stamen_toner_lines` tiles, not avalanche data**, despite a code comment naming CAIC.
+**Map** (`TrailMap.tsx`). Centered at 39.55, −105.78. Trails load from `GET /api/trails/featured?limit=10000` (re-fetched when the difficulty filter changes). Pins are a single emerald color; tooltips show name, difficulty, distance, nearby city and any wildlife alert. Clusters are emerald circles sized 34, 40 or 48 px by count. Clicking a cluster of 5 or fewer trails opens `ClusterDrawer`; larger clusters load their trails into the sidebar. Base layers: Street (OpenStreetMap), Topo (OpenTopoMap), Satellite (ESRI World Imagery), USGS Topo, plus a Mapbox satellite-streets layer only when `NEXT_PUBLIC_MAPBOX_TOKEN` is set. Overlays: Hiking Routes (WaymarkedTrails), 3D Terrain (Stadia/Stamen terrain tiles), Fire Risk, Avalanche Zones, Trail Pins, and Crowd Density (circles sized by each trail's `review_count`). **"Fire Risk" never draws:** it requests a WMS layer from the NIFC ArcGIS *FeatureServer query* endpoint, which is not a WMS service, and every request returned HTTP 400 in the December 2026 review. **The "Avalanche Zones" overlay loads Stadia `stamen_toner_lines` tiles, not avalanche data**, despite a code comment naming CAIC. A pill at the bottom left of the map shows "N trails on map". On desktop the layer control is always expanded; on mobile it collapses. Known layout and stacking problems are listed in [design-review.md](design-review.md).
 
 **Selected trail on the map.** The route is drawn as a polyline colored by difficulty (green easy, amber moderate, red hard) over a wider white outline, with a white-filled start circle and a color-filled end circle, blue "P" trailhead markers, and a larger teal pin; the map fits the route. After a chat answer, all referenced trails are drawn and fitted.
 
@@ -286,8 +286,8 @@ gpx-preview/page.tsx → RouteMap.tsx; download button opens GET /api/geometry/g
 - Live Trail Conditions feed (`ConditionsFeed.tsx`): the 12 most recent reports across trails.
 - Fitness profile (gear icon, "My Fitness Profile", stored as `trailblaze_fitness`): level (beginner, intermediate, advanced), max distance (up to 30 mi), max elevation gain (up to 5,000 ft), surface (any, paved, dirt, gravel), and a toggle to filter. Cards outside the profile are dimmed and tagged "Outside your level"; matches show "✓ Matches your profile" and a pace-based hike-time estimate (`TrailCards.tsx`).
 - Trail cards: photo, name, location, difficulty, distance, elevation gain, star rating, TrailBlaze Score badge, and a "Sort by Score" toggle. Cards scroll horizontally on mobile and stack vertically on desktop.
-- Dark mode toggle, stored as `trailblaze_dark`.
-- On mobile, a bottom navigation bar with Map, Search, Chat and Saved tabs.
+- Dark mode toggle, stored as `trailblaze_dark`. It only adds a `dark` class and a dark background to the page root; no component has `dark:` styles, so the interface stays light.
+- On mobile, a bottom navigation bar with Map, Search, Chat and Saved tabs. The Search and Saved overlays and the trail detail panel currently render underneath the map on mobile (see [design-review.md](design-review.md), H1).
 
 **Trail detail panel** (`TrailDetail.tsx`, 340 px wide on desktop, full screen on mobile). Sections include:
 - Hero photo; name; difficulty badge; TrailBlaze Score; REI Hiking Project fields (`hp_rating`, `hp_summary`) when present.
@@ -360,7 +360,7 @@ Database name from `MONGO_DB_NAME` (default `trailblaze`). Collections used in c
 | `sessions`, `chat_history` | chat and session routes | chat and session routes |
 | `itineraries` | itinerary routes | itinerary routes |
 
-Document counts noted in earlier docs (TODO: verify against the database; it was not reachable during the cleanup): `trails` 5,661; `trail_centroids` 19,103; `trail_photos` 4,977; storage about 4 MB on an Atlas M0 (512 MB) cluster; 92 trails without coordinates.
+Document counts noted in earlier docs (TODO: verify against the production database; it was not reachable during the cleanup): `trails` 5,661; `trail_photos` 4,977; storage about 4 MB on an Atlas M0 (512 MB) cluster; 92 trails without coordinates. The `trail_centroids` count of 19,103 was reproduced on 2026-12-19 by running `cache_trail_centroids.py` against COTREX into a local database.
 
 Trail fields returned by the API (`backend/app/models/trail.py`): `cotrex_fid, feature_id, name, trail_type, surface, difficulty, length_miles, min_elevation_ft, max_elevation_ft, elevation_gain_ft, hiking, horse, bike, motorcycle, atv, dogs, access, manager, region, url, winter_activities, reviews, source, hp_rating, hp_summary, hp_condition, hp_url, osm_id, nps_id, trailblaze_score, wildlife_alert, wildlife_alert_species`. Trails may also carry a `sentiment_summary` written by the sentiment script.
 
@@ -398,7 +398,7 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 |---|---|
 | Next.js 15 | Runs the web app with client-side rendering, so the map, sidebar and chat update without page reloads; rewrites `/api/*` to the backend. |
 | React 19 | Every panel, card and button is a component; `page.tsx` holds 34 `useState` hooks (selected trail, filters, favorites and so on) passed down as props. |
-| Tailwind CSS 4 | Utility classes for difficulty badges, dark mode (`dark:` classes) and the responsive layout. |
+| Tailwind CSS 4 | Utility classes for difficulty badges and the responsive layout. There are no `dark:` styles, so the dark-mode toggle has no visible effect. |
 | Leaflet + markercluster | Map, pins, route polylines, isochrone polygons and clusters. Chosen over Google Maps because it is free and open source with no per-load cost. |
 | FastAPI | Serves the 38 API operations with async handlers. |
 | Pydantic | Validates request and response shapes at runtime: rating range (1 to 5), required fields, allowed values (condition types, `difficulty_felt`). |

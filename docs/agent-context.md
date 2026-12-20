@@ -37,7 +37,7 @@ Built for the Big Data Analytics course, Spring 2026.
 | Wildlife | iNaturalist API (free, no key) |
 | Photos | Unsplash (cached in MongoDB by a script; key in .env) |
 | Map tiles | OpenTopoMap "Topo" (default), OSM "Street", ESRI "Satellite", USGS Topo; Mapbox satellite-streets only if NEXT_PUBLIC_MAPBOX_TOKEN is set |
-| Map overlays | WaymarkedTrails hiking routes, Stadia terrain, NIFC fire perimeters, "Avalanche Zones" (Stadia toner lines, not avalanche data), Trail Pins, Crowd Density |
+| Map overlays | WaymarkedTrails hiking routes, Stadia terrain, "Fire Risk" (broken: WMS request to an ArcGIS FeatureServer returns HTTP 400), "Avalanche Zones" (Stadia toner lines, not avalanche data), Trail Pins, Crowd Density |
 | RAG pipeline | FAISS similarity search (top 3) with source/region and place-name filters. HyDE, BM25 and reranking are **planned, not built** (see PLANNED below) |
 
 ---
@@ -315,7 +315,8 @@ fetchRecentConditions, fetchGpxData
 ### Map features (built)
 
 - 4 base layers: Topo (default), Street, Satellite, USGS Topo; plus Mapbox satellite-streets if a token is set
-- Overlays: Hiking Routes, 3D Terrain (Stadia tiles), Fire Risk (NIFC), Avalanche Zones (Stadia toner lines, not avalanche data), Trail Pins, Crowd Density
+- Overlays: Hiking Routes, 3D Terrain (Stadia tiles), Fire Risk (NIFC; draws nothing, every request returns HTTP 400), Avalanche Zones (Stadia toner lines, not avalanche data), Trail Pins, Crowd Density
+- "N trails on map" pill at the bottom left; layer control always expanded on desktop
 - Pins: one emerald color (`#059669`) for all trails; the selected trail gets a larger teal pin
 - Route polylines are difficulty-colored: green = easy, amber = moderate, red = hard
 - Cluster icons: emerald circles with the trail count, sized 34/40/48 px
@@ -447,7 +448,10 @@ trails/trailheads datasets loaded (see docs/setup.md). Never call
 - `hp_rating` is null for most trails; Hiking Project API shut down Dec 2020 (TODO: verify)
 - FAISS documents have no coordinates, so chat weather is not trail-specific
 - Reviews in the dataset are synthetic; reviews and conditions can be seeded
-- "Avalanche Zones" overlay shows generic tiles, not avalanche data
+- "Avalanche Zones" overlay shows generic tiles, not avalanche data; "Fire Risk" draws nothing
+- Dark-mode toggle has no visible effect (no `dark:` styles)
+- On mobile the map renders over the Search/Saved list, the detail panel and modals
+  (Leaflet's map pane z-index 400 vs `z-30`/`z-40` panels); see docs/design-review.md for all 27 findings
 - `/health` does not check dependencies
 - No tests run in CI
 
@@ -570,9 +574,11 @@ toggle switching to a Mapbox GL terrain flyover; only implement if the
 token is set and no new npm package is needed (it would be).
 
 ### #13 Fire Risk / Avalanche Map Overlays — PARTLY BUILT
-"Fire Risk" loads NIFC year-to-date fire perimeters (ArcGIS). "Avalanche
-Zones" currently loads Stadia `stamen_toner_lines` tiles, **not** Colorado
-Avalanche Information Center data. Both are optional overlays.
+"Fire Risk" points `L.tileLayer.wms` at the NIFC year-to-date perimeters
+ArcGIS **FeatureServer query** URL, which is not a WMS service; every request
+returns HTTP 400 and nothing draws (fix: fetch `f=geojson` into `L.geoJSON`).
+"Avalanche Zones" currently loads Stadia `stamen_toner_lines` tiles, **not**
+Colorado Avalanche Information Center data. Both are optional overlays.
 
 ---
 

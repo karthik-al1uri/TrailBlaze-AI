@@ -95,7 +95,7 @@ Also: moved the three diagram images from `assets/Diagrams/Diagrams/` to `assets
 ### TODO: verify (could not be confirmed from the repository)
 
 1. Where the USFS, NPS and OSM connector code lives, and how those records were loaded.
-2. MongoDB document counts (19,103 centroids, 4,977 photos, 5,661 trails), storage (~4 MB), cluster tier (M0) and the 92 trails without coordinates.
+2. MongoDB document counts (4,977 photos, 5,661 trails), storage (~4 MB), cluster tier (M0) and the 92 trails without coordinates. (The 19,103 centroids figure was reproduced locally on 2026-12-19.)
 3. Third-party rate limits and prices quoted in earlier docs (Unsplash, iNaturalist, Open-Meteo, NPS, Nominatim, OpenAI).
 4. Whether the deployed ECS service receives `OPENAI_API_KEY` (not in the task definition; without it chat returns the fallback answer).
 5. Vercel project settings and the current value of `NEXT_PUBLIC_API_BASE_URL`.
@@ -131,3 +131,9 @@ Tests after Phase 2: see the Phase 2 commit message.
 Checks: no `override=True` remains in the code; all nine MongoDB clients take their URI from `MONGO_URI`; tests reach MongoDB only through `connect_db()`. A non-local `TEST_MONGO_URI` stops the run with a usage error, and a `MONGO_URI` set in the shell is ignored by the tests. The maintenance scripts (`backend/scripts/*`, `mongo_loader.py`, `sentiment_analyzer.py`, `ai/rag/rebuild_index.py`) still fall back to `ai/.env` when `MONGO_URI` is **not** set; that is how they reach the production database on purpose. Set `MONGO_URI` to the local URI to run them locally.
 
 Tests with the local MongoDB (trails and trailheads loaded): **74 passed, 2 failed**. The two failures are chat end-to-end tests (`test_e2e_trail_query_returns_grounded_answer`, `test_e2e_both_query_combines_trail_and_weather`); without a valid OpenAI key, chat returns the fallback answer.
+
+## Design review
+
+- New `docs/design-review.md` with 30 screenshots in `docs/design-review/` (1440 × 900 and 390 × 844, local MongoDB with repository data, placeholder API keys). 27 findings: 6 high, 12 medium, 9 low. No UI code was changed.
+- Doc corrections found during the review: the "Fire Risk" overlay never draws (every request returned HTTP 400); the dark-mode toggle has no `dark:` styles; the map has an "N trails on map" pill; on mobile the list, detail panel and modals render under the map. Updated `README.md`, `docs/architecture.md` and `docs/agent-context.md` accordingly.
+- Verified locally: `cache_trail_centroids.py` caches 19,103 centroids from COTREX, matching the earlier docs.
