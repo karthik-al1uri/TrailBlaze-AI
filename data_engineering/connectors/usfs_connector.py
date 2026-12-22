@@ -159,7 +159,9 @@ def _get_forest_info(admin_org: str) -> Tuple[str, str]:
 
 def _parse_trail(feature: Dict) -> Optional[Dict]:
     """Parse a USFS trail feature into our trail schema."""
-    attrs = feature.get("attributes", {})
+    # The service has returned both TRAIL_NAME and trail_name over time
+    # (lowercase as of 2026-12); match field names case-insensitively.
+    attrs = {k.upper(): v for k, v in (feature.get("attributes") or {}).items()}
     name = (attrs.get("TRAIL_NAME") or "").strip()
     if not name:
         return None
@@ -302,6 +304,11 @@ async def main(allow_remote: bool = False):
         trail_map[name]["lng"] = avg_lng
 
     trails = list(trail_map.values())
+    if all_features and not trails:
+        logger.error(f"Parsed 0 trails from {len(all_features)} segments; the USFS "
+                     "field names or geometry may have changed. Nothing written.")
+        client.close()
+        sys.exit(1)
     skipped_noname = len(all_features) - sum(len(s) for s in trail_segments.values())
     print(f"Parsed {len(trails)} unique trails from {len(all_features)} segments "
           f"({skipped_noname} unnamed/skipped, {errors} errors)")
