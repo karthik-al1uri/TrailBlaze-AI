@@ -16,7 +16,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 
 from backend.app.config import settings
 from backend.app.database import connect_db, close_db
-from backend.app.services.ai_service import initialize_ai
+from backend.app.services.ai_service import start_ai_warmup, stop_ai_warmup
 from backend.app.services.rate_limit import RateLimitExceeded, rate_limit_handler
 
 logger = logging.getLogger(__name__)
@@ -42,13 +42,13 @@ from backend.app.routes.similar import router as similar_router
 async def lifespan(app: FastAPI):
     """Manage startup/shutdown events."""
     await connect_db()
+    # Warm the AI stack in the background; uvicorn serves immediately.
+    start_ai_warmup()
     try:
-        await initialize_ai()
-        logger.info("AI service initialized successfully.")
-    except Exception as e:
-        logger.warning(f"AI service init failed ({e}); chat will use fallback mock responses.")
-    yield
-    await close_db()
+        yield
+    finally:
+        await stop_ai_warmup()
+        await close_db()
 
 
 app = FastAPI(

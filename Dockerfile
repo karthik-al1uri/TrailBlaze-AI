@@ -16,6 +16,9 @@ RUN pip install --no-cache-dir --upgrade "setuptools>=84.1.0" \
 COPY backend/ ./backend/
 COPY ai/ ./ai/
 
+# Precompile app bytecode (PYTHONDONTWRITEBYTECODE=1 at runtime) to cut cold-start imports
+RUN python -m compileall -q backend ai
+
 # Non-root user
 RUN useradd --system --uid 10001 --no-create-home appuser \
  && chown -R appuser /app

@@ -16,8 +16,10 @@ router = APIRouter(prefix="/api/trails", tags=["similar"])
 @router.get("/similar/{trail_ref:path}", dependencies=[Depends(llm_rate_limit("auto"))])
 async def get_similar_trails(trail_ref: str, limit: int = 5):
     """Return trails similar to the given trail using FAISS vector similarity."""
-    from backend.app.services.ai_service import _faiss_index
+    from backend.app.services import ai_service
 
+    await ai_service.ensure_ai_ready()
+    _faiss_index = ai_service._faiss_index
     if _faiss_index is None:
         raise HTTPException(status_code=503, detail="FAISS index not available")
 

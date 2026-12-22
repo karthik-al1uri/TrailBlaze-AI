@@ -4,19 +4,16 @@ Loads a pre-built FAISS index from disk and runs queries
 through the full LangGraph orchestration (router → retriever → weather → synthesizer).
 """
 
+import asyncio
 import os
 import logging
 from pathlib import Path
 from typing import Dict, Any, Optional, List
 
-from langchain_core.documents import Document
-from langchain_openai import OpenAIEmbeddings
-from langchain_community.vectorstores import FAISS
-
-from ai.langgraph.graph import build_graph
-from ai.quality_checks.rag_quality import run_all_checks
-from backend.app.database import get_db
-from backend.app.config import settings
+# NOTE: the heavy AI stack (langchain*, langgraph, openai, faiss, numpy and the
+# ai.langgraph / ai.quality_checks packages) is imported lazily inside the
+# functions that need it, so importing this module (and backend.app.main) stays
+# cheap and uvicorn can start serving immediately.
 
 logger = logging.getLogger(__name__)
 
@@ -25,12 +22,19 @@ logger = logging.getLogger(__name__)
 _REPO_ROOT = Path(__file__).resolve().parents[3]
 _INDEX_DIR = _REPO_ROOT / "ai" / "index"
 
-_faiss_index: Optional[FAISS] = None
+_faiss_index: Optional[Any] = None
 _compiled_graph = None
 
+# Warm-up state: "idle" | "loading" | "ready" | "failed"
+_ai_state: str = "idle"
+_ai_error: Optional[str] = None  # exception type name only
+_ai_task: Optional["asyncio.Task"] = None
 
-def _get_embeddings() -> OpenAIEmbeddings:
+
+def _get_embeddings():
     """Return OpenAI embeddings instance."""
+    from langchain_openai import OpenAIEmbeddings
+
     model = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
     return OpenAIEmbeddings(model=model)
 
@@ -81,8 +85,9 @@ def _trail_to_text(trail: Dict[str, Any]) -> str:
     return " ".join(parts)
 
 
-def _trail_to_document(trail: Dict[str, Any]) -> Document:
+def _trail_to_document(trail: Dict[str, Any]):
     """Convert a MongoDB trail dict to a LangChain Document."""
+    from langchain_core.documents import Document
     from ai.services.geography import get_region_for_manager
 
     text = _trail_to_text(trail)
@@ -108,27 +113,99 @@ def _trail_to_document(trail: Dict[str, Any]) -> Document:
     return Document(page_content=text, metadata=metadata)
 
 
+def _initialize_ai_sync() -> None:
+    """Load the pre-built FAISS index from disk and compile LangGraph (blocking)."""
+    global _faiss_index, _compiled_graph, _ai_state, _ai_error
+
+    _ai_state = "loading"
+    _ai_error = None
+    try:
+        from langchain_community.vectorstores import FAISS
+        from ai.langgraph.graph import build_graph
+
+        # Load pre-built FAISS index from disk — never rebuild automatically
+        faiss_dir = str(_INDEX_DIR)
+        if os.path.exists(os.path.join(faiss_dir, "index.faiss")):
+            embeddings = _get_embeddings()
+            _faiss_index = FAISS.load_local(
+                faiss_dir, embeddings, allow_dangerous_deserialization=True
+            )
+            logger.info(f"FAISS index loaded from {faiss_dir}")
+        else:
+            logger.warning("FAISS index files not found. Run: python -m ai.rag.rebuild_index")
+
+        logger.info("Compiling LangGraph...")
+        _compiled_graph = build_graph(_faiss_index)
+        logger.info("LangGraph compiled. AI service ready.")
+    except BaseException as exc:
+        _ai_state = "failed"
+        _ai_error = type(exc).__name__
+        raise
+    _ai_state = "ready"
+
+
 async def initialize_ai():
-    """
-    Load pre-built FAISS index from disk and compile LangGraph.
-    Called once at application startup.
-    """
-    global _faiss_index, _compiled_graph
+    """Initialize the AI stack in a worker thread (awaitable; raises on failure)."""
+    await asyncio.to_thread(_initialize_ai_sync)
 
-    # Load pre-built FAISS index from disk — never rebuild automatically
-    faiss_dir = str(_INDEX_DIR)
-    if os.path.exists(os.path.join(faiss_dir, "index.faiss")):
-        embeddings = _get_embeddings()
-        _faiss_index = FAISS.load_local(
-            faiss_dir, embeddings, allow_dangerous_deserialization=True
+
+async def _warmup() -> None:
+    try:
+        await initialize_ai()
+        logger.info("AI service initialized successfully.")
+    except asyncio.CancelledError:
+        raise
+    except Exception as e:
+        logger.warning(
+            f"AI service init failed ({type(e).__name__}); chat will use fallback mock responses."
         )
-        logger.info(f"FAISS index loaded from {faiss_dir}")
-    else:
-        logger.warning("FAISS index files not found. Run: python -m ai.rag.rebuild_index")
 
-    logger.info("Compiling LangGraph...")
-    _compiled_graph = build_graph(_faiss_index)
-    logger.info("LangGraph compiled. AI service ready.")
+
+def start_ai_warmup() -> "asyncio.Task":
+    """Start the background AI init once (idempotent) and return its task."""
+    global _ai_task, _ai_state
+    loop = asyncio.get_running_loop()
+    if _ai_task is not None and _ai_task.get_loop() is loop and not _ai_task.cancelled():
+        return _ai_task
+    _ai_state = "loading"
+    _ai_task = loop.create_task(_warmup())
+    return _ai_task
+
+
+async def ensure_ai_ready(timeout: float = 45) -> bool:
+    """Wait (up to timeout seconds) for the AI init; True if the graph is ready."""
+    if _ai_state == "ready" and _compiled_graph is not None:
+        return True
+    if _ai_state == "failed":
+        return False
+    task = start_ai_warmup()
+    try:
+        await asyncio.wait_for(asyncio.shield(task), timeout=timeout)
+    except asyncio.TimeoutError:
+        logger.warning("Timed out waiting for AI warm-up.")
+    return _ai_state == "ready" and _compiled_graph is not None
+
+
+async def stop_ai_warmup() -> None:
+    """Cancel an in-flight warm-up task (shutdown)."""
+    global _ai_task
+    task, _ai_task = _ai_task, None
+    if task is not None and not task.done():
+        task.cancel()
+        try:
+            await task
+        except (asyncio.CancelledError, Exception):
+            pass
+
+
+def reset_ai_state() -> None:
+    """Forget all AI state (used by tests)."""
+    global _faiss_index, _compiled_graph, _ai_state, _ai_error, _ai_task
+    _faiss_index = None
+    _compiled_graph = None
+    _ai_state = "idle"
+    _ai_error = None
+    _ai_task = None
 
 
 async def run_query(
@@ -141,8 +218,6 @@ async def run_query(
     Returns the result state dict with answer, route, retrieved_docs, etc.
     Runs the synchronous LangGraph invoke in a thread to avoid blocking the event loop.
     """
-    import asyncio
-
     if _compiled_graph is None:
         raise RuntimeError("AI service not initialized. Call initialize_ai() first.")
 
@@ -189,6 +264,8 @@ def extract_trail_references(result: Dict[str, Any]) -> List[Dict[str, Any]]:
 def run_quality_checks(result: Dict[str, Any]) -> Dict[str, Any]:
     """Run RAG quality checks on the pipeline output."""
     try:
+        from ai.quality_checks.rag_quality import run_all_checks
+
         return run_all_checks(
             query=result.get("user_query", ""),
             documents=result.get("retrieved_docs", []),
