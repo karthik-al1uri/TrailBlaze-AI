@@ -6,17 +6,38 @@ How trail data gets from public sources into MongoDB and the FAISS index, and wh
 
 The FAISS index (`ai/index/index.pkl`) holds 5,661 trail documents (measured):
 
-| Source | Documents | Ingestion code in this repo? |
+| Source | Documents | Loader |
 |---|---|---|
-| USFS (US Forest Service) | 3,220 | No |
-| COTREX (Colorado Trail Explorer, Colorado Parks and Wildlife) | 1,272 | **Yes**, `data_engineering/` |
-| OSM (OpenStreetMap) | 1,009 | No |
-| NPS (Rocky Mountain National Park) | 160 | No |
+| USFS (US Forest Service) | 3,220 | `data_engineering/connectors/usfs_connector.py` |
+| COTREX (Colorado Trail Explorer, Colorado Parks and Wildlife) | 1,272 | COTREX pipeline below, then `data_engineering/connectors/mongo_loader.py` |
+| OSM (OpenStreetMap) | 1,009 | `data_engineering/connectors/osm_overpass_connector.py` |
+| NPS (Rocky Mountain National Park) | 160 | `data_engineering/connectors/nps_rmnp_connector.py` |
 
-The USFS, NPS and OSM records reached MongoDB through connectors that are not in this repository (TODO: verify where that code lives). Earlier docs described them as:
-- NPS: Rocky Mountain National Park trails from an NPS ArcGIS REST service (file name given as `nps_rmnp_connector.py`).
-- USFS: Forest Service EDW API, POST requests with a Colorado bounding box, page size 500 (`usfs_connector.py`).
-- OSM: Overpass API with a mirror fallback and three-layer deduplication: exact name, fuzzy match above 90%, and within 0.5 miles (`osm_overpass_connector.py`).
+The USFS, OSM and NPS loaders were added in commit `64461c5` (2026-03-29) under the old `data-engineering/` folder, deleted in `f808c0a` (2026-04-07) as "duplicate files", and restored in December 2026. See [Loaders for USFS, OSM and NPS](#loaders-for-usfs-osm-and-nps).
+
+## Loaders for USFS, OSM and NPS
+
+```bash
+docker compose up -d --wait                                   # local MongoDB
+python -m data_engineering.load_all --sources nps,usfs,osm    # all three, or any subset
+python -m data_engineering.connectors.usfs_connector          # one loader on its own
+```
+
+- **Order.** `load_all` always runs NPS, then USFS, then OSM. The OSM loader deduplicates against the trails and centroids already in the database, so it must run last.
+- **Local only by default.** `MONGO_URI` comes from the root `.env`. A loader refuses to write unless `MONGO_URI` is a single-host `mongodb://` URI on `localhost`/`127.0.0.1` (`data_engineering/connectors/mongo_guard.py`, the same rule as the backend tests). `--allow-remote` overrides this, for example to load Atlas on purpose. The check runs before any API call.
+- **No API keys.** All three call public services.
+
+| Loader | API | Requests | Writes |
+|---|---|---|---|
+| NPS | NPS ArcGIS FeatureServer for RMNP trails and trailheads (`services1.arcgis.com`) | GET, 1,000 records per page, up to 3 attempts per page, 1 s between pages | upserts `trails` (by `name` + `source: "NPS"`) and `trail_centroids` (by `name`) |
+| USFS | Forest Service EDW `EDW_TrailNFSPublish_01` MapServer (`apps.fs.usda.gov`) | POST with a Colorado bounding box, 500 segments per page, 45 s timeout, 1 retry, 1 s between pages. Segments with the same name are merged | upserts `trails` (by `name` + `source: "USFS"`) and `trail_centroids` (by `name`) |
+| OSM | Overpass API (`overpass-api.de`, mirror `overpass.kumi.systems`) | one POST (120 s timeout), mirror on failure | deduplicates (exact name, fuzzy name match above 90%, within 0.5 miles of an existing centroid), then upserts `trails` and `trail_centroids` |
+
+Notes:
+- The loaders store coordinates only in `trail_centroids`; the `trails` documents get no `lat`/`lng`. That is why the FAISS metadata has empty coordinates (see the index facts below).
+- `trail_centroids` is keyed by name only, so a USFS, OSM or NPS trail with the same name as a COTREX trail overwrites that centroid.
+- Live sources change, so a fresh load will not reproduce the 3,220 / 1,009 / 160 counts exactly.
+- After loading, rebuild the index with `ai/rag/rebuild_index.py` only if you want the index to match the new data (it costs embedding calls).
 
 ## COTREX pipeline (in this repo)
 
@@ -112,4 +133,4 @@ The production database was not reachable during the December 2026 cleanup. Earl
 
 ## Tests
 
-`data_engineering/tests/` holds 5 files with 37 tests (chunker, COTREX API, dedup, normalizer, review generator). All 37 passed on 2026-12-19.
+`data_engineering/tests/` holds 9 files with 54 tests: chunker, COTREX API, dedup, normalizer, review generator, plus one file per USFS/OSM/NPS loader (HTTP mocked: parse one fake record, and refuse a non-local `MONGO_URI` before any API call) and one for the MongoDB guard and `load_all` source order. None of them touch the network or a database. All 54 passed on 2026-12-21.
