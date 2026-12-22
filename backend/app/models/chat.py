@@ -22,6 +22,7 @@ class TrailReference(BaseModel):
     length_miles: Optional[float] = None
     location: Optional[str] = None
     nearby_city: Optional[str] = None
+    distance_from_place_mi: Optional[float] = None
 
 
 class ChatResponse(BaseModel):
