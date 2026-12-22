@@ -124,7 +124,7 @@ Tests after Phase 2: see the Phase 2 commit message.
 | Change | Reason |
 |---|---|
 | `backend/app/routes/narrate.py`, `backend/scripts/seed_reviews.py`, `backend/scripts/seed_conditions.py`: `load_dotenv(..., override=True)` → `load_dotenv(...)` | With `override=True`, importing `narrate.py` (or running a seed script) replaced an already-set `MONGO_URI` with the value from the root `.env`. Now a variable that is already set always wins. |
-| `backend/conftest.py`: test-only setting `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017`) and `TEST_MONGO_DB_NAME` (default `trailblaze`) | The backend tests write sessions, chat history and itineraries. The URI is written into `MONGO_URI` before any backend import (so the root `.env` is never used for it); non-local hosts and an already-loaded non-test configuration are refused. |
+| `backend/conftest.py`: test-only setting `TEST_MONGO_URI` (default `mongodb://127.0.0.1:27017`) and `TEST_MONGO_DB_NAME` (default `trailblaze`; changed to `trailblaze_test` in Stage 2.6) | The backend tests write sessions, chat history and itineraries. The URI is written into `MONGO_URI` before any backend import (so the root `.env` is never used for it); non-local hosts and an already-loaded non-test configuration are refused. |
 | New `docker-compose.yml` | Local MongoDB 7.0 bound to `127.0.0.1:27017`, with a healthcheck and a named volume, for development and the tests. |
 | Docs: `README.md`, `docs/setup.md`, `docs/agent-context.md`, `docs/architecture.md` | Describe the local test database. |
 
@@ -415,3 +415,25 @@ Branch `hardening/stage-2.5` (local, not pushed). Details: [docs/progress/stage-
 
 Open: TrailDetail fires `/api/trails/narrate` twice per open, per-IP limits are best-effort for direct callers, a failed AI init stays failed until restart, spend cap `trailblaze-run-cap` unconfirmed, USFS routes 502, old AWS and Vercel resources untouched.
 
+## Stage 2.6 (2026-12-22): wrap-up (test DB isolation, warm-up, USFS ids, OSM, Atlas re-sync)
+
+Branch `wrapup/stage-2.6` from `main` `b731e87` (Stage 2.5, PR #2, CI green). Details: [docs/progress/stage-2.md](progress/stage-2.md#stage-26-wrap-up-2026-12-22). Commands: [docs/deployment.md](deployment.md).
+
+| Area | Change | Commit |
+|---|---|---|
+| Tests | Backend tests had written 131 sessions, 250 chat rows and 3 itineraries into the dev DB `trailblaze` (the root `.env` sets `TEST_MONGO_DB_NAME=trailblaze`). `backend/conftest.py` now defaults to `trailblaze_test` (auto-seeded from the CI seed when empty) and refuses any test DB name not ending in `_test` or `_ci` unless `TRAILBLAZE_TESTS_ALLOW_DEV_DB=1`. Owner action: set the `.env` line to `trailblaze_test` or delete it | `f092c41` |
+| Backend, frontend | `GET /api/warmup` awaits `ensure_ai_ready(timeout=25)`, returns `{state, ready, waited_ms[, error]}`, `Cache-Control: no-store`; no LLM call, no DB access, not rate limited. The frontend calls it once on page load (fire-and-forget, 30 s abort). The chat panel shows "Waking up the assistant..." only if a chat is sent while it is pending. Timing log `ai_warmup_timing` | `15013c2` |
+| Data, backend, frontend | USFS re-run of `add_trail_ids`: all 3,242 USFS trails moved from `usfs:n-<slug>` to trail-number ids. Old ids kept in `legacy_trail_ids` (new non-unique index); id lookups fall back to the alias; `/api/trails/by-id` reports `resolved_from`; the frontend rewrites old ids in favorites and deep links | `62be91a` |
+| Data | OSM backfill: 1,029 of 1,040 OSM trails have coordinates, 1,004 stored routes. FAISS index rebuilt once: 5,714 vectors, no `usfs:n-` ids | `80fdcc5` |
+| Cloud | Atlas re-sync of the 7 reference collections (backup first), Cloud Build image `trailblaze-api:80fdcc5`, Cloud Run revision `trailblaze-api-00004-tl6`, Vercel production redeploy | cloud only |
+
+| Measure | Before | After |
+|---|---|---|
+| `trail_locations` | 5,222 (own_paths 1,432, name_centroid 3,790) | 5,703 (own_paths 5,678, name_centroid 25) |
+| `trail_geometry` | 1,432 | 5,678 (cotrex 1,272, NPS 160, USFS 3,242, OSM 1,004) |
+| Backend tests (CI mode) | 87 | 96 |
+| First chat after idle (Stage 2.5 baseline 20.0 s) | 20.0 s | A 8.3 s (meets the < 12 s target; the page-load /api/warmup finished the warm-up in 8.6 s while the user was typing), B 24.8 s (misses the target: about 5.5 s container start + 11.2 s warm-up + 9 s chat on one cold instance; only min-instances > 0 or faster imports would fix this) (cold start instance start to "Application startup complete" 2.4 s (A) and 6.3 s (B); the first request (/api/warmup) took 8.6 s (A) and 17.8 s (B) end to end) |
+
+Resolved: USFS ids and routes, OSM backfill (11 OSM trails still have no coordinates), first chat after idle partly (8.3 s with the chat 15 s after page load, meeting the < 12 s target; 24.8 s with the chat 2 s after a cold page load).
+
+Open: spend cap `trailblaze-run-cap` unconfirmed, old Vercel project and AWS resources, Atlas network list, double narrate call, best-effort per-IP and per-minute limits, sticky failed AI init, owner `.env` `TEST_MONGO_DB_NAME` line, GREYROCK manager field, 190 reviews and 18 conditions without `trail_id`, test junk left in the dev DB (not synced to Atlas), `/tmp/resync` left in the local mongo container.

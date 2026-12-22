@@ -11,8 +11,8 @@ Target: backend on Google Cloud Run, database on MongoDB Atlas (M0), frontend on
 | Frontend URL | https://trailblaze-ai-theta.vercel.app (alias: https://trailblaze-ai-karthiks-projects-01d89a9d.vercel.app) |
 | Backend URL | https://trailblaze-api-901026873073.us-central1.run.app |
 | GCP project / region | `trailblaze-ai-518501` / `us-central1` |
-| Revision / image | `trailblaze-api-00003-mkt` (deployed 2026-12-22 20:58 UTC), image `us-central1-docker.pkg.dev/trailblaze-ai-518501/trailblaze/trailblaze-api:dbd469a`, built with Cloud Build in 1 min 16 s (first image `ce86b3a`: 2 min 16 s, revision 00002) |
-| Image size | `ce86b3a`: 186,153,380 bytes in Artifact Registry (about 178 MiB compressed). `dbd469a`: 186,483,398 bytes (about 178 MiB) |
+| Revision / image | `trailblaze-api-00004-tl6` (deployed 2026-12-22 22:36:33 UTC, Stage 2.6), image `us-central1-docker.pkg.dev/trailblaze-ai-518501/trailblaze/trailblaze-api:80fdcc5`, built with Cloud Build in 1 min 35 s. Earlier: revision 00003 (`dbd469a`, 1 min 16 s), revision 00002 (`ce86b3a`, 2 min 16 s) |
+| Image size | `ce86b3a`: 186,153,380 bytes in Artifact Registry (about 178 MiB compressed). `dbd469a`: 186,483,398 bytes (about 178 MiB). `80fdcc5`: 186,475,846 bytes. The cleanup policy keeps the 2 newest, so `ce86b3a` is deleted on its next run |
 | Runtime service account | `trailblaze-run` (secretAccessor on the 4 secrets) |
 | Cloud Run settings | 1 vCPU, 1Gi, concurrency 20, timeout 60 s, min instances 0, max 2 (revision and service level), request-based billing (`--cpu-throttling`), startup CPU boost on (default), unauthenticated, ingress all |
 | Memory use | 0.06 to 0.29 of 1Gi (peak about 290 MB) in Cloud Monitoring during the smoke test |
@@ -21,8 +21,11 @@ Target: backend on Google Cloud Run, database on MongoDB Atlas (M0), frontend on
 | Response size | `/api/trails/featured`: 2,671,716 B identity, 198,019 B gzip (local and live on Cloud Run direct). Responses under 1000 B (`/health`, 125 B) are not compressed |
 | Uvicorn startup | 2.4–3 s from "Waiting for application startup" to ready (Cloud Run logs) |
 | Warm latency (backend direct, median of 5) | Revision 00002: `/health` 0.14 s, `/api/trails?page_size=20` 0.17 s, via Vercel about 0.25 s. Revision 00003: 0.15 s, 0.21 s, 0.27 s (unchanged) |
+| First chat after idle (Stage 2.6, through Vercel; target under 12 s) | Chat 15 s after page load: 8.3 s (meets the < 12 s target; the page-load /api/warmup finished the warm-up in 8.6 s while the user was typing). Chat 2 s after page load: 24.8 s (misses the target: about 5.5 s container start + 11.2 s warm-up + 9 s chat on one cold instance; only min-instances > 0 or faster imports would fix this). Cold start: instance start to "Application startup complete" 2.4 s (A) and 6.3 s (B); the first request (/api/warmup) took 8.6 s (A) and 17.8 s (B) end to end. Stage 2.5 baseline: 20.0 s. Cloud Run warm-up timing (`ai_warmup_timing` log line): imports 3.9–9.9 s, embeddings 0.3–0.5 s, FAISS 0.9–1.6 s, total 5.8–11.2 s (locally 0.49 s) |
 | Chat latency | 7.4 to 8.6 s per request (OpenAI bound); `/api/weather` 0.35 s |
-| Atlas | M0 cluster, database `trailblaze`, 37,646 documents restored (section 5) |
+| Atlas | M0 cluster, database `trailblaze`; 37,646 documents restored on 2026-12-22, then the 7 reference collections re-synced in Stage 2.6 (42,373 documents; section 5) |
+
+Stage 2.6 live smoke (revision 00004): verifier SHIP 10/10, details in [progress/stage-2.md](progress/stage-2.md#stage-26-wrap-up-2026-12-22).
 
 Smoke test (live, 2026-12-22, on revision 00002 before Stage 2.5; the Stage 2.5 smoke test, verifier SHIP 10/10 on revision 00003, is in [progress/stage-2.md](progress/stage-2.md)):
 
@@ -241,6 +244,10 @@ The AI stack (langchain, langgraph, openai, faiss, numpy) loads lazily. The life
 
 With request-based billing, Cloud Run gives CPU only while a request is handled, so the background warm-up only progresses during requests. Right after a deploy or cold start `/health` can show `starting`. The first chat after a cold start completes the warm-up (20.0 s for the first chat after the cold start: about 12 s finishing the AI warm-up (CPU is only allocated during requests) plus a normal ~8 s chat; live pipeline, no warm-up warnings in the logs). A failed init stays failed until the instance restarts (scale to zero bounds this).
 
+### `/api/warmup`
+
+`GET /api/warmup` awaits `ai_service.ensure_ai_ready(timeout=25)` and returns `{state, ready, waited_ms}` (plus `error` on failure) with `Cache-Control: no-store`. It makes no LLM call, touches no database and is not rate limited. The frontend calls it once on page load (fire-and-forget, cached promise, 30 s client abort), so the request holds CPU while the AI stack loads. The chat panel shows "Waking up the assistant..." only if a chat is sent while it is pending. The warm-up timing is logged at WARNING: `ai_warmup_timing imports=... embeddings=... faiss=... graph=... total=...` (locally imports 0.43 s, total 0.49 s; Cloud Run, with a request in flight: imports 3.9–9.9 s, embeddings 0.3–0.5 s, FAISS 0.9–1.6 s, total 5.8–11.2 s).
+
 ### Rate limits
 
 Code: `backend/app/services/rate_limit.py`. Two per-IP buckets plus a global daily cap:
@@ -357,6 +364,34 @@ gcloud secrets versions access latest --secret=MONGO_URI | \
 
 Then `/health` and the chat test in section 4 are the end-to-end check.
 
+### Re-sync Atlas after a local data change (Stage 2.6)
+
+Used on 2026-12-22 after the USFS re-run, the OSM backfill and the index rebuild. Rules:
+
+1. **Back up Atlas first** (`mongodump` of the whole `trailblaze` db; the Stage 2.6 backup is `backups/atlas-trailblaze-2026-12-22-pre-stage2.6-resync.archive.gz`, 12 collections). Compare `reviews` and `conditions` with local; if Atlas has visitor data they must not be overwritten.
+2. **Restore only the reference collections**: `trails`, `trail_locations`, `trail_geometry`, `trail_centroids`, `trailheads`, `reviews`, `conditions`. Keep the live collections (`sessions`, `chat_history`, `itineraries`, `rate_limits`, `trail_photos`) untouched.
+3. Dump just those collections locally (`mongodump --db trailblaze --collection <name>` for each, or an archive with `--nsInclude`), then restore with `--drop` and **single-threaded flags**:
+
+```bash
+gcloud secrets versions access latest --secret=MONGO_URI | \
+  docker exec -i trailblaze-mongo-1 bash -c '
+    read -r U
+    mongorestore --config <(printf "uri: \"%s\"\n" "$U") --gzip --drop \
+      --archive=/tmp/resync/resync.archive.gz \
+      --nsInclude "trailblaze.trails" --nsInclude "trailblaze.trail_locations" \
+      --nsInclude "trailblaze.trail_geometry" --nsInclude "trailblaze.trail_centroids" \
+      --nsInclude "trailblaze.trailheads" --nsInclude "trailblaze.reviews" \
+      --nsInclude "trailblaze.conditions" \
+      --numParallelCollections=1 --numInsertionWorkersPerCollection=1
+  '
+```
+
+4. **`--drop` means a failed restore leaves collections partial until it is re-run.** On 2026-12-22 the first attempt (default parallelism) hit an Atlas connection-handshake timeout after 3,000 documents; the collections were partly restored for about 2.5 min (22:33:07 to 22:35:41 UTC). The retry with the single-threaded flags restored 42,373 documents with 0 failures. Run the restore right before a deploy, and re-run at once on any error.
+5. **Verify counts and indexes** with the `mongosh` command above. Stage 2.6 result: all 7 collections matched local (trails 5,714; trail_locations 5,703; trail_geometry 5,678; trail_centroids 22,956; trailheads 2,000; reviews 284; conditions 38). Indexes on `trails`: `_id`, `trail_id` (unique), `legacy_trail_ids` (non-unique).
+6. Deploy the matching image (the index in the image must match the data) about a minute after the re-sync (revision 00004 at 22:36:33 UTC). The 32 MB dump is left at `/tmp/resync` inside the local mongo container (a safety check blocked removal); the owner can run `docker exec trailblaze-mongo-1 rm -r /tmp/resync`.
+
+Stage 2.6 note: the local dev DB still holds test junk from before the test-DB isolation fix (131 sessions, 250 chat rows, 3 itineraries). It is not synced to Atlas because only the reference collections are restored.
+
 ### Alternative: rebuild the data in Atlas
 
 Use this only if you want Atlas fresher than the local data. It calls the source APIs, and the index then no longer matches until it is rebuilt.
@@ -448,7 +483,8 @@ Other settings (env vars, secrets, service account, scaling) are kept from the p
 
 ## 8. Known limits
 
-- USFS and OSM data are still pending in the production data set; see [progress/stage-1.md](progress/stage-1.md).
+- Resolved in Stage 2.6: USFS ids (trail-number ids; old `usfs:n-<slug>` ids resolve through `legacy_trail_ids`) and the OSM backfill. 11 of 1,040 OSM trails still have no coordinates. See [progress/stage-2.md](progress/stage-2.md#stage-26-wrap-up-2026-12-22).
+- GREYROCK (`usfs:946`) has manager "Rio Grande NF" although its route is near Fort Collins (TODO: verify; likely source data). 190 reviews and 18 conditions have no `trail_id` (name matches no trail).
 - USFS routes are fetched on demand from the USFS service. They returned 502 while it was down (Stage 2) and work again as of 2026-12-22 21:20 UTC. If USFS goes down again, the backend returns 502 "Route service unavailable" gracefully.
 - Resolved in Stage 2.5: response compression (gzip, 198 KB for `/featured`) and Artifact Registry image accumulation (cleanup policy keeps 2).
 - Vercel is not connected to the GitHub repo, so pushes do not deploy (section 6).
@@ -459,5 +495,5 @@ Other settings (env vars, secrets, service account, scaling) are kept from the p
 - Per-minute limits are in memory per instance (max 2), so best-effort.
 - A failed AI init stays failed until the instance restarts.
 - `TrailDetail` fires `/api/trails/narrate` twice per trail open (effect deps `[tref, weather]`), which wastes the automatic-call bucket and OpenAI credit.
-- The AI warm-up only gets CPU while a request is in flight (request-based billing), so the first chat after a cold start completes it (about 20 s instead of 8 s). A no-LLM `/api/warmup` route called by the frontend when the page opens would hide this (needs a redeploy). After that CPU-heavy first chat, autoscaling may start the second instance, which is then cold too (max 2).
+- The AI warm-up only gets CPU while a request is in flight (request-based billing), so the first chat after a cold start completes it (about 20 s instead of 8 s). Since Stage 2.6 the frontend calls `/api/warmup` on page load to hide this (numbers in the Live deployment table). After a CPU-heavy first chat, autoscaling may start the second instance, which is then cold too (max 2).
 - Atlas M0 limits: 512 MB storage, shared CPU, limited connections and throughput.

@@ -75,7 +75,7 @@ Status after Stage 2.5 in brackets.
 1. **Spend cap `trailblaze-run-cap` not confirmed.** The project has no alert policies or quota preferences. Reading budgets needs the Billing Budget API, which is not enabled, and enabling it was not pre-approved. TODO: verify in Console > Billing > Budgets & alerts. [Still open]
 2. **Cold start 24.3 s.** The first request after scale to zero waited about 21.6 s before the Python process was up (imports of langchain/faiss/numpy/openai) plus 2.4 s app startup. [Improved in 2.5: lazy AI stack, 7.2 s (measured 2026-12-22 21:16 UTC, revision 00003), see below. `--min-instances 1` remains an owner decision.]
 3. **No response compression.** `/api/trails/featured` left Cloud Run as 2.67 MB. [Resolved in 2.5: GZipMiddleware, 198,019 B.]
-4. **USFS routes** returned 502 while the USFS service was down. [Resolved upstream: on 2026-12-22 about 21:20 UTC `/api/geometry?ids=usfs:n-mother-lode-trail` returned 200 with coordinates.] USFS ids are still the fallback `usfs:n-<slug>` form, and the USFS re-run of `add_trail_ids` plus an index rebuild (stage-1.md) is now possible. OSM backfill is still open.
+4. **USFS routes** returned 502 while the USFS service was down. [Resolved upstream: on 2026-12-22 about 21:20 UTC `/api/geometry?ids=usfs:n-mother-lode-trail` returned 200 with coordinates.] USFS ids were still the fallback `usfs:n-<slug>` form. [Resolved in 2.6: USFS re-run, OSM backfill and index rebuild done; 11 OSM trails still have no coordinates.]
 5. **Artifact Registry images accumulate.** [Resolved in 2.5: cleanup policy keeps the 2 most recent images.]
 6. **The new Vercel project is not connected to GitHub.** Deploys are by CLI (`vercel deploy --prod` from `frontend/nextjs-app`). Connecting the repo (root directory `frontend/nextjs-app`) would deploy on push to `main`; owner choice. Note: the **old** Vercel project (another Vercel team, behind https://trail-blaze-ai.vercel.app) *is* connected to this repo. It built a preview for PR #1 and will likely build production when `main` changes. That project was not touched. [Still open]
 7. **Old resources untouched:** the AWS ECS resources and `AWS_*` GitHub secrets, and the old Vercel project behind https://trail-blaze-ai.vercel.app (not in this team). Shutting them down is a manual owner step. [Still open]
@@ -89,7 +89,7 @@ New in 2.5:
 12. **Per-IP limits are best-effort for direct callers.** Vercel overwrites the client IP headers, but anyone calling the Cloud Run URL directly can forge them. The global cap is the hard bound. A Vercel-set secret header (documented Vercel pattern) would fix it; it needs a new secret.
 13. **A failed AI init is sticky.** It stays failed (`/health` 503) until the instance restarts; scale to zero bounds this.
 14. **Per-minute limits are per instance** (in memory, max 2 instances), so best-effort.
-15. **The AI warm-up only runs while a request holds CPU** (request-based billing). After a cold start `/health` and the trail list answer in about 7 s, but the AI stays "loading" until the first chat, which then takes about 20 s instead of 8 s. Follow-up (needs a redeploy): a no-LLM `/api/warmup` route that awaits `ensure_ai_ready()`, called by the frontend when the page or chat panel opens.
+15. **The AI warm-up only runs while a request holds CPU** (request-based billing). [Addressed in 2.6 with `/api/warmup`; first-chat numbers 8.3 s (meets the < 12 s target; the page-load /api/warmup finished the warm-up in 8.6 s while the user was typing) / 24.8 s (misses the target: about 5.5 s container start + 11.2 s warm-up + 9 s chat on one cold instance; only min-instances > 0 or faster imports would fix this).] Stage 2.5 finding: after a cold start `/health` and the trail list answered in about 7 s, but the AI stayed "loading" until the first chat, which then took about 20 s.
 16. **CPU-heavy first chat can add a second instance.** After the 20 s first chat, autoscaling started a second instance (21:17:23 UTC) and the next request landed there cold. Bounded by max 2 (TODO: verify the autoscaling reason).
 
 ## Not pre-approved, not done
@@ -181,3 +181,101 @@ Keep overrides Delete, so the live image and one rollback image stay. Cleanup ru
 
 Evidence for the cold-start fix: at 20:09 UTC, before the redeploy, a real browser request to `/api/trails/featured` returned 500 "The request was aborted after waiting too long for an available instance" while revision 00002 was cold-starting.
 
+## Stage 2.6: wrap-up (2026-12-22)
+
+Branch `wrapup/stage-2.6` from `main` `b731e87` (Stage 2.5 merged via PR #2, CI green), 4 commits. Cloud Run revision `trailblaze-api-00004-tl6` (22:36:33 UTC), image `trailblaze-api:80fdcc5` (Cloud Build 1 min 35 s), Vercel production deployment `trailblaze-mk0fea0wt...` (build 32 s) aliased to https://trailblaze-ai-theta.vercel.app.
+
+### Results
+
+| Measure | Before | After (2.6) |
+|---|---|---|
+| Backend tests (CI mode) | 87 | 96 passed |
+| ai + data_engineering tests (CI mode) | 126 | 127 passed, 3 live deselected |
+| Frontend | lint 0 errors / 22 warnings, build ok | same |
+| `trail_locations` | 5,222 (own_paths 1,432, name_centroid 3,790) | 5,703 (99.8% of 5,714; own_paths 5,678, name_centroid 25) |
+| `trail_geometry` | 1,432 | 5,678 (cotrex 1,272, NPS 160, USFS 3,242, OSM 1,004) |
+| OSM trails with coordinates | no stored routes, 491 without coordinates (stage-1.md) | 1,029 of 1,040 (1,004 stored routes) |
+| USFS ids | `usfs:n-<slug>` | trail-number ids (1,467 plain `usfs:<NO>`, 1,775 with a suffix or slug such as `usfs:0298.A`, `usfs:1-cascade-creek`) |
+| Reviews with `trail_id` | 94 (190 without) | 94 (190 without, unchanged) |
+| Conditions with `trail_id` | 20 (18 without) | 20 (18 without, unchanged) |
+| Itinerary entries with `trail_id` | 3 | 3 |
+| Dangling `trail_id`s | not checked | 0 |
+| FAISS index | 5,714 vectors, `usfs:n-` ids | 5,714 vectors, 0 `usfs:n-` ids (rebuilt once) |
+| Local DB size | | 98.5 MB data (92.3 MB `trail_geometry`), 47.6 MB storage |
+| Warm-up timing | n/a | locally: imports 0.43 s, total 0.49 s. Cloud Run (request in flight): imports 3.9–9.9 s, embeddings 0.3–0.5 s, FAISS 0.9–1.6 s, total 5.8–11.2 s |
+
+### Steps and commits
+
+| Step | What was done | Commit / check |
+|---|---|---|
+| S1 Test DB isolation | Backend tests had written 131 sessions, 250 chat rows and 3 itineraries into the dev DB `trailblaze`, because the root `.env` sets `TEST_MONGO_DB_NAME=trailblaze`. `backend/conftest.py` now defaults to `trailblaze_test` (auto-seeded from the CI seed when empty) and refuses a test DB name not ending in `_test` or `_ci` unless `TRAILBLAZE_TESTS_ALLOW_DEV_DB=1`. The junk in the dev DB was left (not synced to Atlas; cleaning it was not pre-approved) | `f092c41` |
+| S2 `/api/warmup` | `GET /api/warmup` awaits `ai_service.ensure_ai_ready(timeout=25)` and returns `{state, ready, waited_ms[, error]}` with `Cache-Control: no-store`. No LLM call, no DB access, not rate limited. The frontend calls it once on page load (cached promise, fire-and-forget, 30 s client abort). The chat panel shows "Waking up the assistant..." only if a chat is sent while it is pending. Timing is logged at WARNING: `ai_warmup_timing imports=... embeddings=... faiss=... graph=... total=...` | `15013c2`, verifier SHIP |
+| S3 USFS re-run and aliases | `add_trail_ids --sources usfs` fetched 6,579 USFS records in 15 pages (no retries). All 3,242 USFS trails changed id. Every changed id is kept in `legacy_trail_ids` (new non-unique index). Lookups by id (by-id, geometry, gpx, reviews, conditions, seasonal, search, photos) fall back to the alias; `/api/trails/by-id` reports `resolved_from`; the frontend rewrites old ids in favorites and deep links | `62be91a`, verifier SHIP |
+| S4 OSM backfill and index rebuild | `--sources osm` succeeded on the first try (Overpass up). FAISS index rebuilt once. Backups: `backups/mongo-trailblaze-2026-12-22-pre-stage2.6-usfs.archive.gz`, `backups/ai-index-2026-12-22-pre-stage2.6/` | `80fdcc5`, verifier S2b FIX (one doc row), fixed by the manager, then SHIP |
+| S5 Atlas re-sync, deploy, smoke | See below | cloud only |
+
+GREYROCK: `usfs:n-greyrock` is now `usfs:946` (GREYROCK MEADOWS is `usfs:947`). Its coordinates now come from its own route (40.705983, -105.294865) and the route is stored. Its manager field says "Rio Grande NF" although the route is near Fort Collins (TODO: verify; likely a source-data manager issue).
+
+### Atlas re-sync (2026-12-22)
+
+Atlas was backed up first: `backups/atlas-trailblaze-2026-12-22-pre-stage2.6-resync.archive.gz` (12 collections). Atlas `reviews` and `conditions` matched local, so there was no visitor data to lose. Only the 7 reference collections were restored, with `--drop`. `sessions`, `chat_history`, `itineraries`, `rate_limits` and `trail_photos` were left untouched. The dump was 32 MB compressed.
+
+The first restore failed with an Atlas connection-handshake timeout after 3,000 documents. Because of `--drop`, the collections were partly restored for about 2.5 min (22:33:07 to 22:35:41 UTC). The retry with `--numParallelCollections=1 --numInsertionWorkersPerCollection=1` restored 42,373 documents with 0 failures. Counts and indexes matched local (trails: `_id`, `trail_id` unique, `legacy_trail_ids`). The safer command is in [deployment.md](../deployment.md) section 5.
+
+| Collection | Local | Atlas |
+|---|---|---|
+| trails | 5,714 | 5,714 |
+| trail_locations | 5,703 | 5,703 |
+| trail_geometry | 5,678 | 5,678 |
+| trail_centroids | 22,956 | 22,956 |
+| trailheads | 2,000 | 2,000 |
+| reviews | 284 | 284 |
+| conditions | 38 | 38 |
+
+The seven counts sum to 42,373, equal to the restored document count.
+
+### First chat after idle (target under 12 s)
+
+Measured through Vercel, simulating the frontend (page load fires `/api/warmup`). Stage 2.5 baseline: 20.0 s for the first chat after a cold start.
+
+| Scenario | First chat |
+|---|---|
+| A: chat 15 s after page load | 8.3 s (meets the < 12 s target; the page-load /api/warmup finished the warm-up in 8.6 s while the user was typing) |
+| B: chat 2 s after page load | 24.8 s (misses the target: about 5.5 s container start + 11.2 s warm-up + 9 s chat on one cold instance; only min-instances > 0 or faster imports would fix this) |
+| Cold start (first `/health` after scale to zero) | instance start to "Application startup complete" 2.4 s (A) and 6.3 s (B); the first request (/api/warmup) took 8.6 s (A) and 17.8 s (B) end to end |
+
+### Live smoke test
+
+Verifier SHIP 10/10 (revision 00004, 2026-12-22 about 23:30 UTC).
+
+| Check | Result |
+|---|---|
+| `/health`, `/api/warmup` | cold: "starting", then `/api/warmup` 200 `ready: true` (waited 7.1 s), then healthy with 5,714 vectors; 12 rapid warm-up calls never 429; `Cache-Control: no-store` |
+| USFS ids and aliases | `by-id/usfs:946` = GREYROCK; `by-id/usfs:n-greyrock` → `usfs:946` with `resolved_from`; geometry by new id, old id and `names=GREYROCK` all return the stored route; GPX valid; search finds `usfs:946`; unknown id 404 |
+| COTREX / OSM | Mesa Trail 11 paths; OSM `osm:6145533` (Storm Pass Trail) has coordinates and a 23-point route |
+| Chats via Vercel (live pipeline, quality check passed) | Leadville 6.5 s: MOTHER LODE TRAIL `usfs:176.2A` (11.7 mi), MT LINCOLN `usfs:1522`, MT DEMOCRAT `usfs:1521` (all resolve); Boulder 14.2 s: Wonderland Lake Trail first; Estes Park weather 8.0 s with `weather_context` |
+| Frontend | `/` issues exactly one `/api/warmup` (browser and Cloud Run logs agree), no JS errors; `/?trail=usfs:n-greyrock` is rewritten to `usfs:946` and renders GREYROCK |
+| Gzip / rate limit | `/featured` 202,556 B gzip (2,880,040 B identity, 5,611 trails); 31st `/similar` call from one IP → 429 |
+| Config | revision 00004-tl6, image `80fdcc5`, min 0, max 2, request-based CPU, env and CORS unchanged |
+| Logs since 22:36 UTC | no 5xx, no tracebacks |
+
+Warm-up timings on Cloud Run (`ai_warmup_timing`): 5.8 s, 11.2 s and 7.5 s when a request was in flight. One line right after the deploy (22:39) shows 197.8 s: the deploy-time instance warmed up with no request in flight, so it had almost no CPU. No user was waiting, and a request would have given it CPU.
+
+Notes from the smoke test (not blocking): the Leadville answer text shows "Distance: 0.1 miles" and "Elevation Gain: None ft" for Mother Lode Trail (USFS length/elevation data quality); `/api/trails?source=` is ignored by the list route; NPS ids are still `nps:n-<slug>` (NPS has no trail-level id); the frontend has no favicon.
+
+### Open issues after Stage 2.6
+
+Resolved in 2.6: USFS ids and routes (stage-1 open issue 2), OSM backfill (stage-1 open issue 1, except 11 OSM trails without coordinates), first chat after idle partly resolved: 8.3 s when the chat comes 15 s after page load (meets the < 12 s target), 24.8 s when it comes 2 s after a cold page load (misses it).
+
+Still open:
+
+1. Spend cap `trailblaze-run-cap` not confirmed (item 1 above).
+2. Old Vercel project and AWS resources untouched (items 6 and 7 above). Atlas network list not inspected (item 9).
+3. `TrailDetail` fires `/api/trails/narrate` twice per open (item 11).
+4. Per-IP limits are best-effort for direct callers; per-minute limits are per instance; a failed AI init is sticky (items 12 to 14).
+5. **Owner action: the root `.env` still has `TEST_MONGO_DB_NAME=trailblaze`.** Change it to `trailblaze_test` or delete the line. Until then a plain `pytest backend/tests` stops with a clear message.
+6. GREYROCK manager field says "Rio Grande NF" (TODO: verify; likely source data).
+7. 190 reviews and 18 conditions have no `trail_id` (the name matches no trail; pre-existing).
+8. The dev DB still holds test junk (131 sessions, 250 chat rows, 3 itineraries). It was not synced to Atlas.
+9. `/tmp/resync` (32 MB dump) is left inside the local mongo container because removal was blocked by a safety check. Owner can run `docker exec trailblaze-mongo-1 rm -r /tmp/resync`.
+10. 11 OSM trails still have no coordinates.
