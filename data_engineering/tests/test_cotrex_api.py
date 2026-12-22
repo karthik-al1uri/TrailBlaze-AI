@@ -1,7 +1,7 @@
 """
 Tests for the COTREX API connector.
 These are integration tests that hit the live COTREX FeatureServer.
-Mark with pytest.mark.integration if you want to skip in CI.
+The whole module is marked `live`; CI runs with -m "not live".
 """
 
 import pytest
@@ -11,6 +11,9 @@ from data_engineering.connectors.cotrex_api import (
     fetch_all_trailheads,
     fetch_trail_count,
 )
+
+
+pytestmark = pytest.mark.live
 
 
 def test_fetch_trail_count():

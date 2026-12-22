@@ -1,0 +1,1769 @@
+{
+ "conditions": [
+  {
+   "condition": "Muddy",
+   "note": "Bring waterproof boots, mud in the shaded sections.",
+   "reported_at": {
+    "$date": "2026-12-17T05:41:39.491Z"
+   },
+   "trail_id": "cotrex:28996873",
+   "trail_name": "Mesa Trail"
+  },
+  {
+   "condition": "Muddy",
+   "note": "Lower section is pretty soggy after the rain.",
+   "reported_at": {
+    "$date": "2026-12-18T18:41:39.491Z"
+   },
+   "trail_id": "cotrex:28996873",
+   "trail_name": "Mesa Trail"
+  },
+  {
+   "condition": "Clear",
+   "note": "",
+   "reported_at": {
+    "$date": "2026-12-17T21:41:39.491Z"
+   },
+   "trail_id": "osm:110477596",
+   "trail_name": "Emerald Lake Trail"
+  },
+  {
+   "condition": "Clear",
+   "note": "",
+   "reported_at": {
+    "$date": "2026-12-17T10:41:39.491Z"
+   },
+   "trail_id": "osm:110477596",
+   "trail_name": "Emerald Lake Trail"
+  },
+  {
+   "condition": "Clear",
+   "note": "Perfect conditions today, no issues.",
+   "reported_at": {
+    "$date": "2026-12-17T11:41:39.491Z"
+   },
+   "trail_id": "osm:159737337",
+   "trail_name": "Hanging Lake Trail"
+  },
+  {
+   "condition": "Washed Out",
+   "note": "Section near the bridge is washed out from recent storm.",
+   "reported_at": {
+    "$date": "2026-12-19T22:41:39.491Z"
+   },
+   "trail_id": "osm:159737337",
+   "trail_name": "Hanging Lake Trail"
+  }
+ ],
+ "reviews": [
+  {
+   "body": "Started later than planned and the afternoon thunderstorms rolled in. Always check weather and start early in Colorado!",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-10-12",
+   "rating": 4,
+   "reported_at": {
+    "$date": "2026-10-16T23:41:38.866Z"
+   },
+   "title": "Tougher than expected",
+   "trail_id": "cotrex:28996873",
+   "trail_name": "Mesa Trail"
+  },
+  {
+   "body": "Don't underestimate this one. The elevation gain hits harder than you'd think. Bring plenty of water and snacks.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-09-08",
+   "rating": 3,
+   "reported_at": {
+    "$date": "2026-09-14T14:41:38.866Z"
+   },
+   "title": "Underrated difficulty",
+   "trail_id": "cotrex:28996873",
+   "trail_name": "Mesa Trail"
+  },
+  {
+   "body": "Solid hike with great views. Trail was muddy in some spots after recent rain. Bring trekking poles.",
+   "difficulty_felt": "Harder than expected",
+   "hike_date": "2026-12-11",
+   "rating": 4,
+   "reported_at": {
+    "$date": "2026-12-13T23:41:38.866Z"
+   },
+   "title": "Beautiful but busy",
+   "trail_id": "cotrex:28996873",
+   "trail_name": "Mesa Trail"
+  },
+  {
+   "body": "Perfect trail for visitors to Colorado. Not too strenuous but still gives you great mountain views.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-07-06",
+   "rating": 4,
+   "reported_at": {
+    "$date": "2026-07-08T15:41:38.866Z"
+   },
+   "title": "Perfect for families",
+   "trail_id": "cotrex:28996873",
+   "trail_name": "Mesa Trail"
+  },
+  {
+   "body": "Arrived early morning to beat the crowds and it was magical. Wildflowers were blooming and we saw a few marmots along the way.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-12-07",
+   "rating": 4,
+   "reported_at": {
+    "$date": "2026-12-14T22:41:38.866Z"
+   },
+   "title": "Stunning views!",
+   "trail_id": "nps:n-flattop-mountain-trail",
+   "trail_name": "Flattop Mountain Trail"
+  },
+  {
+   "body": "Don't underestimate this one. The elevation gain hits harder than you'd think. Bring plenty of water and snacks.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-09-26",
+   "rating": 4,
+   "reported_at": {
+    "$date": "2026-10-03T23:41:38.866Z"
+   },
+   "title": "Be prepared",
+   "trail_id": "nps:n-flattop-mountain-trail",
+   "trail_name": "Flattop Mountain Trail"
+  },
+  {
+   "body": "Started later than planned and the afternoon thunderstorms rolled in. Always check weather and start early in Colorado!",
+   "difficulty_felt": "Easier than expected",
+   "hike_date": "2026-10-25",
+   "rating": 3,
+   "reported_at": {
+    "$date": "2026-10-31T02:41:38.866Z"
+   },
+   "title": "Underrated difficulty",
+   "trail_id": "nps:n-flattop-mountain-trail",
+   "trail_name": "Flattop Mountain Trail"
+  },
+  {
+   "body": "Started later than planned and the afternoon thunderstorms rolled in. Always check weather and start early in Colorado!",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-08-14",
+   "rating": 3,
+   "reported_at": {
+    "$date": "2026-08-17T16:41:38.866Z"
+   },
+   "title": "Be prepared",
+   "trail_id": "nps:n-glacier-gorge-trail",
+   "trail_name": "Glacier Gorge Trail"
+  },
+  {
+   "body": "Perfect trail for visitors to Colorado. Not too strenuous but still gives you great mountain views.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-10-19",
+   "rating": 4,
+   "reported_at": {
+    "$date": "2026-10-26T15:41:38.866Z"
+   },
+   "title": "Perfect for families",
+   "trail_id": "nps:n-glacier-gorge-trail",
+   "trail_name": "Glacier Gorge Trail"
+  },
+  {
+   "body": "Woke up at 4am to do this one and it was absolutely worth it. Watched the sunrise from the ridge. Unforgettable experience.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-07-26",
+   "rating": 5,
+   "reported_at": {
+    "$date": "2026-07-30T01:41:38.866Z"
+   },
+   "title": "Bucket list trail",
+   "trail_id": "nps:n-glacier-gorge-trail",
+   "trail_name": "Glacier Gorge Trail"
+  },
+  {
+   "body": "This trail never disappoints. I've hiked it multiple times across different seasons and each time offers something new.",
+   "difficulty_felt": "Easier than expected",
+   "hike_date": "2026-07-08",
+   "rating": 4,
+   "reported_at": {
+    "$date": "2026-07-08T01:41:38.866Z"
+   },
+   "title": "Stunning views!",
+   "trail_id": "nps:n-glacier-gorge-trail",
+   "trail_name": "Glacier Gorge Trail"
+  },
+  {
+   "body": "Solid hike with great views. Trail was muddy in some spots after recent rain. Bring trekking poles.",
+   "difficulty_felt": "Easier than expected",
+   "hike_date": "2026-07-13",
+   "rating": 4,
+   "reported_at": {
+    "$date": "2026-07-20T18:41:38.866Z"
+   },
+   "title": "Plan to arrive early",
+   "trail_id": "nps:n-glacier-gorge-trail",
+   "trail_name": "Glacier Gorge Trail"
+  },
+  {
+   "body": "Started later than planned and the afternoon thunderstorms rolled in. Always check weather and start early in Colorado!",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-09-11",
+   "rating": 4,
+   "reported_at": {
+    "$date": "2026-09-16T16:41:38.866Z"
+   },
+   "title": "Be prepared",
+   "trail_id": "nps:n-glacier-gorge-trail",
+   "trail_name": "Glacier Gorge Trail"
+  },
+  {
+   "body": "This has been on my bucket list for years and it did not disappoint. The alpine scenery is breathtaking. One of the most beautiful places I've ever been.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-10-31",
+   "rating": 5,
+   "reported_at": {
+    "$date": "2026-11-04T22:41:38.866Z"
+   },
+   "title": "Bucket list trail",
+   "trail_id": "nps:n-glacier-gorge-trail",
+   "trail_name": "Glacier Gorge Trail"
+  },
+  {
+   "body": "This has been on my bucket list for years and it did not disappoint. The alpine scenery is breathtaking. One of the most beautiful places I've ever been.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-10-10",
+   "rating": 5,
+   "reported_at": {
+    "$date": "2026-10-12T20:41:38.866Z"
+   },
+   "title": "Life-changing hike",
+   "trail_id": "osm:104528915",
+   "trail_name": "Lily Mountain Trail"
+  },
+  {
+   "body": "One of the best hikes I've done in Colorado. The views from the top are incredible. Trail was well-maintained and the signage was clear.",
+   "difficulty_felt": "Harder than expected",
+   "hike_date": "2026-08-29",
+   "rating": 4,
+   "reported_at": {
+    "$date": "2026-09-03T14:41:38.866Z"
+   },
+   "title": "Stunning views!",
+   "trail_id": "osm:104528915",
+   "trail_name": "Lily Mountain Trail"
+  },
+  {
+   "body": "Some sections were quite steep and rocky. Good hiking boots are a must. The trail was not as well-marked in the upper section.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-12-07",
+   "rating": 3,
+   "reported_at": {
+    "$date": "2026-12-09T02:41:38.866Z"
+   },
+   "title": "Underrated difficulty",
+   "trail_id": "osm:104528915",
+   "trail_name": "Lily Mountain Trail"
+  },
+  {
+   "body": "Beautiful scenery throughout. Only downside is the popularity \u2014 expect lots of people on weekends. Weekday mornings are much better.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-07-10",
+   "rating": 3,
+   "reported_at": {
+    "$date": "2026-07-15T23:41:38.866Z"
+   },
+   "title": "Great trail but crowded",
+   "trail_id": "osm:104528915",
+   "trail_name": "Lily Mountain Trail"
+  },
+  {
+   "body": "Woke up at 4am to do this one and it was absolutely worth it. Watched the sunrise from the ridge. Unforgettable experience.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-10-28",
+   "rating": 5,
+   "reported_at": {
+    "$date": "2026-10-29T16:41:38.866Z"
+   },
+   "title": "Epic adventure",
+   "trail_id": "osm:104528915",
+   "trail_name": "Lily Mountain Trail"
+  },
+  {
+   "body": "Solid hike with great views. Trail was muddy in some spots after recent rain. Bring trekking poles.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-08-31",
+   "rating": 3,
+   "reported_at": {
+    "$date": "2026-09-06T02:41:38.866Z"
+   },
+   "title": "Plan to arrive early",
+   "trail_id": "osm:110477596",
+   "trail_name": "Emerald Lake Trail"
+  },
+  {
+   "body": "Woke up at 4am to do this one and it was absolutely worth it. Watched the sunrise from the ridge. Unforgettable experience.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-10-26",
+   "rating": 5,
+   "reported_at": {
+    "$date": "2026-10-31T16:41:38.866Z"
+   },
+   "title": "Bucket list trail",
+   "trail_id": "osm:110477596",
+   "trail_name": "Emerald Lake Trail"
+  },
+  {
+   "body": "Started later than planned and the afternoon thunderstorms rolled in. Always check weather and start early in Colorado!",
+   "difficulty_felt": "Harder than expected",
+   "hike_date": "2026-09-06",
+   "rating": 4,
+   "reported_at": {
+    "$date": "2026-09-12T15:41:38.866Z"
+   },
+   "title": "Tougher than expected",
+   "trail_id": "osm:110477596",
+   "trail_name": "Emerald Lake Trail"
+  },
+  {
+   "body": "Some sections were quite steep and rocky. Good hiking boots are a must. The trail was not as well-marked in the upper section.",
+   "difficulty_felt": "Harder than expected",
+   "hike_date": "2026-06-27",
+   "rating": 3,
+   "reported_at": {
+    "$date": "2026-06-28T21:41:38.866Z"
+   },
+   "title": "Underrated difficulty",
+   "trail_id": "osm:110477596",
+   "trail_name": "Emerald Lake Trail"
+  },
+  {
+   "body": "This has been on my bucket list for years and it did not disappoint. The alpine scenery is breathtaking. One of the most beautiful places I've ever been.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-09-28",
+   "rating": 5,
+   "reported_at": {
+    "$date": "2026-10-05T01:41:38.866Z"
+   },
+   "title": "Life-changing hike",
+   "trail_id": "osm:110477596",
+   "trail_name": "Emerald Lake Trail"
+  },
+  {
+   "body": "Nice easy stroll with beautiful scenery. Saw deer along the trail. Great option if you want something relaxing.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-10-04",
+   "rating": 5,
+   "reported_at": {
+    "$date": "2026-10-11T20:41:38.866Z"
+   },
+   "title": "Great beginner hike",
+   "trail_id": "osm:110477596",
+   "trail_name": "Emerald Lake Trail"
+  },
+  {
+   "body": "Started later than planned and the afternoon thunderstorms rolled in. Always check weather and start early in Colorado!",
+   "difficulty_felt": "Harder than expected",
+   "hike_date": "2026-11-09",
+   "rating": 3,
+   "reported_at": {
+    "$date": "2026-11-14T14:41:38.866Z"
+   },
+   "title": "Be prepared",
+   "trail_id": "osm:110477596",
+   "trail_name": "Emerald Lake Trail"
+  },
+  {
+   "body": "One of the best hikes I've done in Colorado. The views from the top are incredible. Trail was well-maintained and the signage was clear.",
+   "difficulty_felt": "Harder than expected",
+   "hike_date": "2026-08-02",
+   "rating": 4,
+   "reported_at": {
+    "$date": "2026-08-05T22:41:38.866Z"
+   },
+   "title": "A Colorado classic",
+   "trail_id": "osm:110477596",
+   "trail_name": "Emerald Lake Trail"
+  },
+  {
+   "body": "Arrived early morning to beat the crowds and it was magical. Wildflowers were blooming and we saw a few marmots along the way.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-06-26",
+   "rating": 5,
+   "reported_at": {
+    "$date": "2026-06-28T21:41:38.866Z"
+   },
+   "title": "Worth every step",
+   "trail_id": "osm:159737337",
+   "trail_name": "Hanging Lake Trail"
+  },
+  {
+   "body": "Woke up at 4am to do this one and it was absolutely worth it. Watched the sunrise from the ridge. Unforgettable experience.",
+   "difficulty_felt": "Easier than expected",
+   "hike_date": "2026-08-27",
+   "rating": 5,
+   "reported_at": {
+    "$date": "2026-08-31T18:41:38.866Z"
+   },
+   "title": "Epic adventure",
+   "trail_id": "osm:159737337",
+   "trail_name": "Hanging Lake Trail"
+  },
+  {
+   "body": "One of the best hikes I've done in Colorado. The views from the top are incredible. Trail was well-maintained and the signage was clear.",
+   "difficulty_felt": "As expected",
+   "hike_date": "2026-10-07",
+   "rating": 5,
+   "reported_at": {
+    "$date": "2026-10-13T15:41:38.866Z"
+   },
+   "title": "Stunning views!",
+   "trail_id": "osm:159737337",
+   "trail_name": "Hanging Lake Trail"
+  }
+ ],
+ "trail_locations": [
+  {
+   "lat": 39.035773,
+   "lng": -108.391593,
+   "method": "own_paths",
+   "name": "BLM Route 557B",
+   "source": "cotrex",
+   "trail_id": "cotrex:12079",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.354152,
+   "lng": -108.724069,
+   "method": "own_paths",
+   "name": "County Road V 8/10",
+   "source": "cotrex",
+   "trail_id": "cotrex:13341242",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 38.561294,
+   "lng": -105.953879,
+   "method": "own_paths",
+   "name": "Cottonwood Trail",
+   "source": "cotrex",
+   "trail_id": "cotrex:140226",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.759381,
+   "lng": -106.168945,
+   "method": "own_paths",
+   "name": "County Road 12D",
+   "source": "cotrex",
+   "trail_id": "cotrex:15588",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.910279,
+   "lng": -105.088113,
+   "method": "own_paths",
+   "name": "US 36 Bikeway Trail",
+   "source": "cotrex",
+   "trail_id": "cotrex:28996519",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 38.884805,
+   "lng": -104.779729,
+   "method": "own_paths",
+   "name": "Mesa Trail",
+   "source": "cotrex",
+   "trail_id": "cotrex:28996873",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 37.21644,
+   "lng": -105.750854,
+   "method": "own_paths",
+   "name": "Rio Vistas Road",
+   "source": "cotrex",
+   "trail_id": "cotrex:48094",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.946318,
+   "lng": -105.235697,
+   "method": "own_paths",
+   "name": "Community Ditch Trail",
+   "source": "cotrex",
+   "trail_id": "cotrex:71429",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.314365,
+   "lng": -105.668045,
+   "method": "own_paths",
+   "name": "Flattop Mountain Trail",
+   "source": "NPS",
+   "trail_id": "nps:n-flattop-mountain-trail",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.309048,
+   "lng": -105.641516,
+   "method": "own_paths",
+   "name": "Glacier Gorge Trail",
+   "source": "NPS",
+   "trail_id": "nps:n-glacier-gorge-trail",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.306287,
+   "lng": -105.538885,
+   "method": "own_paths",
+   "name": "Lily Lake Trail",
+   "source": "NPS",
+   "trail_id": "nps:n-lily-lake-trail",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.1742,
+   "lng": -105.628564,
+   "method": "own_paths",
+   "name": "Pear Lake-Lower Hutcheson Lake",
+   "source": "NPS",
+   "trail_id": "nps:n-pear-lake-lower-hutcheson-lake",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.16669,
+   "lng": -105.5729,
+   "method": "own_paths",
+   "name": "St. Vrain Mountain",
+   "source": "NPS",
+   "trail_id": "nps:n-st-vrain-mountain",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.309721,
+   "lng": -105.64768,
+   "method": "name_centroid",
+   "name": "Emerald Lake Trail",
+   "source": "OSM",
+   "trail_id": "osm:110477596",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.899674,
+   "lng": -105.393893,
+   "method": "name_centroid",
+   "name": "Mount Thorodin Road",
+   "source": "OSM",
+   "trail_id": "osm:17068262",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 37.109985,
+   "lng": -104.506789,
+   "method": "name_centroid",
+   "name": "Fishers Peak Trail - Challenge Hill",
+   "source": "OSM",
+   "trail_id": "osm:17092358",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.182743,
+   "lng": -106.431011,
+   "method": "name_centroid",
+   "name": "Mount Massive East Slopes (Standard)",
+   "source": "OSM",
+   "trail_id": "osm:26926152",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.748613,
+   "lng": -105.167956,
+   "method": "name_centroid",
+   "name": "Basalt Cap Loop Trail",
+   "source": "OSM",
+   "trail_id": "osm:29277014",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.305713,
+   "lng": -105.538684,
+   "method": "name_centroid",
+   "name": "Storm Pass Trail",
+   "source": "OSM",
+   "trail_id": "osm:6145533",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.407388,
+   "lng": -105.554416,
+   "method": "name_centroid",
+   "name": "MacGregor Falls Trail",
+   "source": "OSM",
+   "trail_id": "osm:6156189",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 38.801724,
+   "lng": -104.955397,
+   "method": "name_centroid",
+   "name": "CAPTAIN JACKS",
+   "source": "USFS",
+   "trail_id": "usfs:n-captain-jacks",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.065717,
+   "lng": -105.78967,
+   "method": "name_centroid",
+   "name": "FOX CREEK",
+   "source": "USFS",
+   "trail_id": "usfs:n-fox-creek",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.70584,
+   "lng": -105.293766,
+   "method": "name_centroid",
+   "name": "GREYROCK",
+   "source": "USFS",
+   "trail_id": "usfs:n-greyrock",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.633223,
+   "lng": -105.579487,
+   "method": "name_centroid",
+   "name": "LITTLE BEAVER",
+   "source": "USFS",
+   "trail_id": "usfs:n-little-beaver",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.826569,
+   "lng": -105.782971,
+   "method": "name_centroid",
+   "name": "SECOND CREEK",
+   "source": "USFS",
+   "trail_id": "usfs:n-second-creek",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.544736,
+   "lng": -105.535267,
+   "method": "name_centroid",
+   "name": "SIGNAL MOUNTAIN",
+   "source": "USFS",
+   "trail_id": "usfs:n-signal-mountain",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.267474,
+   "lng": -105.115991,
+   "method": "name_centroid",
+   "name": "TURTLE MOUNTAIN",
+   "source": "USFS",
+   "trail_id": "usfs:n-turtle-mountain",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  }
+ ],
+ "trailheads": [
+  {
+   "alt_name": "",
+   "bathrooms": false,
+   "cotrex_fid": 1,
+   "feature_id": 201296,
+   "fee": false,
+   "geometry": {
+    "x": -11920825.548091136,
+    "y": 4694758.7900835965
+   },
+   "manager": "USFS Gunnison Ranger District",
+   "name": "Beaver Ponds Trailhead",
+   "place_id": 2354,
+   "source": "cotrex",
+   "type": "Trailhead",
+   "water": false,
+   "winter_activities": ""
+  },
+  {
+   "alt_name": "",
+   "bathrooms": false,
+   "cotrex_fid": 2,
+   "feature_id": 207206,
+   "fee": false,
+   "geometry": {
+    "x": -11909898.479375139,
+    "y": 4716523.870845171
+   },
+   "manager": "USFS Gunnison Ranger District",
+   "name": "Lower Copper Lake Trailhead",
+   "place_id": 19470,
+   "source": "cotrex",
+   "type": "Trailhead",
+   "water": false,
+   "winter_activities": ""
+  },
+  {
+   "alt_name": "",
+   "bathrooms": false,
+   "cotrex_fid": 3,
+   "feature_id": 3365857,
+   "fee": false,
+   "geometry": {
+    "x": -11994364.974003257,
+    "y": 4603167.823238395
+   },
+   "manager": "",
+   "name": "Dennis Weaver Memorial Park Trailhead",
+   "place_id": 21448,
+   "source": "cotrex",
+   "type": "Trailhead",
+   "water": false,
+   "winter_activities": ""
+  },
+  {
+   "alt_name": "",
+   "bathrooms": false,
+   "cotrex_fid": 4,
+   "feature_id": 61717,
+   "fee": null,
+   "geometry": {
+    "x": -11895166.259364523,
+    "y": 4738763.059265628
+   },
+   "manager": "USFS Aspen-Sopris Ranger District",
+   "name": "Conundrum Creek Trailhead",
+   "place_id": 259,
+   "source": "cotrex",
+   "type": "Trailhead",
+   "water": null,
+   "winter_activities": ""
+  },
+  {
+   "alt_name": "",
+   "bathrooms": false,
+   "cotrex_fid": 5,
+   "feature_id": 205861,
+   "fee": false,
+   "geometry": {
+    "x": -11885048.885746313,
+    "y": 4852211.942938466
+   },
+   "manager": "BLM Colorado River Valley Field Office",
+   "name": "Shorties Gulch Trailhead",
+   "place_id": 2771,
+   "source": "cotrex",
+   "type": "Trailhead",
+   "water": false,
+   "winter_activities": ""
+  }
+ ],
+ "trails": [
+  {
+   "access": "",
+   "atv": false,
+   "best_months": [
+    7,
+    9,
+    10,
+    3
+   ],
+   "bike": true,
+   "cotrex_fid": 10544,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "elevation_gain_ft": 357,
+   "feature_id": "28996873",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 0.7,
+   "manager": "City of Colorado Springs Parks, Recreation, and Cultural Services",
+   "max_elevation_ft": 6702,
+   "min_elevation_ft": 6345,
+   "monthly_scores": {
+    "1": 69,
+    "10": 100,
+    "11": 99,
+    "12": 97,
+    "2": 70,
+    "3": 99,
+    "4": 99,
+    "5": 96,
+    "6": 99,
+    "7": 100,
+    "8": 98,
+    "9": 100
+   },
+   "motorcycle": false,
+   "name": "Mesa Trail",
+   "reviews": [
+    {
+     "rating": 4,
+     "source": "synthetic",
+     "text": "Trail was in good condition when we went. Parking can fill up on weekends."
+    },
+    {
+     "rating": 5,
+     "source": "synthetic",
+     "text": "Rode my horse here \u2014 the trail is wide enough and well-maintained for equestrian use."
+    },
+    {
+     "rating": 5,
+     "source": "synthetic",
+     "text": "Great trail for beginners! The dirt surface was easy to walk on. Perfect for a quick outing."
+    }
+   ],
+   "segment_count": 3,
+   "source": "cotrex",
+   "source_ids": {
+    "cotrex_fid": "10544",
+    "feature_id": "28996873"
+   },
+   "surface": "dirt",
+   "trail_id": "cotrex:28996873",
+   "trail_type": "Trail",
+   "url": "https://coloradosprings.gov/parks/page/palmer-park",
+   "winter_activities": {
+    "ski": null,
+    "snowmobile": null,
+    "snowshoe": null
+   },
+   "worst_months": [
+    5,
+    2,
+    1
+   ]
+  },
+  {
+   "access": "",
+   "atv": false,
+   "bike": true,
+   "cotrex_fid": 12180,
+   "difficulty": "moderate",
+   "dogs": "yes",
+   "elevation_gain_ft": 993,
+   "feature_id": "140226",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 3.1,
+   "manager": "USFS Salida Ranger District",
+   "max_elevation_ft": 8472,
+   "min_elevation_ft": 7479,
+   "motorcycle": false,
+   "name": "Cottonwood Trail",
+   "reviews": [
+    {
+     "rating": 4,
+     "source": "synthetic",
+     "text": "Rode this trail last weekend \u2014 flowy singletrack with nice views. Good for intermediate riders."
+    },
+    {
+     "rating": 5,
+     "source": "synthetic",
+     "text": "Solid moderate hike at 3.1 miles. The 993 ft elevation gain keeps it interesting. Worth the effort!"
+    },
+    {
+     "rating": 4,
+     "source": "synthetic",
+     "text": "Fun ride with some technical sections. Bikes are welcome here which is a plus."
+    }
+   ],
+   "segment_count": 3,
+   "source": "cotrex",
+   "source_ids": {
+    "cotrex_fid": "12180",
+    "feature_id": "140226"
+   },
+   "surface": "dirt",
+   "trail_id": "cotrex:140226",
+   "trail_type": "Trail",
+   "url": "https://salidarec.com/parks/trails/",
+   "winter_activities": {
+    "ski": null,
+    "snowmobile": null,
+    "snowshoe": null
+   }
+  },
+  {
+   "access": "",
+   "atv": false,
+   "bike": true,
+   "cotrex_fid": 2,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "elevation_gain_ft": 107,
+   "feature_id": "28996519",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 1.5,
+   "manager": "City and County of Broomfield",
+   "max_elevation_ft": 5452,
+   "min_elevation_ft": 5345,
+   "motorcycle": false,
+   "name": "US 36 Bikeway Trail",
+   "reviews": [
+    {
+     "rating": 4,
+     "source": "synthetic",
+     "text": "Decent trail. Nothing spectacular but a solid option for getting outdoors."
+    },
+    {
+     "rating": 3,
+     "source": "synthetic",
+     "text": "Nice Colorado trail managed by City and County of Broomfield. Well-maintained and clearly marked."
+    },
+    {
+     "rating": 5,
+     "source": "synthetic",
+     "text": "Great mountain biking trail! The paved surface provides good traction."
+    }
+   ],
+   "segment_count": 3,
+   "source": "cotrex",
+   "source_ids": {
+    "cotrex_fid": "2",
+    "feature_id": "28996519"
+   },
+   "surface": "paved",
+   "trail_id": "cotrex:28996519",
+   "trail_type": "Trail",
+   "url": "https://www.cityofwestminster.us/ParksRecreation/Parks,TrailsOpenSpace/OpenSpaceTrails/Trails/US36BIKEWAY",
+   "winter_activities": {
+    "ski": null,
+    "snowmobile": null,
+    "snowshoe": null
+   }
+  },
+  {
+   "access": "",
+   "atv": true,
+   "bike": true,
+   "cotrex_fid": 14,
+   "difficulty": "easy",
+   "dogs": "",
+   "elevation_gain_ft": 4,
+   "feature_id": "48094",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 0.1,
+   "manager": "BLM San Luis Valley Field Office",
+   "max_elevation_ft": 7651,
+   "min_elevation_ft": 7647,
+   "motorcycle": true,
+   "name": "Rio Vistas Road",
+   "reviews": [
+    {
+     "rating": 4,
+     "source": "synthetic",
+     "text": "Perfect trail for a casual hike. Only 0.1 miles and very manageable elevation. Highly recommend."
+    },
+    {
+     "rating": 4,
+     "source": "synthetic",
+     "text": "Took the family here and everyone loved it. Easy enough for our 5-year-old. Beautiful Colorado scenery."
+    },
+    {
+     "rating": 1,
+     "source": "synthetic",
+     "text": "Nice flat road with dirt surface. Good for a morning walk. Not too challenging at all."
+    }
+   ],
+   "source": "cotrex",
+   "source_ids": {
+    "cotrex_fid": "14",
+    "feature_id": "48094"
+   },
+   "surface": "dirt",
+   "trail_id": "cotrex:48094",
+   "trail_type": "Road",
+   "url": "",
+   "winter_activities": {
+    "ski": null,
+    "snowmobile": null,
+    "snowshoe": null
+   }
+  },
+  {
+   "access": "",
+   "atv": true,
+   "bike": true,
+   "cotrex_fid": 20,
+   "difficulty": "easy",
+   "dogs": "",
+   "elevation_gain_ft": 162,
+   "feature_id": "12079",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 0.7,
+   "manager": "BLM Grand Junction Field Office",
+   "max_elevation_ft": 5110,
+   "min_elevation_ft": 4948,
+   "motorcycle": true,
+   "name": "BLM Route 557B",
+   "reviews": [
+    {
+     "rating": 4,
+     "source": "synthetic",
+     "text": "One of the hidden gems in this area. Not as crowded as the popular trails."
+    },
+    {
+     "rating": 5,
+     "source": "synthetic",
+     "text": "Took the family here and everyone loved it. Easy enough for our 5-year-old. Beautiful Colorado scenery."
+    },
+    {
+     "rating": 3,
+     "source": "synthetic",
+     "text": "Nice Colorado trail managed by BLM Grand Junction Field Office. Well-maintained and clearly marked."
+    }
+   ],
+   "segment_count": 3,
+   "source": "cotrex",
+   "source_ids": {
+    "cotrex_fid": "20",
+    "feature_id": "12079"
+   },
+   "surface": "dirt",
+   "trail_id": "cotrex:12079",
+   "trail_type": "Road",
+   "url": "",
+   "winter_activities": {
+    "ski": null,
+    "snowmobile": null,
+    "snowshoe": null
+   }
+  },
+  {
+   "access": "",
+   "atv": false,
+   "bike": true,
+   "cotrex_fid": 8,
+   "difficulty": "moderate",
+   "dogs": "yes",
+   "elevation_gain_ft": 55,
+   "feature_id": "71429",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 3.2,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "max_elevation_ft": 5754,
+   "min_elevation_ft": 5699,
+   "motorcycle": false,
+   "name": "Community Ditch Trail",
+   "reviews": [
+    {
+     "rating": 5,
+     "source": "synthetic",
+     "text": "Visited on a weekday to avoid crowds. Beautiful trail, will definitely come back."
+    },
+    {
+     "rating": 4,
+     "source": "synthetic",
+     "text": "Great balance of challenge and enjoyment. The trail winds through beautiful Colorado terrain."
+    },
+    {
+     "rating": 4,
+     "source": "synthetic",
+     "text": "Trail was in good condition when we went. Parking can fill up on weekends."
+    }
+   ],
+   "source": "cotrex",
+   "source_ids": {
+    "cotrex_fid": "8",
+    "feature_id": "71429"
+   },
+   "surface": "aggregate",
+   "trail_id": "cotrex:71429",
+   "trail_type": "Trail",
+   "url": "https://bouldercolorado.gov/osmp/marshall-mesa-trailhead",
+   "winter_activities": {
+    "ski": null,
+    "snowmobile": false,
+    "snowshoe": null
+   }
+  },
+  {
+   "access": "",
+   "atv": false,
+   "bike": null,
+   "cotrex_fid": 23,
+   "difficulty": "moderate",
+   "dogs": "",
+   "elevation_gain_ft": 322,
+   "feature_id": "15588",
+   "hiking": null,
+   "horse": null,
+   "length_miles": 4.9,
+   "manager": "BLM Kremmling Field Office",
+   "max_elevation_ft": 8377,
+   "min_elevation_ft": 8055,
+   "motorcycle": false,
+   "name": "County Road 12D",
+   "reviews": [
+    {
+     "rating": 4,
+     "source": "synthetic",
+     "text": "Solid moderate hike at 4.9 miles. The 322 ft elevation gain keeps it interesting. Worth the effort!"
+    },
+    {
+     "rating": 4,
+     "source": "synthetic",
+     "text": "Visited on a weekday to avoid crowds. Beautiful trail, will definitely come back."
+    },
+    {
+     "rating": 3,
+     "source": "synthetic",
+     "text": "Nice trail with some challenging sections. The  surface was in good shape. Bring water!"
+    }
+   ],
+   "segment_count": 26,
+   "source": "cotrex",
+   "source_ids": {
+    "cotrex_fid": "23",
+    "feature_id": "15588"
+   },
+   "surface": "",
+   "trail_id": "cotrex:15588",
+   "trail_type": "Road",
+   "url": "",
+   "winter_activities": {
+    "ski": null,
+    "snowmobile": null,
+    "snowshoe": null
+   }
+  },
+  {
+   "access": "",
+   "atv": true,
+   "bike": true,
+   "cotrex_fid": 29,
+   "difficulty": "hard",
+   "dogs": "yes",
+   "elevation_gain_ft": 2116,
+   "feature_id": "13341242",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 12.3,
+   "manager": "BLM Grand Junction Field Office",
+   "max_elevation_ft": 7329,
+   "min_elevation_ft": 5213,
+   "motorcycle": true,
+   "name": "County Road V 8/10",
+   "reviews": [
+    {
+     "rating": 4,
+     "source": "synthetic",
+     "text": "Dog-friendly trail! Keep them leashed as required. Lots of fun smells for the pup."
+    },
+    {
+     "rating": 4,
+     "source": "synthetic",
+     "text": "One of the toughest trails I've done in Colorado. Serious hikers only. The payoff is incredible."
+    },
+    {
+     "rating": 5,
+     "source": "synthetic",
+     "text": "Trail was in good condition when we went. Parking can fill up on weekends."
+    }
+   ],
+   "segment_count": 4,
+   "source": "cotrex",
+   "source_ids": {
+    "cotrex_fid": "29",
+    "feature_id": "13341242"
+   },
+   "surface": "dirt",
+   "trail_id": "cotrex:13341242",
+   "trail_type": "Road",
+   "url": "",
+   "winter_activities": {
+    "ski": null,
+    "snowmobile": null,
+    "snowshoe": null
+   }
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "moderate",
+   "dogs": "yes",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 2.94,
+   "manager": "OpenStreetMap Contributors",
+   "motorcycle": false,
+   "name": "Cottonwood Trail",
+   "osm_id": "376273144",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "376273144"
+   },
+   "surface": "ground",
+   "trail_id": "osm:376273144",
+   "url": "https://www.openstreetmap.org/way/376273144"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "easy",
+   "dogs": "no",
+   "hiking": true,
+   "horse": false,
+   "length_miles": null,
+   "manager": "Rocky Mountain National Park",
+   "motorcycle": false,
+   "name": "Lily Lake Trail",
+   "nps_id": "",
+   "region": "Rocky Mountains",
+   "source": "NPS",
+   "source_ids": {
+    "feature_ids": [],
+    "object_ids": [
+     124,
+     125,
+     127,
+     130,
+     131
+    ]
+   },
+   "surface": "gravel",
+   "trail_id": "nps:n-lily-lake-trail",
+   "url": "https://www.nps.gov/romo/planyourvisit/hiking.htm"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "easy",
+   "dogs": "unknown",
+   "hiking": true,
+   "horse": false,
+   "length_miles": null,
+   "manager": "OpenStreetMap Contributors",
+   "motorcycle": false,
+   "name": "Lily Lake Trail",
+   "osm_id": "49828754",
+   "region": "Rocky Mountains",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "49828754"
+   },
+   "surface": "fine_gravel",
+   "trail_id": "osm:49828754",
+   "url": "https://www.openstreetmap.org/way/49828754"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "easy",
+   "dogs": "yes-leash",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 6.96,
+   "manager": "Rio Grande NF",
+   "motorcycle": false,
+   "name": "LITTLE BEAVER",
+   "region": "Southern Colorado",
+   "source": "USFS",
+   "source_ids": {},
+   "surface": "dirt",
+   "trail_id": "usfs:n-little-beaver",
+   "url": null
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "easy",
+   "dogs": "yes-leash",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 5.67,
+   "manager": "Rio Grande NF",
+   "motorcycle": false,
+   "name": "SIGNAL MOUNTAIN",
+   "region": "Southern Colorado",
+   "source": "USFS",
+   "source_ids": {},
+   "surface": "dirt",
+   "trail_id": "usfs:n-signal-mountain",
+   "url": null
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "easy",
+   "dogs": "yes-leash",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 1.97,
+   "manager": "Rio Grande NF",
+   "motorcycle": false,
+   "name": "SECOND CREEK",
+   "region": "Southern Colorado",
+   "source": "USFS",
+   "source_ids": {},
+   "surface": "dirt",
+   "trail_id": "usfs:n-second-creek",
+   "url": null
+  },
+  {
+   "atv": false,
+   "best_months": [
+    11,
+    10,
+    4,
+    6
+   ],
+   "bike": false,
+   "difficulty": "moderate",
+   "dogs": "yes-leash",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 3.23,
+   "manager": "Rio Grande NF",
+   "monthly_scores": {
+    "1": 69,
+    "10": 99,
+    "11": 100,
+    "12": 84,
+    "2": 69,
+    "3": 83,
+    "4": 98,
+    "5": 95,
+    "6": 98,
+    "7": 98,
+    "8": 98,
+    "9": 97
+   },
+   "motorcycle": false,
+   "name": "GREYROCK",
+   "region": "Southern Colorado",
+   "source": "USFS",
+   "source_ids": {},
+   "surface": "dirt",
+   "trail_id": "usfs:n-greyrock",
+   "url": null,
+   "worst_months": [
+    3,
+    1,
+    2
+   ]
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "moderate",
+   "dogs": "yes-leash",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 4.35,
+   "manager": "Rio Grande NF",
+   "motorcycle": false,
+   "name": "FOX CREEK",
+   "region": "Southern Colorado",
+   "source": "USFS",
+   "source_ids": {},
+   "surface": "dirt",
+   "trail_id": "usfs:n-fox-creek",
+   "url": null
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "hard",
+   "dogs": "yes-leash",
+   "hiking": false,
+   "horse": false,
+   "length_miles": 4.38,
+   "manager": "Routt NF",
+   "motorcycle": true,
+   "name": "CAPTAIN JACKS",
+   "region": "Northern Colorado",
+   "source": "USFS",
+   "source_ids": {},
+   "surface": "dirt",
+   "trail_id": "usfs:n-captain-jacks",
+   "url": null
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "hard",
+   "dogs": "yes-leash",
+   "hiking": false,
+   "horse": false,
+   "length_miles": 57.15,
+   "manager": "Routt NF",
+   "motorcycle": true,
+   "name": "TURTLE MOUNTAIN",
+   "region": "Northern Colorado",
+   "source": "USFS",
+   "source_ids": {},
+   "surface": "dirt",
+   "trail_id": "usfs:n-turtle-mountain",
+   "url": null
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "easy",
+   "dogs": "unknown",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 0.18,
+   "manager": "OpenStreetMap Contributors",
+   "motorcycle": false,
+   "name": "Storm Pass Trail",
+   "osm_id": "6145533",
+   "region": "Rocky Mountains",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "6145533"
+   },
+   "surface": "fine_gravel",
+   "trail_id": "osm:6145533",
+   "url": "https://www.openstreetmap.org/way/6145533"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "easy",
+   "dogs": "unknown",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 0.87,
+   "manager": "OpenStreetMap Contributors",
+   "motorcycle": false,
+   "name": "MacGregor Falls Trail",
+   "osm_id": "6156189",
+   "region": "Rocky Mountains",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "6156189"
+   },
+   "surface": "ground",
+   "trail_id": "osm:6156189",
+   "url": "https://www.openstreetmap.org/way/6156189"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "yes",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 1.41,
+   "manager": "OpenStreetMap Contributors",
+   "motorcycle": false,
+   "name": "Basalt Cap Loop Trail",
+   "osm_id": "29277014",
+   "region": "Denver Foothills",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "29277014"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:29277014",
+   "url": "https://www.openstreetmap.org/way/29277014"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "moderate",
+   "dogs": "unknown",
+   "hiking": true,
+   "horse": true,
+   "length_miles": 0.18,
+   "manager": "OpenStreetMap Contributors",
+   "motorcycle": false,
+   "name": "Mount Thorodin Road",
+   "osm_id": "17068262",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "17068262"
+   },
+   "surface": "unknown",
+   "trail_id": "osm:17068262",
+   "url": "https://www.openstreetmap.org/way/17068262"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "moderate",
+   "dogs": "unknown",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 1.23,
+   "manager": "OpenStreetMap Contributors",
+   "motorcycle": false,
+   "name": "Fishers Peak Trail - Challenge Hill",
+   "osm_id": "17092358",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "17092358"
+   },
+   "surface": "unpaved",
+   "trail_id": "osm:17092358",
+   "url": "https://www.openstreetmap.org/way/17092358"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "hard",
+   "dogs": "unknown",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 0.78,
+   "manager": "OpenStreetMap Contributors",
+   "motorcycle": false,
+   "name": "Mount Massive East Slopes (Standard)",
+   "osm_id": "26926152",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "26926152"
+   },
+   "surface": "ground",
+   "trail_id": "osm:26926152",
+   "url": "https://www.openstreetmap.org/way/26926152"
+  },
+  {
+   "atv": false,
+   "best_months": [
+    6,
+    8,
+    7,
+    9
+   ],
+   "bike": false,
+   "difficulty": "easy",
+   "dogs": "no",
+   "hiking": true,
+   "horse": false,
+   "length_miles": null,
+   "manager": "Rocky Mountain National Park",
+   "monthly_scores": {
+    "1": 48,
+    "10": 68,
+    "11": 69,
+    "12": 48,
+    "2": 47,
+    "3": 48,
+    "4": 68,
+    "5": 82,
+    "6": 98,
+    "7": 97,
+    "8": 98,
+    "9": 97
+   },
+   "motorcycle": false,
+   "name": "St. Vrain Mountain",
+   "nps_id": "",
+   "region": "Rocky Mountains",
+   "source": "NPS",
+   "source_ids": {
+    "feature_ids": [],
+    "object_ids": [
+     1
+    ]
+   },
+   "surface": "earth",
+   "trail_id": "nps:n-st-vrain-mountain",
+   "url": "https://www.nps.gov/romo/planyourvisit/hiking.htm",
+   "worst_months": [
+    3,
+    12,
+    2
+   ]
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "easy",
+   "dogs": "no",
+   "hiking": true,
+   "horse": false,
+   "length_miles": null,
+   "manager": "Rocky Mountain National Park",
+   "motorcycle": false,
+   "name": "Pear Lake-Lower Hutcheson Lake",
+   "nps_id": "",
+   "region": "Rocky Mountains",
+   "source": "NPS",
+   "source_ids": {
+    "feature_ids": [],
+    "object_ids": [
+     2
+    ]
+   },
+   "surface": "earth",
+   "trail_id": "nps:n-pear-lake-lower-hutcheson-lake",
+   "url": "https://www.nps.gov/romo/planyourvisit/hiking.htm"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "easy",
+   "dogs": "no",
+   "hiking": true,
+   "horse": false,
+   "length_miles": null,
+   "manager": "Rocky Mountain National Park",
+   "motorcycle": false,
+   "name": "Flattop Mountain Trail",
+   "nps_id": "",
+   "region": "Rocky Mountains",
+   "source": "NPS",
+   "source_ids": {
+    "feature_ids": [],
+    "object_ids": [
+     136,
+     157,
+     158
+    ]
+   },
+   "surface": "earth",
+   "trail_id": "nps:n-flattop-mountain-trail",
+   "url": "https://www.nps.gov/romo/planyourvisit/hiking.htm"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "easy",
+   "dogs": "no",
+   "hiking": true,
+   "horse": false,
+   "length_miles": null,
+   "manager": "Rocky Mountain National Park",
+   "motorcycle": false,
+   "name": "Glacier Gorge Trail",
+   "nps_id": "",
+   "region": "Rocky Mountains",
+   "source": "NPS",
+   "source_ids": {
+    "feature_ids": [],
+    "object_ids": [
+     139
+    ]
+   },
+   "surface": "earth",
+   "trail_id": "nps:n-glacier-gorge-trail",
+   "url": "https://www.nps.gov/romo/planyourvisit/hiking.htm"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "moderate",
+   "dogs": "unknown",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 1.9,
+   "manager": "OpenStreetMap Contributors",
+   "motorcycle": false,
+   "name": "Lily Mountain Trail",
+   "osm_id": "104528915",
+   "region": "Rocky Mountains",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "104528915"
+   },
+   "surface": "ground",
+   "trail_id": "osm:104528915",
+   "url": "https://www.openstreetmap.org/way/104528915"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "easy",
+   "dogs": "unknown",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 0.4,
+   "manager": "OpenStreetMap Contributors",
+   "motorcycle": false,
+   "name": "Emerald Lake Trail",
+   "osm_id": "110477596",
+   "region": "Rocky Mountains",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "110477596"
+   },
+   "surface": "asphalt",
+   "trail_id": "osm:110477596",
+   "url": "https://www.openstreetmap.org/way/110477596"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "moderate",
+   "dogs": "unknown",
+   "hiking": true,
+   "horse": false,
+   "length_miles": null,
+   "manager": "OpenStreetMap Contributors",
+   "motorcycle": false,
+   "name": "Hanging Lake Trail",
+   "osm_id": "159737337",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "159737337"
+   },
+   "surface": "unknown",
+   "trail_id": "osm:159737337",
+   "url": "https://www.openstreetmap.org/way/159737337"
+  }
+ ]
+}
