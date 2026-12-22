@@ -29,6 +29,7 @@ from pymongo import UpdateOne
 
 from data_engineering.connectors.centroids import centroid_upsert
 from data_engineering.connectors.mongo_guard import check_mongo_uri
+from data_engineering.trail_ids import make_record, osm_trail_id
 
 _env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
 load_dotenv(_env_path)
@@ -37,6 +38,12 @@ logger = logging.getLogger(__name__)
 
 OVERPASS_PRIMARY = "https://overpass-api.de/api/interpreter"
 OVERPASS_MIRROR = "https://overpass.kumi.systems/api/interpreter"
+OVERPASS_THIRD = "https://overpass.private.coffee/api/interpreter"
+# Endpoint order for the id-based fetch.
+OVERPASS_ENDPOINTS = [OVERPASS_PRIMARY, OVERPASS_MIRROR, OVERPASS_THIRD]
+ID_CHUNK_SIZE = 200
+ATTEMPTS_PER_ENDPOINT = 2
+RETRY_SLEEP_SECONDS = 5
 
 # Overpass rejects anonymous clients (HTTP 406 for the default python-requests
 # User-Agent as of 2026-12), so identify the app as its usage policy asks.
@@ -208,10 +215,83 @@ def _parse_element(element: Dict) -> Optional[Dict]:
         "region": _get_region(lat, lng),
         "source": "OSM",
         "osm_id": osm_id,
+        "trail_id": osm_trail_id(element["id"], element.get("type", "way")),
+        "source_ids": {"osm_id": osm_id, "osm_type": element.get("type", "way")},
         "url": f"https://www.openstreetmap.org/{element['type']}/{element['id']}",
         "lat": lat,
         "lng": lng,
     }
+
+
+def _element_paths(element: Dict) -> List[List[List[float]]]:
+    """OSM element geometry as [[ [lng, lat], ...], ...] (one path per way/member)."""
+    def pts(geom):
+        return [[p["lon"], p["lat"]] for p in geom if "lat" in p and "lon" in p]
+
+    if element.get("geometry"):
+        return [pts(element["geometry"])]
+    return [pts(m["geometry"]) for m in element.get("members", []) if m.get("geometry")]
+
+
+def element_record(element: Dict) -> Optional[Dict]:
+    """Per-trail record for one Overpass element (`out geom`); None without geometry."""
+    paths = [p for p in _element_paths(element) if p]
+    if not paths:
+        return None
+    etype = element.get("type", "way")
+    name = (element.get("tags", {}).get("name") or "").strip()
+    return make_record(
+        osm_trail_id(element["id"], etype), "OSM", name,
+        {"osm_id": str(element["id"]), "osm_type": etype}, paths,
+    )
+
+
+def records_from_elements(elements: List[Dict]) -> Dict[str, Dict]:
+    """{trail_id: record} for every element that has geometry."""
+    out = {}
+    for el in elements:
+        rec = element_record(el)
+        if rec:
+            out[rec["trail_id"]] = rec
+    return out
+
+
+class OverpassError(RuntimeError):
+    """Every Overpass endpoint failed for a request."""
+
+
+def _post_with_fallback(query: str, timeout: int = 90) -> List[Dict]:
+    """POST a query: per endpoint at most ATTEMPTS_PER_ENDPOINT tries, then next."""
+    failures = []
+    for url in OVERPASS_ENDPOINTS:
+        for attempt in range(ATTEMPTS_PER_ENDPOINT):
+            try:
+                resp = requests.post(url, data={"data": query},
+                                     headers=OVERPASS_HEADERS, timeout=timeout)
+                resp.raise_for_status()
+                return resp.json().get("elements", [])
+            except Exception as e:  # network, HTTP status or bad JSON
+                failures.append(f"{url} attempt {attempt + 1}: {type(e).__name__}: {e}")
+                if attempt + 1 < ATTEMPTS_PER_ENDPOINT:
+                    time.sleep(RETRY_SLEEP_SECONDS)
+    raise OverpassError("All Overpass endpoints failed: " + "; ".join(failures))
+
+
+def fetch_records_by_ids(osm_ids) -> Dict[str, Dict]:
+    """Fetch OSM ways by id (200 per request); returns {"osm:<id>": record}."""
+    ids = list(dict.fromkeys(str(i).strip() for i in osm_ids if str(i).strip()))
+    out: Dict[str, Dict] = {}
+    for i in range(0, len(ids), ID_CHUNK_SIZE):
+        chunk = ids[i:i + ID_CHUNK_SIZE]
+        query = f"[out:json][timeout:60];way(id:{','.join(chunk)});out geom;"
+        out.update(records_from_elements(_post_with_fallback(query, timeout=90)))
+    return out
+
+
+def fetch_trail_records() -> Dict[str, Dict]:
+    """Full Colorado query; returns {trail_id: record} for named trails."""
+    named = [e for e in _query_overpass() if (e.get("tags", {}).get("name") or "").strip()]
+    return records_from_elements(named)
 
 
 def _name_similarity(a: str, b: str) -> float:

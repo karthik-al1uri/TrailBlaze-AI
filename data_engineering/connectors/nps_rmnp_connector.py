@@ -29,6 +29,7 @@ from pymongo import UpdateOne
 
 from data_engineering.connectors.centroids import centroid_upsert
 from data_engineering.connectors.mongo_guard import check_mongo_uri
+from data_engineering.trail_ids import make_record, nps_trail_ids, resolve_duplicates
 
 # Load the repository-root .env (variables already set always win)
 _env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
@@ -193,6 +194,83 @@ def _parse_trail(feature: Dict) -> Optional[Dict]:
     }
 
 
+def merge_features(raw_features: List[Dict]) -> Tuple[Dict[str, Dict], int, int]:
+    """Parse segments and merge them by trail name (sum lengths, average centroids).
+
+    Returns ({name: {"doc", "feature_ids", "object_ids", "paths"}}, skipped, errors).
+    """
+    merged: Dict[str, Dict] = {}
+    trail_segments: Dict[str, list] = defaultdict(list)  # name -> [(lat,lng,length), ...]
+    errors = 0
+    for feat in raw_features:
+        try:
+            parsed = _parse_trail(feat)
+        except Exception as e:
+            logger.warning(f"Error parsing feature: {e}")
+            errors += 1
+            continue
+        if not parsed:
+            continue
+        name = parsed["name"]
+        trail_segments[name].append((
+            parsed["lat"], parsed["lng"], parsed.get("length_miles") or 0
+        ))
+        if name not in merged:
+            merged[name] = {"doc": parsed, "feature_ids": set(), "object_ids": [], "paths": []}
+        else:
+            # Keep the harder difficulty if segments differ
+            rank = {"easy": 0, "moderate": 1, "hard": 2}
+            doc = merged[name]["doc"]
+            if rank.get(parsed["difficulty"], 0) > rank.get(doc["difficulty"], 0):
+                doc["difficulty"] = parsed["difficulty"]
+        entry = merged[name]
+        attrs = feat.get("attributes") or {}
+        fid = str(attrs.get("FEATUREID") or "").strip()
+        if fid:
+            entry["feature_ids"].add(fid)
+        oid = attrs.get("OBJECTID_12", attrs.get("OBJECTID"))
+        if oid is not None:
+            entry["object_ids"].append(oid)
+        entry["paths"].extend((feat.get("geometry") or {}).get("paths") or [])
+
+    for name, segs in trail_segments.items():
+        doc = merged[name]["doc"]
+        total_len = round(sum(s[2] for s in segs), 2)
+        doc["length_miles"] = total_len if total_len > 0 else doc.get("length_miles")
+        doc["lat"] = round(sum(s[0] for s in segs) / len(segs), 6)
+        doc["lng"] = round(sum(s[1] for s in segs) / len(segs), 6)
+
+    skipped = len(raw_features) - sum(len(s) for s in trail_segments.values())
+    return merged, skipped, errors
+
+
+def assign_trail_ids(merged: Dict[str, Dict]) -> Dict[str, str]:
+    """{name: trail_id} for merged NPS trails, unique across the set."""
+    ids = nps_trail_ids({n: e["feature_ids"] for n, e in merged.items()})
+    names = list(ids)
+    return dict(zip(names, resolve_duplicates([ids[n] for n in names])))
+
+
+def _source_ids(entry: Dict) -> Dict:
+    return {"feature_ids": sorted(entry["feature_ids"]), "object_ids": entry["object_ids"]}
+
+
+def trail_records(merged: Dict[str, Dict]) -> List[Dict]:
+    """Per-trail records (trail_id, source_ids, centroid, paths, length_mi)."""
+    ids = assign_trail_ids(merged)
+    return [
+        make_record(ids[name], "NPS", name, _source_ids(e), e["paths"],
+                    e["doc"].get("length_miles"))
+        for name, e in merged.items()
+    ]
+
+
+def fetch_trail_records() -> List[Dict]:
+    """Fetch RMNP trails from NPS and return one record per merged trail."""
+    merged, _, _ = merge_features(_fetch_all(RMNP_TRAILS_URL))
+    return trail_records(merged)
+
+
 async def main(allow_remote: bool = False):
     mongo_uri = os.getenv("MONGO_URI")
     if not mongo_uri:
@@ -209,45 +287,10 @@ async def main(allow_remote: bool = False):
     raw_features = _fetch_all(RMNP_TRAILS_URL)
     logger.info(f"Raw features fetched: {len(raw_features)}")
 
-    # Parse and merge multi-segment trails (sum lengths, average centroids)
-    trail_map: Dict[str, Dict] = {}       # name -> merged trail doc
-    trail_segments: Dict[str, list] = defaultdict(list)  # name -> [(lat,lng,length), ...]
-    errors = 0
-    for feat in raw_features:
-        try:
-            parsed = _parse_trail(feat)
-        except Exception as e:
-            logger.warning(f"Error parsing feature: {e}")
-            errors += 1
-            continue
-        if not parsed:
-            continue
-        name = parsed["name"]
-        trail_segments[name].append((
-            parsed["lat"], parsed["lng"], parsed.get("length_miles") or 0
-        ))
-        if name not in trail_map:
-            trail_map[name] = parsed
-        else:
-            # Keep the harder difficulty if segments differ
-            rank = {"easy": 0, "moderate": 1, "hard": 2}
-            if rank.get(parsed["difficulty"], 0) > rank.get(trail_map[name]["difficulty"], 0):
-                trail_map[name]["difficulty"] = parsed["difficulty"]
-
-    # Merge segment data: sum lengths, average centroids
-    for name, segs in trail_segments.items():
-        if name not in trail_map:
-            continue
-        total_len = round(sum(s[2] for s in segs), 2)
-        avg_lat = round(sum(s[0] for s in segs) / len(segs), 6)
-        avg_lng = round(sum(s[1] for s in segs) / len(segs), 6)
-        trail_map[name]["length_miles"] = total_len if total_len > 0 else trail_map[name].get("length_miles")
-        trail_map[name]["lat"] = avg_lat
-        trail_map[name]["lng"] = avg_lng
-
-    trails = list(trail_map.values())
-    skipped = len(raw_features) - sum(len(s) for s in trail_segments.values()) 
+    merged, skipped, errors = merge_features(raw_features)
+    trails = [e["doc"] for e in merged.values()]
     logger.info(f"Parsed {len(trails)} unique RMNP trails from {len(raw_features)} segments ({skipped} skipped, {errors} errors)")
+    trail_id_by_name = assign_trail_ids(merged)
 
     # --- Upsert into MongoDB ---
     logger.info("Upserting into MongoDB...")
@@ -258,6 +301,8 @@ async def main(allow_remote: bool = False):
     for t in trails:
         lat = t.pop("lat")
         lng = t.pop("lng")
+        t["trail_id"] = trail_id_by_name[t["name"]]
+        t["source_ids"] = _source_ids(merged[t["name"]])
 
         trail_ops.append(UpdateOne(
             {"name": t["name"], "source": "NPS"},
@@ -302,7 +347,7 @@ async def main(allow_remote: bool = False):
     print(f"  Unique trails parsed:    {len(trails)}")
     print(f"  New trails inserted:     {inserted}")
     print(f"  Existing trails updated: {modified}")
-    print(f"  Duplicates skipped:      {len(raw_features) - sum(len(s) for s in trail_segments.values())}")
+    print(f"  Duplicates skipped:      {skipped}")
     print(f"  Errors:                  {errors}")
     print(f"  Trailheads fetched:      {len(th_features)}")
     print(f"  Total NPS trails in DB:  {total_trails}")
