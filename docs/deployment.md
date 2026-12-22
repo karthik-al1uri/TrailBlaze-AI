@@ -108,7 +108,7 @@ Local check before pushing (measured 2026-12-22, native build): see "Local conta
 
 ### Local container check (2026-12-22)
 
-`docker build -t trailblaze-backend:local .` took about 29 s (warm base image). Image: 777 MB on disk, 176 MB content size. Run on the compose network (`--network trailblaze_default`, `MONGO_URI=mongodb://mongo:27017`, `PORT=8080`): `/health` returned 200 about 1.5 s after `docker run` with `{"mongo":"ok","index":{"loaded":true,"vectors":5714},"graph":true}`. `POST /api/chat` "trails near Leadville" returned 200 in about 8 s. The process runs as `appuser` (uid 10001). `/health` returns 503 with status `degraded` when MongoDB is unreachable or the index is not loaded.
+`docker build -t trailblaze-backend:local .` took about 29 s (warm base image). Image: 777 MB on disk, 176 MB content size. Run on the compose network (`--network trailblaze_default`, `MONGO_URI=mongodb://mongo:27017`, `PORT=8080`): `/health` returned 200 about 1.5 s after `docker run` with `{"mongo":"ok","index":{"loaded":true,"vectors":5714},"graph":true}`. `POST /api/chat` "trails near Leadville" returned 200 in about 8 s. The process runs as `appuser` (uid 10001). `/health` returns 503 with status `degraded` when MongoDB is unreachable or the index is not loaded. The index and graph load only when `OPENAI_API_KEY` is set (they need an OpenAI client), so a container started without the key reports `"index":{"loaded":false}` and 503.
 
 ## 4. Deploy to Cloud Run
 
@@ -300,7 +300,7 @@ Other settings (env vars, secrets, service account, scaling) are kept from the p
 ## 8. Known limits
 
 - USFS and OSM data are still pending in the production data set; see [progress/stage-1.md](progress/stage-1.md) (written by the manager; the file does not exist yet).
-- Python dependencies in `requirements-deploy.txt` are not pinned (TODO: verify), so a rebuild can pull newer versions. Pin before relying on rebuilds being reproducible.
+- Python dependencies in `requirements-deploy.txt` are pinned with `==` (top-level packages only; transitive dependencies still resolve at build time).
 - The image is 777 MB (176 MB content size), mostly Python packages and the FAISS index; the first cold start on a new instance includes the image pull.
 - No rate limiting or authentication on the public API; every chat spends OpenAI credit.
 - Atlas M0 limits: 512 MB storage, shared CPU, limited connections and throughput.
