@@ -61,7 +61,7 @@ Difference: only OpenAI models are used.
 | AI | LangGraph, LangChain, FAISS, OpenAI GPT-4o-mini and text-embedding-3-small | `ai/`, `backend/app/services/ai_service.py` |
 | Offline NLP | DistilBERT sentiment model (`distilbert-base-uncased-finetuned-sst-2-english`) for review themes | `data_engineering/pipeline/sentiment_analyzer.py` |
 | Live data | Open-Meteo, iNaturalist, NPS API, sunrise-sunset.org, OpenRouteService, Nominatim, USGS elevation (EPQS), COTREX ArcGIS | see [architecture](docs/architecture.md#external-services) |
-| Deployment | Docker, GitHub Actions, AWS ECR, AWS ECS Fargate (backend); Vercel (frontend) | `Dockerfile`, `.github/workflows/deploy-ecs.yml`, `infra/aws/` |
+| Deployment | Vercel (frontend). Backend: Docker image; the AWS ECS pipeline was removed in December 2026 and a Google Cloud Run setup is being prepared | `Dockerfile`, [docs/deployment.md](docs/deployment.md) |
 
 ## Run locally
 
@@ -82,21 +82,17 @@ docker compose up -d --wait     # local MongoDB; the tests never use MONGO_URI o
 pytest ai/tests backend/tests data_engineering/tests
 ```
 
-76 tests in 11 files. The backend tests need the local MongoDB with trail data loaded (see [docs/setup.md](docs/setup.md#9-run-the-tests)). Result on 2026-12-19: 74 passed; 2 chat end-to-end tests fail with a placeholder OpenAI key. With `OPENAI_API_KEY` empty (2026-12-21): 71 passed, the 5 tests in `backend/tests/test_e2e.py` error at setup. The GitHub Actions workflow does not run tests yet.
+93 tests in 15 files. The backend tests need the local MongoDB with trail data loaded (see [docs/setup.md](docs/setup.md#9-run-the-tests)), and the chat end-to-end tests need a valid `OPENAI_API_KEY`. Result on 2026-12-21 with both: 93 passed. There is no CI yet.
 
 ## Repository layout
 
 ```
 ai/                   LangGraph agents, retriever, FAISS index files (ai/index/), quality checks, tests
 backend/              FastAPI app (app/), maintenance scripts (scripts/), tests, Postman collection
-data_engineering/     COTREX ingestion, cleaning, chunking, datasets, sentiment script, tests
+data_engineering/     COTREX pipeline, USFS/OSM/NPS loaders (load_all.py), datasets, sentiment script, tests
 frontend/nextjs-app/  Next.js web app
-mobile/               Expo React Native app (experimental, not maintained)
-infra/aws/            ECS task definition and IAM policy for the backend secret
-scripts/              start.sh, stop.sh, test_features.sh
-assets/Diagrams/      architecture diagrams (images + draw.io XML)
-docs/                 documentation
-logs/                 server logs written by scripts/start.sh
+scripts/              start.sh, stop.sh, test_features.sh (start.sh writes git-ignored logs to logs/)
+docs/                 documentation; docs/assets/Diagrams/ holds the diagrams (images + draw.io XML)
 ```
 
 ## Documentation
@@ -104,7 +100,7 @@ logs/                 server logs written by scripts/start.sh
 - [docs/setup.md](docs/setup.md): install, configure, run, test, troubleshoot
 - [docs/architecture.md](docs/architecture.md): system design, AI pipeline, API reference, frontend features
 - [docs/data-pipeline.md](docs/data-pipeline.md): ingestion, cleaning, deduplication, enrichment, index build
-- [docs/deployment.md](docs/deployment.md): Docker, GitHub Actions, AWS ECS, Vercel, environment variables
+- [docs/deployment.md](docs/deployment.md): current deployment state (Vercel; backend deploy being moved to Cloud Run)
 - [docs/agent-context.md](docs/agent-context.md): project context file for AI coding assistants
 - [docs/CHANGELOG-cleanup.md](docs/CHANGELOG-cleanup.md): December 2026 cleanup log
 
@@ -113,12 +109,8 @@ logs/                 server logs written by scripts/start.sh
 Earlier versions of these docs described the retrieval steps below as built. **They are not in the code.**
 
 - HyDE (embedding a generated hypothetical trail description instead of the raw query)
-- BM25 keyword search fused with FAISS results (`rank-bm25` is listed in `requirements-deploy.txt` but never imported)
-- Cross-encoder reranking of the fused results (`sentence-transformers` is listed in `requirements-deploy.txt` but never imported)
-
-## Mobile app (experimental, not maintained)
-
-`mobile/trailblaze-mobile/` is an Expo / React Native app. It is **experimental and not maintained**, and it was not built or tested during the December 2026 cleanup.
+- BM25 keyword search fused with FAISS results
+- Cross-encoder reranking of the fused results
 
 ## Course context
 

@@ -351,7 +351,7 @@ Database name from `MONGO_DB_NAME` (default `trailblaze`). Collections used in c
 
 | Collection | Written by | Read by |
 |---|---|---|
-| `trails` | `data_engineering/connectors/mongo_loader.py` (COTREX); other sources loaded outside this repo | trail routes, `ai/rag/rebuild_index.py`, scripts |
+| `trails` | `data_engineering/connectors/mongo_loader.py` (COTREX); `data_engineering/load_all.py` (USFS, OSM, NPS) | trail routes, `ai/rag/rebuild_index.py`, scripts |
 | `trail_centroids` | `backend/scripts/cache_trail_centroids.py` | featured, nearby, wildlife cache |
 | `trailheads` | `mongo_loader.py` | trailhead routes |
 | `trail_photos` | `backend/scripts/cache_trail_photos.py` | `/api/photos` |
@@ -413,12 +413,8 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 | Nominatim | Turns a typed address into coordinates for the drive-time filter. |
 | NPS API | Park alerts for national park trails (free key). |
 | Docker | Packages the backend and the FAISS index into one image. |
-| AWS ECR | Stores the images built by GitHub Actions; ECS pulls them on deploy. |
-| AWS ECS Fargate | Runs the backend container without managing servers. |
 | Vercel | Hosts the Next.js app. Earlier docs mention a global CDN and automatic HTTPS; those are Vercel platform features, not settings in this repository. |
-| GitHub Actions | Builds and pushes the backend image and deploys it to ECS on qualifying pushes to `main`. It does not deploy the frontend. |
 | DistilBERT | Sentiment classification of reviews in an offline script. It is **not** used as a reranker. |
-| `sentence-transformers`, `rank-bm25` | Listed in `requirements-deploy.txt` but never imported. Earlier docs called the first a "local embedding fallback" and the second part of hybrid search; neither exists. |
 
 **Why RAG instead of sending all trail data to the model?** Sending all 5,661 trails would far exceed a single prompt and cost much more per request. Retrieval sends only the 3 most relevant trails, and the synthesizer is told to use only those, which limits invented trails.
 
@@ -440,7 +436,7 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 
 **Why GPT-4o-mini?** It is the default chat model in code (`OPENAI_CHAT_MODEL`). An earlier doc said it costs about a tenth of GPT-4o with sufficient accuracy (TODO: verify; not measured).
 
-**Why Docker and ECS Fargate instead of a plain EC2 instance?** A container image runs the same in development and production, and Fargate removes server management. Health checks, auto-scaling and zero-downtime rolling deploys are **not** configured in `infra/aws/taskdef-trailblaze.json` or the workflow, so they are not claimed here.
+**Why Docker?** A container image runs the same in development and production. Until December 2026 it ran on AWS ECS Fargate; that pipeline was removed and a Google Cloud Run setup is being prepared (see [deployment.md](deployment.md)).
 
 **No authentication.** Out of scope for the course project. Fitness profiles and saved trails live in `localStorage`; chat sessions are anonymous UUIDs.
 
@@ -465,7 +461,7 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 - `/health` does not check MongoDB or the FAISS index.
 - The chat fallback returns a canned answer that looks like a real one (only `quality_check.status` says `mock`).
 - The Hiking Project fields (`hp_*`) are mostly empty; earlier docs say the Hiking Project API shut down in December 2020 (TODO: verify).
-- Several requirements are undeclared (for example `transformers` for the sentiment script) or unused (`rank-bm25`, `sentence-transformers`); see [setup.md](setup.md#python-dependencies).
+- Several requirements are undeclared (for example `transformers` for the sentiment script) (unused ones were removed in December 2026); see [setup.md](setup.md#python-dependencies).
 
 ---
 
@@ -474,10 +470,10 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 Earlier docs described a three-stage retrieval pipeline. None of it is in the code. The rationale is kept here for future work, which should be added only if an evaluation shows a gain.
 
 1. **HyDE (hypothetical document embeddings).** Short queries ("easy hike near Denver") and long trail documents are written very differently. HyDE has the LLM write a hypothetical trail description first and embeds that, which is closer in style to the indexed documents. Expected cost: one extra LLM call per query (an earlier doc estimated about 2 s).
-2. **Hybrid BM25 + FAISS with reciprocal rank fusion.** FAISS captures meaning but can miss exact names ("Royal Arch Trail"); BM25 scores exact keyword matches. Fusing both lists covers vague and exact queries. `rank-bm25` is already listed in `requirements-deploy.txt`.
-3. **Cross-encoder reranking.** FAISS and BM25 score query and document separately; a cross-encoder (earlier docs named `cross-encoder/ms-marco-MiniLM-L-6-v2`, about 80 MB, CPU) reads them together and reorders a small candidate set, for example the fused top 20 down to the top 5. `sentence-transformers` is already listed in `requirements-deploy.txt`.
+2. **Hybrid BM25 + FAISS with reciprocal rank fusion.** FAISS captures meaning but can miss exact names ("Royal Arch Trail"); BM25 scores exact keyword matches. Fusing both lists covers vague and exact queries.
+3. **Cross-encoder reranking.** FAISS and BM25 score query and document separately; a cross-encoder (earlier docs named `cross-encoder/ms-marco-MiniLM-L-6-v2`, about 80 MB, CPU) reads them together and reorders a small candidate set, for example the fused top 20 down to the top 5.
 
-Other ideas from earlier notes that are not built: a three-layer deduplication across sources (exact name, fuzzy match above 90%, within 0.5 miles), described for the OSM connector, which is not in this repository (TODO: verify).
+Other ideas from earlier notes that are not built: a three-layer deduplication across all sources. The OSM loader (`data_engineering/connectors/osm_overpass_connector.py`) does deduplicate its own records against existing data, by `osm_id`, by name plus rounded centroid, and by fuzzy name match above 85% within 0.05°; see [data-pipeline.md](data-pipeline.md#loaders-for-usfs-osm-and-nps).
 
 ---
 
@@ -486,7 +482,6 @@ Other ideas from earlier notes that are not built: a three-layer deduplication a
 Generated from `git ls-files` (December 2026). `__init__.py` files and dataset contents omitted.
 
 ```
-├── .github/workflows/deploy-ecs.yml
 ├── ai/
 │   ├── index/                  index.faiss, index.pkl (FAISS index, committed)
 │   ├── langgraph/              agents.py, graph.py, state.py
@@ -497,10 +492,6 @@ Generated from `git ls-files` (December 2026). `__init__.py` files and dataset c
 │   ├── vector_store/           faiss_store.py, sample_trails.py (demo helpers)
 │   ├── conftest.py, requirements.txt
 │   └── run_demo.py             Task 1 demo: sample trails through the graph
-├── assets/
-│   ├── Diagrams/               RAG.drawio.png, Pipeline Service.jpg, Final-Integration.drawio.png
-│   │   └── XML-code/           draw.io sources of the three diagrams
-│   └── rag-diagram.xml         draw.io source of a simpler pipeline diagram (not rendered)
 ├── backend/
 │   ├── app/
 │   │   ├── models/             chat.py, itinerary.py, session.py, trail.py
@@ -514,24 +505,26 @@ Generated from `git ls-files` (December 2026). `__init__.py` files and dataset c
 │   └── conftest.py, requirements.txt
 ├── data_engineering/
 │   ├── cleaning_chunking/      chunker.py, normalizer.py
-│   ├── connectors/             cotrex_api.py, mongo_loader.py
+│   ├── connectors/             cotrex_api.py, mongo_loader.py (COTREX); usfs_connector.py,
+│   │                           osm_overpass_connector.py, nps_rmnp_connector.py, mongo_guard.py
 │   ├── datasets/               6 JSON files (see data-pipeline.md)
 │   ├── pipeline/               fetch_cotrex.py, full_pipeline.py, sentiment_analyzer.py
 │   ├── scrapers/               review_generator.py (synthetic reviews)
-│   ├── tests/                  5 test files
-│   └── conftest.py
+│   ├── tests/                  9 test files
+│   ├── conftest.py
+│   └── load_all.py             runs the USFS/OSM/NPS loaders (local MongoDB only by default)
 ├── docs/                       architecture, setup, data-pipeline, deployment, agent-context,
 │   │                           design-review, CHANGELOG-cleanup
+│   ├── assets/Diagrams/        RAG.drawio.png, Pipeline Service.jpg, Final-Integration.drawio.png,
+│   │                           XML-code/ (draw.io sources of the three diagrams)
+│   ├── assets/rag-diagram.xml  draw.io source of a simpler pipeline diagram (not rendered)
 │   └── design-review/          screenshots for design-review.md
 ├── frontend/nextjs-app/
 │   ├── src/app/                page.tsx, layout.tsx, globals.css, gpx-preview/page.tsx
 │   ├── src/components/         11 components
 │   ├── src/lib/api.ts
 │   └── next.config.ts, package.json, package-lock.json, tsconfig.json
-├── infra/aws/                  taskdef-trailblaze.json, ecs-secrets-policy.json
-├── logs/                       .gitkeep (scripts/start.sh writes logs here)
-├── mobile/trailblaze-mobile/   Expo app (experimental, not maintained)
-├── scripts/                    start.sh, stop.sh, test_features.sh
+├── scripts/                    start.sh, stop.sh, test_features.sh (start.sh writes git-ignored logs/)
 ├── .dockerignore, .gitignore, Dockerfile, docker-compose.yml (local MongoDB), README.md,
 │   requirements-deploy.txt
 ```

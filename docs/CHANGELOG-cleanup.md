@@ -215,7 +215,36 @@ Found during the run (not fixed):
 - **Data gap.** FAISS holds 5,661 trails (1,272 COTREX, 3,220 USFS, 1,009 OSM, 160 NPS) but local MongoDB holds only the COTREX ones. Chat cards for USFS/OSM/NPS trails still render (they come from FAISS metadata), but the detail panel degrades: `/api/trails/crowd` and `/api/trails/seasonal` return 404 and `/api/trails/search` finds nothing; reviews, conditions and similar trails are empty.
 - **Geometry lookup for non-COTREX trails takes about 38 s** (`/api/geometry?names=COLUMBINE TRAIL`, live COTREX ArcGIS queries with 10 s timeouts). The backend returns 200, but the Next.js dev proxy gives up first (`socket hang up`), so the browser gets a 500.
 - **"trails near Leadville"** returned three unrelated USFS trails from other regions, and the answer says so. No FAISS document mentions Leadville, so the place-name rewrite has nothing to match.
-- FAISS metadata includes `lat`/`lng`; the earlier note that "index metadata has no coordinates" needs a recheck (TODO: verify how many are filled and whether the weather agent could use them).
+- ~~FAISS metadata includes `lat`/`lng`; needs a recheck.~~ Corrected in Step 3: the `lat`/`lng` keys exist but are empty in all 5,661 documents (counted from `ai/index/index.pkl`), so the existing docs ("no coordinates") were right. Cause: the USFS/OSM/NPS loaders store coordinates only in `trail_centroids`, and `rebuild_index.py` reads `lat`/`lng` from `trails`.
 - The backend prints "FAISS index loaded" twice at startup (the double load listed under the unused-file cleanup).
 
 Where the other 4,389 trails came from (answers TODO 1 above): `usfs_connector.py`, `osm_overpass_connector.py` and `nps_rmnp_connector.py` in `data-engineering/connectors/`. They were added in `64461c5` (2026-03-29) and deleted in `f808c0a` (2026-04-07, "chore: cleanup duplicate files and pycache"), although no copy existed under `data_engineering/`. Each one fetches a live public API (USFS ArcGIS, OSM Overpass, NPS RMNP ArcGIS) and upserts into `trails` with `source` set. They can be restored with `git show f808c0a^:data-engineering/connectors/<file>`. They have not been run.
+
+## Step 3: restructure (2026-12-21)
+
+Seven commits, `26a7b29`..this one. Nothing was run against any database or cloud service.
+
+| Change | Why |
+|---|---|
+| Deleted `.github/workflows/deploy-ecs.yml` and `infra/aws/` | Leaving AWS. A merge to `main` no longer deploys to ECS. AWS resources and the `AWS_*` GitHub secrets are untouched. Restore: `git show 26a7b29^:<path>` |
+| Deleted `mobile/trailblaze-mobile/` (13 files) | Experimental, never built. Restore: `git checkout c4ee07a^ -- mobile/` |
+| Deleted `logs/.gitkeep`; `logs/` is git-ignored | `scripts/start.sh` already runs `mkdir -p logs` |
+| `requirements-deploy.txt`: removed `sentence-transformers`, `rank-bm25`, `python-multipart`, `langchain` | Never imported. No `Form(`, `File(` or `UploadFile` in `backend/` or `ai/`, so `python-multipart` is not needed. Checked with a fresh venv from `requirements-deploy.txt` only (plus `pytest`, `pytest-asyncio`): `pip check` clean, no PyTorch, 271 MB, `backend/tests` + `ai/tests` 39 passed |
+| `ai/requirements.txt`: removed `langchain`; `backend/requirements.txt`: added `pydantic-settings`, `requests` | Unused / imported but undeclared |
+| `npm uninstall react-leaflet`; deleted `tsconfig.tsbuildinfo` and ignored `*.tsbuildinfo`; `.dockerignore` cleaned | Unused dependency, build cache, stale paths |
+| `ai_service.py`: removed the import-time FAISS load (`load_faiss_index`, `INDEX_PATH`, `PKL_PATH`, `faiss`/`pickle` imports) | The index was loaded twice at startup; `initialize_ai()` is now the only load |
+| `geometry.py` GPX export: removed the unused USGS elevation call | A slow network call whose result was never used |
+| Removed `retrieve_trails`/`save_index`/`load_index` (`faiss_store.py`), `context_lower`, `LAYER_DESIGNATED_TRAILS`, frontend `API_BASE` and the `NEXT_PUBLIC_API_URL` alias | Dead code (vulture, knip) |
+| `assets/` → `docs/assets/` | Clean top level. All 30 image links in `README.md` and `docs/` resolve |
+| Restored `usfs_connector.py`, `osm_overpass_connector.py`, `nps_rmnp_connector.py` into `data_engineering/connectors/` from `f808c0a^`; new `mongo_guard.py` and `data_engineering/load_all.py` | They seeded the 4,389 non-COTREX trails. Changes: root `.env`, `python -m data_engineering...`, and a guard that refuses a non-local `MONGO_URI` unless `--allow-remote` is passed (checked before any API call). `load_all` runs NPS → USFS → OSM. **Not run yet.** |
+| 4 new test files (17 tests): each loader with mocked HTTP, the guard, `load_all` source order | No network or database access |
+| `docs/data-pipeline.md`: loaders section | Also corrects the OSM dedup rule copied from earlier docs ("fuzzy > 90%, within 0.5 miles"): the code dedups by `osm_id`, by name + centroid rounded to 0.01°, and by name similarity > 85% within 0.05° |
+| `docs/deployment.md`: ECS content replaced by a short current-state page | Full Cloud Run steps come in Step 5 |
+| `docs/setup.md`: `ATLAS_MONGO_URI` and `ANTHROPIC_API_KEY` rows | The one variable table now matches the 16-key `.env` |
+| README, `architecture.md`, `agent-context.md`, `setup.md`: layout, stack, test counts | Keep docs true |
+
+Top level now: `ai/ backend/ data_engineering/ docs/ frontend/ scripts/`, plus `Dockerfile`, `docker-compose.yml`, `requirements-deploy.txt`, `.dockerignore`, `.gitignore`, `README.md`.
+
+Checks: pytest **93 passed** in 15 files (ai 16, backend 23, data_engineering 54; local MongoDB, valid OpenAI key). `npm run build` passed.
+
+Left for Step C (listed in the audit): 38 s geometry lookup for non-COTREX trails, weather answers ignoring "tomorrow", Leadville matching, empty FAISS coordinates.
