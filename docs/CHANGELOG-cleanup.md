@@ -393,5 +393,25 @@ Full details, verifier tables and open issues: [docs/progress/stage-2.md](progre
 | Memory | peak about 290 MB of 1Gi |
 | Monthly cost estimate | $0 within free tiers (about $0.0005 for the Cloud Build source bucket; OpenAI billed separately) |
 
-Open: spend cap `trailblaze-run-cap` not confirmed from the CLI, 24 s cold start, no response compression, USFS routes 502 while USFS is down, OSM backfill, old AWS and Vercel resources untouched.
+Open: spend cap `trailblaze-run-cap` not confirmed from the CLI, 24 s cold start, no response compression, USFS routes 502 while USFS is down (the last three resolved or improved in Stage 2.5), OSM backfill, old AWS and Vercel resources untouched.
+
+## Stage 2.5 (2026-12-22): hardening (gzip, rate limits, lazy AI stack)
+
+Branch `hardening/stage-2.5` (local, not pushed). Details: [docs/progress/stage-2.md](progress/stage-2.md#stage-25-hardening-2026-12-22). Commands: [docs/deployment.md](deployment.md).
+
+| Area | Change | Commit |
+|---|---|---|
+| Backend | `GZipMiddleware` (minimum 1000 B). `/api/trails/featured`: 2,671,716 B to 198,019 B | `2e459bb` |
+| Backend, frontend | Per-IP rate limits (assistant 10/min and 100/day; automatic trail-open calls 30/min and 300/day) and a global daily cap `LLM_DAILY_CAP` (1000). 429 with `Retry-After`; the UI shows the message. 18 tests | `a8db847` |
+| Backend | AI stack loads lazily in a background task; `/health` reports healthy, starting or degraded; bytecode precompiled in the image. 9 tests | `dbd469a` |
+| Cloud | Cloud Run revision `trailblaze-api-00003-mkt` (image `trailblaze-api:dbd469a`), Vercel production redeploy, Artifact Registry cleanup policy (keep 2 most recent) | cloud only |
+
+| Measure | Before | After |
+|---|---|---|
+| `/api/trails/featured` from Cloud Run | 2,671,716 B | 198,019 B (gzip) |
+| Cold start on Cloud Run | 24.3 s and 21.5 s | 7.2 s (measured 2026-12-22 21:16 UTC, revision 00003) (5.9 s from "Starting new instance" to "Started server process", then 0.8 s app startup; the trail list answered 0.32 s later) |
+| Local import of `backend.app.main` | 0.73 s | 0.26 s |
+| Tests (backend) | 58 | 87 |
+
+Open: TrailDetail fires `/api/trails/narrate` twice per open, per-IP limits are best-effort for direct callers, a failed AI init stays failed until restart, spend cap `trailblaze-run-cap` unconfirmed, USFS routes 502, old AWS and Vercel resources untouched.
 
