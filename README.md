@@ -1,6 +1,6 @@
 # TrailBlaze AI
 
-A trail assistant for Colorado hikers: an interactive Leaflet map of trails plus a chat assistant that answers natural-language hiking questions with retrieval-augmented generation (RAG) over 5,661 trail records, live weather, wildlife sightings and park alerts.
+A trail assistant for Colorado hikers: an interactive Leaflet map of trails plus a chat assistant that answers natural-language hiking questions with retrieval-augmented generation (RAG) over 5,714 trail records, live weather, wildlife sightings and park alerts.
 
 Built for the Big Data Analytics course, Spring 2026.
 
@@ -20,15 +20,15 @@ The full feature list, API reference and pipeline details are in [docs/architect
 
 ## Data
 
-The FAISS index committed in `ai/index/` holds 5,661 trail documents embedded with OpenAI `text-embedding-3-small` (1,536 dimensions). Counts by source, read from `ai/index/index.pkl`:
+The FAISS index committed in `ai/index/` holds 5,714 trail documents embedded with OpenAI `text-embedding-3-small` (1,536 dimensions). Counts by source, read from `ai/index/index.pkl`:
 
 | Source | Trails |
 |---|---|
-| USFS (US Forest Service) | 3,220 |
+| USFS (US Forest Service) | 3,242 |
 | COTREX (Colorado Trail Explorer, state data) | 1,272 |
-| OSM (OpenStreetMap) | 1,009 |
+| OSM (OpenStreetMap) | 1,040 |
 | NPS (Rocky Mountain National Park) | 160 |
-| **Total** | **5,661** |
+| **Total** | **5,714** |
 
 This repository contains the COTREX ingestion pipeline. The USFS, NPS and OSM connectors that produced the other 4,389 records are not in this repository (TODO: verify where that code lives). Trail reviews in the dataset are synthetic, generated from templates by `data_engineering/scrapers/review_generator.py`. Details: [docs/data-pipeline.md](docs/data-pipeline.md).
 
@@ -82,7 +82,7 @@ docker compose up -d --wait     # local MongoDB; the tests never use MONGO_URI o
 pytest ai/tests backend/tests data_engineering/tests
 ```
 
-93 tests in 15 files. The backend tests need the local MongoDB with trail data loaded (see [docs/setup.md](docs/setup.md#9-run-the-tests)), and the chat end-to-end tests need a valid `OPENAI_API_KEY`. Result on 2026-12-21 with both: 93 passed. There is no CI yet.
+108 tests in 18 files (ai 21 in 5 files, backend 29 in 3, data_engineering 58 in 10). The backend tests need the local MongoDB with trail data loaded (see [docs/setup.md](docs/setup.md#9-run-the-tests)), and the chat end-to-end tests need a valid `OPENAI_API_KEY`. Result on 2026-12-22 with both: 108 passed. There is no CI yet.
 
 ## Repository layout
 

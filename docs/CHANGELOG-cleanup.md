@@ -267,3 +267,86 @@ Run: `python -m data_engineering.load_all --sources <s>` per source, in the orde
 | OSM | **Skipped after 2 failures.** `overpass-api.de` answered 406 Not Acceptable and the mirror `overpass.kumi.systems` 429 Too Many Requests, on both attempts. Likely cause: Overpass rejecting the default `python-requests` User-Agent (TODO: verify). Not retried. |
 
 Smoke check (backend on the loaded database): `/api/trails/search`, `/crowd` and `/seasonal` now return 200 for USFS `COLUMBINE TRAIL` and NPS `Ute Trail East` (crowd and seasonal were 404 before). Chat "trails near Leadville" is unchanged (three unrelated USFS trails; the answer says so) because retrieval uses the FAISS index, which was not rebuilt and has no Leadville text. 165 USFS trails in the San Isabel NF or named Massive/Elbert/Leadville are now in MongoDB but not in the index.
+
+## Step C-critical (2026-12-22)
+
+### OSM load
+
+The OSM loader ran on 2026-12-21 at 21:06 MST, just after `e267202` fixed the Overpass User-Agent. A re-run on 2026-12-22 failed twice (`overpass-api.de` 502, the mirror returned non-JSON); the data did not change. Log: `logs/osm-load-2026-12-22.log` (git-ignored).
+
+| Collection | Before (2026-12-21, after USFS/NPS) | After |
+|---|---|---|
+| `trails` | 4,674 (OSM 0) | 5,714 (COTREX 1,272, USFS 3,242, OSM 1,040, NPS 160) |
+| `trail_centroids` | 22,426 | 22,956 (COTREX 19,103 without `source`, USFS 3,241, OSM 530, NPS 82) |
+
+OSM: 1,040 trails with 972 distinct names; 530 new centroids; 442 names already had a COTREX centroid, which was kept.
+
+### Security upgrade (`8e0b2c3`)
+
+| Item | Before | After |
+|---|---|---|
+| `next`, `@next/env` | 15.5.14 | 15.5.31 |
+| `postcss` | vulnerable | 8.5.35 (including next's nested copy, via override) |
+| `sharp`, `semver` | transitive | overrides `^0.35.6`, `^7.8.6` |
+| `npm audit` | 6 (1 critical, 4 high, 1 moderate) | 0 |
+| `setuptools` in `.venv` | 82.0.0 | 84.2.1 |
+
+The Dockerfile now upgrades `setuptools` to 84.1.0 or later. ESLint is not installed (`eslint-config-next` absent); it is planned for the Step 5 CI.
+
+### Route geometry cache (`55a54c5`)
+
+Before: 34-51 s per route (10 sequential USGS EPQS calls, 5 s timeout each, blocking requests inside async routes). Now: geometry cached per name in MongoDB `trail_geometry`; elevation from Open-Meteo in one request; COTREX timeout 5 s, elevation 4 s.
+
+| Request | Before | After |
+|---|---|---|
+| Cold | 34-51 s | 0.6-1.9 s |
+| Cached (also through the Next.js proxy) | n/a | 6-28 ms |
+
+Errors: 404 when there is no route, 502 when COTREX is unreachable. The View Route modal is rendered in a portal, which fixes audit H2 on desktop (mobile H1 is still open).
+
+### CLAUDE.md and subagents (`1d3cca5`)
+
+Added `CLAUDE.md` and `.claude/agents/` (explorer, implementer, verifier).
+
+### rebuild_index centroid join and dry run (`e80613b`)
+
+`ai/rag/rebuild_index.py` now joins `trail_centroids` by name and copies a centroid into the index metadata only when its `source` matches the trail's. `python -m ai.rag.rebuild_index --dry-run` prints the per-source summary without OpenAI calls or writes.
+
+### Index rebuild (`d80dd7e`)
+
+Rebuilt on 2026-12-22 from all four sources: 5,714 vectors, 1,536 dimensions, `text-embedding-3-small`, about 182k tokens.
+
+| | Before | After |
+|---|---|---|
+| Vectors | 5,661 (COTREX 1,272, USFS 3,220, OSM 1,009, NPS 160) | 5,714 (COTREX 1,272, USFS 3,242, OSM 1,040, NPS 160) |
+| Documents with lat/lng | 0 | 5,144 |
+
+| Source | Documents | With lat/lng | Empty |
+|---|---|---|---|
+| COTREX | 1,272 | 1,272 | 0 |
+| USFS | 3,242 | 3,241 | 1 |
+| OSM | 1,040 | 549 | 491 |
+| NPS | 160 | 82 | 78 |
+| Total | 5,714 | 5,144 | 570 |
+
+`nearby_city` is still empty. The 570 empty documents have a name whose centroid belongs to another source (`trail_centroids` is unique on `name`).
+
+Chat checks after the rebuild:
+
+| Question | Result |
+|---|---|
+| "trails near Leadville" | still USFS trails 48-126 mi away (no Leadville alias; retrieval ignores coordinates) |
+| "easy hikes near Boulder with views" | 3 COTREX trails, 2.4-6.5 mi from Boulder |
+
+Chat retrieval is still text similarity plus `LOCATION_ALIASES` (`ai/services/geography.py`); only the weather agent uses the first document's lat/lng.
+
+### Docs update (this change)
+
+README, `agent-context.md`, `architecture.md`, `data-pipeline.md` and `setup.md` now use the counts above (5,714 trails; 108 tests in 18 files: ai 21, backend 29, data_engineering 58; measured 2026-12-22). `audit-2026-12.md` keeps its findings and gets dated status notes with commit hashes. Browser check on 2026-12-22: "5622 trails on map" (92 of 5,714 not shown).
+
+### Found, not fixed
+
+- Name-only joins: 570 index documents without coordinates (OSM 491, NPS 78, USFS 1); route lookup by name (GREYROCK USFS has no route; Mesa Trail returns one 0.29 mi COTREX segment).
+- Leadville retrieval: no alias, and retrieval does not use coordinates.
+- 92 trails not on the map (cause TODO: verify).
+- OSM and NPS name collisions with COTREX centroids (442 OSM names, 78 NPS names share a COTREX centroid; see the 570 above).

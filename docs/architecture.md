@@ -57,7 +57,7 @@ Example questions it is designed for:
 │ trail_centroids,│   │  router → vector →     │   │ sunrise-sunset.org,   │
 │ reviews, ...    │   │  weather → synthesizer │   │ OpenRouteService,     │
 └─────────────────┘   │ FAISS index (ai/index/)│   │ COTREX ArcGIS,        │
-                      │ 5,661 vectors          │   │ OpenAI                │
+                      │ 5,714 vectors          │   │ OpenAI                │
                       └────────────────────────┘   └───────────────────────┘
 ```
 
@@ -109,7 +109,7 @@ Retrieval-augmented generation: instead of relying only on what the language mod
 
 `format_context()` turns each document into a block with name, source, manager, region, location, difficulty, distance, elevation gain and the document text.
 
-**3. Weather agent.** Looks for `lat`/`lng` in the retrieved documents' metadata and, if found, fetches current conditions and a 4-day Open-Meteo forecast for that point. **In the current index every document has `lat` and `lng` set to `None`** (checked in `ai/index/index.pkl`), so the agent always falls back to `fetch_weather(query)` in `ai/services/weather.py`. That function matches a known Colorado place name in the query, defaulting to "Central Colorado" (39.55, -105.55), and returns today's conditions plus safety notes (lightning, rain, UV, wind gusts, freezing, heat). The 4-day forecast block does not run in practice.
+**3. Weather agent.** Looks for `lat`/`lng` in the retrieved documents' metadata and, if found, fetches current conditions and a 4-day Open-Meteo forecast for that point. **In the index rebuilt on 2026-12-22, 5,144 of 5,714 documents have `lat` and `lng` (570 are `None`)**, so the agent uses the first retrieved document's location when it has one, and otherwise falls back to `fetch_weather(query)` in `ai/services/weather.py`. That function matches a known Colorado place name in the query, defaulting to "Central Colorado" (39.55, -105.55), and returns today's conditions plus safety notes (lightning, rain, UV, wind gusts, freezing, heat). The 4-day forecast block runs only when the first document has coordinates.
 
 **4. Synthesizer.** GPT-4o-mini at temperature 0 (`OPENAI_CHAT_MODEL`, default `gpt-4o-mini`). The system prompt has 9 rules: only recommend trails from the retrieved context; use the exact name, distance, difficulty, elevation and location; be honest when results are in a different area than requested; warn about and advise against hazardous weather, with a `### Weather Conditions` section and specific numbers; use the history for follow-ups; format in markdown; stay concise; answer in the requested language (English or Spanish). The last 6 history messages (3 turns) are included.
 
@@ -361,7 +361,7 @@ Database name from `MONGO_DB_NAME` (default `trailblaze`). Collections used in c
 | `sessions`, `chat_history` | chat and session routes | chat and session routes |
 | `itineraries` | itinerary routes | itinerary routes |
 
-Document counts noted in earlier docs (TODO: verify against the production database; it was not reachable during the cleanup): `trails` 5,661; `trail_photos` 4,977; storage about 4 MB on an Atlas M0 (512 MB) cluster; 92 trails without coordinates. The `trail_centroids` count of 19,103 was reproduced on 2026-12-19 by running `cache_trail_centroids.py` against COTREX into a local database.
+Document counts noted in earlier docs (TODO: verify against the production database; it was not reachable during the cleanup): `trails` 5,661 (earlier docs; local MongoDB is 5,714 on 2026-12-22); `trail_photos` 4,977; storage about 4 MB on an Atlas M0 (512 MB) cluster; 92 trails without coordinates. The `trail_centroids` count of 19,103 was reproduced on 2026-12-19 by running `cache_trail_centroids.py` against COTREX into a local database.
 
 Trail fields returned by the API (`backend/app/models/trail.py`): `cotrex_fid, feature_id, name, trail_type, surface, difficulty, length_miles, min_elevation_ft, max_elevation_ft, elevation_gain_ft, hiking, horse, bike, motorcycle, atv, dogs, access, manager, region, url, winter_activities, reviews, source, hp_rating, hp_summary, hp_condition, hp_url, osm_id, nps_id, trailblaze_score, wildlife_alert, wildlife_alert_species`. Trails may also carry a `sentiment_summary` written by the sentiment script.
 
@@ -406,7 +406,7 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 | Uvicorn | ASGI server. The Docker image runs a single process (no `--workers`). |
 | Motor | Async MongoDB driver (see below). |
 | MongoDB Atlas | Trails, centroids, photos, reviews, conditions, sessions, chat history, itineraries. |
-| FAISS | In-process similarity search over 5,661 vectors of 1,536 dimensions. |
+| FAISS | In-process similarity search over 5,714 vectors of 1,536 dimensions. |
 | LangGraph | The router → vector → weather → synthesizer state machine over a typed shared state. |
 | OpenAI | GPT-4o-mini for routing, answers, trail previews and itineraries; `text-embedding-3-small` for the index and queries. |
 | Open-Meteo | Temperature, wind, UV, snowfall and forecasts for any coordinate, with no API key. |
@@ -417,13 +417,13 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 | Vercel | Hosts the Next.js app. Earlier docs mention a global CDN and automatic HTTPS; those are Vercel platform features, not settings in this repository. |
 | DistilBERT | Sentiment classification of reviews in an offline script. It is **not** used as a reranker. |
 
-**Why RAG instead of sending all trail data to the model?** Sending all 5,661 trails would far exceed a single prompt and cost much more per request. Retrieval sends only the 3 most relevant trails, and the synthesizer is told to use only those, which limits invented trails.
+**Why RAG instead of sending all trail data to the model?** Sending all 5,714 trails would far exceed a single prompt and cost much more per request. Retrieval sends only the 3 most relevant trails, and the synthesizer is told to use only those, which limits invented trails.
 
 **Why LangGraph instead of one function with if/else routing?** History, retrieved documents, weather, filters, language and the answer all flow between steps. LangGraph makes each agent a function over a typed shared state, with routing as graph edges; adding an agent means one node and one edge.
 
 **Why MongoDB instead of PostgreSQL?** Trails from different sources have different fields (COTREX has geometry IDs, NPS has park codes, others have neither). Documents hold exactly the fields each trail has. The nearby-trails query uses a latitude/longitude bounding box on `trail_centroids` plus a haversine check, not a geospatial index.
 
-**Why FAISS instead of a hosted vector database?** 5,661 vectors at 1,536 dimensions fit in memory (`ai/index/index.faiss` is 34 MB on disk), run in-process with no network hop, and cost nothing. Query latency has not been measured (an earlier doc said under 10 ms; TODO: verify).
+**Why FAISS instead of a hosted vector database?** 5,714 vectors at 1,536 dimensions fit in memory (`ai/index/index.faiss` is 34 MB on disk), run in-process with no network hop, and cost nothing. Query latency has not been measured (an earlier doc said under 10 ms; TODO: verify).
 
 **Why a pre-built index loaded from disk?** Re-embedding every trail at startup would be slow and cost API calls. The index is built offline with `python -m ai.rag.rebuild_index` and loaded by `initialize_ai()`. (An earlier doc estimated a 60+ second cold start otherwise; TODO: verify.)
 
@@ -445,7 +445,7 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 
 ## How it differs from AllTrails
 
-- **Natural-language search.** AllTrails uses keyword filters. TrailBlaze answers plain-English questions from 5,661 indexed trails and adds weather context.
+- **Natural-language search.** AllTrails uses keyword filters. TrailBlaze answers plain-English questions from 5,714 indexed trails and adds weather context.
 - **Wildlife.** AllTrails mentions wildlife inside reviews. TrailBlaze shows recent research-grade iNaturalist observations near the trail, with photos and dates, and flags bear, mountain lion and moose sightings on map pins.
 - **Dynamic difficulty.** AllTrails difficulty is fixed. TrailBlaze raises it when current snow, cold, wind or rain cross the thresholds in `adjustDifficulty()`.
 - **Government data.** COTREX for trail geometry and the NPS API for park alerts.
@@ -456,7 +456,7 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 
 ## Known limitations
 
-- The FAISS index has no coordinates (`lat`/`lng` are `None` for all 5,661 documents), so chat weather is based on a place name in the question or a central-Colorado default, not on the recommended trail.
+- The FAISS index has coordinates for 5,144 of 5,714 documents (570 empty: the name's centroid belongs to another source), but retrieval does not use them. The weather agent reads the first retrieved document's `lat`/`lng`, or falls back to a place name in the question or a central-Colorado default. "Trails near Leadville" still returns USFS trails 48-126 mi away (no Leadville alias).
 - Reviews in the dataset are synthetic (`review_generator.py`, `seed_reviews.py`); condition reports can also be seeded (`seed_conditions.py`).
 - Route geometry and elevation come live from COTREX by trail name, so trails from other sources may have no route.
 - `/health` does not check MongoDB or the FAISS index.
@@ -489,7 +489,7 @@ Generated from `git ls-files` (December 2026). `__init__.py` files and dataset c
 │   ├── quality_checks/         rag_quality.py
 │   ├── rag/                    rebuild_index.py, retriever.py
 │   ├── services/               geography.py, weather.py
-│   ├── tests/                  4 test files
+│   ├── tests/                  5 test files
 │   ├── vector_store/           faiss_store.py, sample_trails.py (demo helpers)
 │   ├── conftest.py, requirements.txt
 │   └── run_demo.py             Task 1 demo: sample trails through the graph
@@ -502,7 +502,7 @@ Generated from `git ls-files` (December 2026). `__init__.py` files and dataset c
 │   ├── postman-tests/          TrailBlaze_API.postman_collection.json
 │   ├── scripts/                cache_trail_centroids, cache_trail_photos, cache_wildlife_alerts,
 │   │                           seed_conditions, seed_reviews
-│   ├── tests/                  test_api.py, test_e2e.py
+│   ├── tests/                  test_api.py, test_e2e.py, test_geometry_cache.py
 │   └── conftest.py, requirements.txt
 ├── data_engineering/
 │   ├── cleaning_chunking/      chunker.py, normalizer.py
@@ -511,7 +511,7 @@ Generated from `git ls-files` (December 2026). `__init__.py` files and dataset c
 │   ├── datasets/               6 JSON files (see data-pipeline.md)
 │   ├── pipeline/               fetch_cotrex.py, full_pipeline.py, sentiment_analyzer.py
 │   ├── scrapers/               review_generator.py (synthetic reviews)
-│   ├── tests/                  9 test files
+│   ├── tests/                  10 test files
 │   ├── conftest.py
 │   └── load_all.py             runs the USFS/OSM/NPS loaders (local MongoDB only by default)
 ├── docs/                       architecture, setup, data-pipeline, deployment, agent-context,

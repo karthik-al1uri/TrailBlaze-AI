@@ -85,7 +85,7 @@ On 2026-12-19, `npm ci` reported 6 vulnerabilities (1 critical, 4 high, 1 modera
 The index is committed in `ai/index/` (`index.faiss`, 34 MB, and `index.pkl`, 2 MB), so a fresh clone can run chat without rebuilding. Check it:
 
 ```bash
-python -c "import faiss; print(faiss.read_index('ai/index/index.faiss').ntotal)"   # 5661
+python -c "import faiss; print(faiss.read_index('ai/index/index.faiss').ntotal)"   # 5714
 ```
 
 To rebuild it from the `trails` collection (needs `MONGO_URI` and `OPENAI_API_KEY`; makes embedding API calls for every trail):
@@ -170,13 +170,13 @@ pytest ai/tests backend/tests data_engineering/tests
 
 Optional settings: `TEST_MONGO_URI` (must point at localhost) and `TEST_MONGO_DB_NAME` (default `trailblaze`).
 
-93 tests in 15 files. Measured on 2026-12-21 against the local MongoDB above, with a valid OpenAI key:
+108 tests in 18 files. Measured on 2026-12-22 against the local MongoDB above, with a valid OpenAI key:
 
 | Folder | Tests | Result |
 |---|---|---|
-| `ai/tests` | 16 | pass |
-| `data_engineering/tests` | 54 | pass (3 call the live COTREX API; the USFS/OSM/NPS loader tests mock HTTP) |
-| `backend/tests` | 23 | pass. Without a valid `OPENAI_API_KEY` the 5 tests in `test_e2e.py` error at setup (empty key) or 2 chat tests fail (placeholder key) |
+| `ai/tests` | 21 | pass |
+| `data_engineering/tests` | 58 | pass (3 call the live COTREX API; the USFS/OSM/NPS loader tests mock HTTP) |
+| `backend/tests` | 29 | pass. Without a valid `OPENAI_API_KEY` the 5 tests in `test_e2e.py` error at setup (empty key) or 2 chat tests fail (placeholder key) |
 
 The chat tests call OpenAI when a valid `OPENAI_API_KEY` is available (from the environment, or from the root `.env` through the app's own settings loading).
 
