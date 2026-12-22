@@ -60,3 +60,11 @@ def test_main_refuses_remote_mongo_before_any_api_call(monkeypatch):
     monkeypatch.setattr(usfs.requests, "post", lambda *a, **k: pytest.fail("API called"))
     with pytest.raises(SystemExit):
         asyncio.run(usfs.main())
+
+
+def test_lowercase_field_names_are_parsed():
+    """As of 2026-12 the USFS service returns lowercase attribute names."""
+    lower = {**FEATURE, "attributes": {k.lower(): v for k, v in FEATURE["attributes"].items()}}
+    trail = usfs._parse_trail(lower)
+    assert trail["name"] == "Mount Massive Trail"
+    assert trail["length_miles"] == 7.4
