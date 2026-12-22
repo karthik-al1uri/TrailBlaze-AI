@@ -211,9 +211,9 @@ Configuration (`backend/app/config.py`) reads environment variables and loads th
 ### Geometry and GPX (`routes/geometry.py`)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/geometry` | `names` (comma-separated, up to 5). Route geometry from COTREX ArcGIS (trails layer 2, trailheads layer 0) and a 10-point elevation profile from the Open-Meteo elevation API, cached per name in the `trail_geometry` collection (`services/geometry_cache.py`): the first request fetches (about 1 s), later ones are served from MongoDB (under 20 ms). Names COTREX does not know are cached as not found for 24 h. Returns trails with coordinates and `elevation_profile`, plus nearby trailheads; 502 when COTREX is unreachable and nothing could be returned. Only works for trails COTREX knows by name. |
-| GET | `/api/geometry/gpx` | `names`. Returns a GPX 1.1 file with `Content-Disposition: attachment`. Same cache; 404 when there is no route, 502 when COTREX is unreachable. |
-| GET | `/api/geometry/gpx-data` | `names`. Returns `{gpx, stats: {distance_mi, elevation_gain_ft, elevation_loss_ft, min_elevation_ft, max_elevation_ft, waypoint_count}, elevation_profile}`. |
+| GET | `/api/geometry` | `ids` (comma-separated trail_ids, up to 5) or legacy `names` (resolved to a trail_id). Returns `trails[]` with `trail_id`, `source`, `paths` (one per segment), `coordinates` (all paths flattened, for old clients) and `elevation_profile`, plus `trailheads`. Geometry is read from `trail_geometry` (keyed by `trail_id`); if missing it is fetched once from the trail's own source (COTREX layer 2 by name AND manager, or the USFS EDW layer by name; NPS/OSM have no on-demand source) and cached. A 10-point Open-Meteo elevation profile (longest path) and COTREX trailheads (layer 0, COTREX trails only) are computed lazily and stored. No features is cached as not found for 24 h. Trails without a route are left out; 502 when a source is unreachable and nothing could be returned. |
+| GET | `/api/geometry/gpx` | `id` (or legacy `names`). Returns a GPX 1.1 file, one `<trkseg>` per path, with `Content-Disposition: attachment`. 404 when there is no route, 502 when the source is unreachable. |
+| GET | `/api/geometry/gpx-data` | `id` (or legacy `names`). Returns `{gpx, stats: {distance_mi (sum of path lengths, no jumps between segments), elevation_gain_ft, elevation_loss_ft, min_elevation_ft, max_elevation_ft, waypoint_count (total points)}, elevation_profile}`. |
 
 ### Other routes
 | Method | Path | Notes |
@@ -353,7 +353,7 @@ Database name from `MONGO_DB_NAME` (default `trailblaze`). Collections used in c
 |---|---|---|
 | `trails` | `data_engineering/connectors/mongo_loader.py` (COTREX); `data_engineering/load_all.py` (USFS, OSM, NPS) | trail routes, `ai/rag/rebuild_index.py`, scripts |
 | `trail_centroids` | `backend/scripts/cache_trail_centroids.py` | featured, nearby, wildlife cache |
-| `trail_geometry` | `services/geometry_cache.py`, on the first request for a trail name | `/api/geometry` and its GPX endpoints |
+| `trail_geometry` | the data load (origin `load`) and `services/geometry_cache.py` (on-demand fetch, elevation, trailheads), keyed by `trail_id` | `/api/geometry` and its GPX endpoints |
 | `trailheads` | `mongo_loader.py` | trailhead routes |
 | `trail_photos` | `backend/scripts/cache_trail_photos.py` | `/api/photos` |
 | `reviews` | `/api/reviews`, `backend/scripts/seed_reviews.py` | review routes, seasonal analyzer, sentiment script |
