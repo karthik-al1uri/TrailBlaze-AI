@@ -38,6 +38,13 @@ logger = logging.getLogger(__name__)
 OVERPASS_PRIMARY = "https://overpass-api.de/api/interpreter"
 OVERPASS_MIRROR = "https://overpass.kumi.systems/api/interpreter"
 
+# Overpass rejects anonymous clients (HTTP 406 for the default python-requests
+# User-Agent as of 2026-12), so identify the app as its usage policy asks.
+OVERPASS_HEADERS = {
+    "User-Agent": "TrailBlaze-AI/1.0 (contact: GitHub karthik-al1uri)",
+    "Accept": "application/json",
+}
+
 OVERPASS_QUERY = """
 [out:json][timeout:90];
 (
@@ -86,7 +93,8 @@ def _query_overpass() -> List[Dict]:
             print(f"Sending query to Overpass API ({label})... This may take 60-120 seconds.\n"
                   f"Please wait.")
             t0 = time.time()
-            resp = requests.post(url, data={"data": OVERPASS_QUERY}, timeout=120)
+            resp = requests.post(url, data={"data": OVERPASS_QUERY},
+                                 headers=OVERPASS_HEADERS, timeout=120)
             elapsed = time.time() - t0
             resp.raise_for_status()
             data = resp.json()
