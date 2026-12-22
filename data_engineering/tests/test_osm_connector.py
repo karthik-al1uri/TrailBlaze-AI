@@ -29,7 +29,7 @@ ELEMENT = {
 def test_query_and_parse_osm_element(monkeypatch):
     calls = []
 
-    def fake_post(url, data, timeout):
+    def fake_post(url, data, headers, timeout):
         calls.append(url)
         return FakeResponse({"elements": [ELEMENT]})
 
@@ -58,3 +58,19 @@ def test_main_refuses_remote_mongo_before_any_api_call(monkeypatch):
     monkeypatch.setattr(osm.requests, "post", lambda *a, **k: pytest.fail("API called"))
     with pytest.raises(SystemExit):
         asyncio.run(osm.main())
+
+
+def test_overpass_requests_identify_the_app(monkeypatch):
+    """Overpass returns 406 to anonymous clients; every request must send our User-Agent."""
+    seen = []
+
+    def fake_post(url, data, headers, timeout):
+        seen.append(headers)
+        return FakeResponse({"elements": []})
+
+    monkeypatch.setattr(osm.requests, "post", fake_post)
+    osm._query_overpass()
+    assert seen, "no request made"
+    ua = seen[0]["User-Agent"]
+    assert ua.startswith("TrailBlaze-AI/") and "python-requests" not in ua
+    assert seen[0]["Accept"] == "application/json"
