@@ -5,20 +5,26 @@ Trail similarity — returns trails similar to a given trail using FAISS vector 
 import logging
 from fastapi import APIRouter, HTTPException
 from backend.app.database import get_db
+from backend.app.services.trail_lookup import resolve_trail
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/trails", tags=["similar"])
 
 
-@router.get("/similar/{trail_name}")
-async def get_similar_trails(trail_name: str, limit: int = 5):
+@router.get("/similar/{trail_ref:path}")
+async def get_similar_trails(trail_ref: str, limit: int = 5):
     """Return trails similar to the given trail using FAISS vector similarity."""
     from backend.app.services.ai_service import _faiss_index
 
     if _faiss_index is None:
         raise HTTPException(status_code=503, detail="FAISS index not available")
 
+    # Resolve first so the query text uses the trail's name, not an id.
+    db = get_db()
+    self_trail = await resolve_trail(db, trail_ref, {"_id": 0, "trail_id": 1, "name": 1})
+    self_id = self_trail.get("trail_id") if self_trail else None
+    trail_name = self_trail["name"] if self_trail else trail_ref
     try:
         docs = _faiss_index.similarity_search(
             f"trail similar to {trail_name} Colorado hiking",
@@ -28,17 +34,33 @@ async def get_similar_trails(trail_name: str, limit: int = 5):
         logger.warning(f"FAISS similarity search failed: {e}")
         raise HTTPException(status_code=502, detail=f"Similarity search failed: {e}")
 
-    db = get_db()
     results = []
     seen = set()
     for doc in docs:
+        meta_id = doc.metadata.get("trail_id")
         name = doc.metadata.get("name", "")
-        if not name or name.lower() == trail_name.lower() or name in seen:
+        if not name and not meta_id:
             continue
-        seen.add(name)
-        trail = await db.trails.find_one({"name": name}, {"_id": 0})
+        if meta_id:
+            if meta_id == self_id or meta_id in seen:
+                continue
+            if not self_id and name.lower() == trail_name.lower():
+                continue
+            seen.add(meta_id)
+            trail = await db.trails.find_one({"trail_id": meta_id}, {"_id": 0})
+        else:
+            # FAISS metadata has no trail_id yet (task 1d): resolve by name + source.
+            if name.lower() == trail_name.lower() or name in seen:
+                continue
+            seen.add(name)
+            flt = {"name": name}
+            if doc.metadata.get("source"):
+                flt["source"] = doc.metadata["source"]
+            trail = await db.trails.find_one(flt, {"_id": 0})
         if trail:
             results.append({
+                "trail_id": trail.get("trail_id"),
+                "source": trail.get("source"),
                 "name": trail.get("name"),
                 "difficulty": trail.get("difficulty"),
                 "length_miles": trail.get("length_miles"),
@@ -51,4 +73,4 @@ async def get_similar_trails(trail_name: str, limit: int = 5):
         if len(results) >= limit:
             break
 
-    return {"trail_name": trail_name, "similar_trails": results}
+    return {"trail_id": self_id, "trail_name": trail_name, "similar_trails": results}

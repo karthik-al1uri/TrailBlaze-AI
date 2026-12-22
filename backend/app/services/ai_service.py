@@ -165,6 +165,8 @@ def extract_trail_references(result: Dict[str, Any]) -> List[Dict[str, Any]]:
     for doc in result.get("retrieved_docs", []):
         meta = doc.metadata
         refs.append({
+            "trail_id": meta.get("trail_id"),
+            "source": meta.get("source"),
             "name": meta.get("name", "Unknown"),
             "difficulty": meta.get("difficulty"),
             "length_miles": meta.get("distance_miles"),

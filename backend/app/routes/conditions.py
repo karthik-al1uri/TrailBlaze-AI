@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from backend.app.database import get_db
+from backend.app.services.trail_lookup import resolve_trail, trail_ref_filter
 
 router = APIRouter(prefix="/api/conditions", tags=["conditions"])
 
@@ -18,6 +19,7 @@ VALID_CONDITIONS = [
 
 class ConditionReport(BaseModel):
     trail_name: str
+    trail_id: Optional[str] = None
     condition: str
     note: Optional[str] = None
 
@@ -35,12 +37,17 @@ async def submit_condition(report: ConditionReport):
             detail="Note must be 200 characters or less",
         )
     db = get_db()
+    trail = await resolve_trail(
+        db, report.trail_id or report.trail_name, {"_id": 0, "trail_id": 1}
+    )
     doc = {
         "trail_name": report.trail_name,
         "condition": report.condition,
         "note": report.note or "",
         "reported_at": datetime.now(timezone.utc),
     }
+    if trail and trail.get("trail_id"):
+        doc["trail_id"] = trail["trail_id"]
     result = await db.conditions.insert_one(doc)
     doc["id"] = str(result.inserted_id)
     doc.pop("_id", None)
@@ -63,11 +70,11 @@ async def get_recent_conditions(limit: int = 15):
     return reports
 
 
-@router.get("/{trail_name}")
-async def get_conditions(trail_name: str, limit: int = 5):
+@router.get("/{trail_ref}")
+async def get_conditions(trail_ref: str, limit: int = 5):
     db = get_db()
     reports = (
-        await db.conditions.find({"trail_name": trail_name})
+        await db.conditions.find(await trail_ref_filter(db, trail_ref))
         .sort("reported_at", -1)
         .limit(limit)
         .to_list(limit)
