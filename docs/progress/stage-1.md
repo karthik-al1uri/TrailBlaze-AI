@@ -58,7 +58,7 @@ The verifier recomputed each distance from the trail's own coordinates, and each
 
 ## Open issues
 
-1. **OSM backfill (open).** The 491 OSM trails whose names collide with a COTREX centroid still have no coordinates, and OSM has no stored routes. Overpass returned 502/504 on every attempt on 2026-12-22, including the end-of-stage retry. The main OSM API was not used (owner decision). Re-run when Overpass responds:
+1. **OSM backfill (resolved in Stage 2.6: 1,029 of 1,040 OSM trails now have coordinates, 1,004 stored routes; see [stage-2.md](stage-2.md#stage-26-wrap-up-2026-12-22)).** Original note: The 491 OSM trails whose names collide with a COTREX centroid still have no coordinates, and OSM has no stored routes. Overpass returned 502/504 on every attempt on 2026-12-22, including the end-of-stage retry. The main OSM API was not used (owner decision). Re-run when Overpass responds:
 
    ```bash
    MONGO_URI=mongodb://127.0.0.1:27017 python -m data_engineering.migrations.add_trail_ids --sources osm
@@ -66,7 +66,7 @@ The verifier recomputed each distance from the trail's own coordinates, and each
    MONGO_URI=mongodb://127.0.0.1:27017 python -m ai.rag.rebuild_index             # about $0.004
    ```
 
-2. **USFS (pending).** The USFS EDW query endpoint returned 503/500 all day. USFS trails keep fallback ids (`usfs:n-<slug>`) and same-source name centroids, and have no stored routes. GREYROCK gets a route automatically once USFS answers, because routes are fetched on demand. The re-run is the same command with `--sources usfs`. It switches USFS ids to `usfs:<TRAIL_NO>…` and re-maps reviews, conditions and itineraries (tested), so rebuild the index afterwards.
+2. **USFS (resolved in Stage 2.6: all 3,242 USFS trails use trail-number ids with `legacy_trail_ids` aliases, routes stored, index rebuilt; see [stage-2.md](stage-2.md#stage-26-wrap-up-2026-12-22)).** Original note: The USFS EDW query endpoint returned 503/500 all day. USFS trails keep fallback ids (`usfs:n-<slug>`) and same-source name centroids, and have no stored routes. GREYROCK gets a route automatically once USFS answers, because routes are fetched on demand. The re-run is the same command with `--sources usfs`. It switches USFS ids to `usfs:<TRAIL_NO>…` and re-maps reviews, conditions and itineraries (tested), so rebuild the index afterwards.
 3. **COTREX grouping.** Grouping by (name, manager) still merges two Colorado Springs "Mesa Trail"s (Red Rock Canyon and Palmer Park). COTREX has no trail-level id.
 4. **Elevation profile.** The profile follows only the longest segment of a multi-segment route (for example 1.2 mi of Mesa Trail's 3.98 mi).
 5. **Map.** 92 trails are missing from the map because `/featured` keeps only difficulty easy/moderate/hard. This was the cause of audit N4.
