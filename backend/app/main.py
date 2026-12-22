@@ -21,6 +21,7 @@ from backend.app.services.rate_limit import RateLimitExceeded, rate_limit_handle
 
 logger = logging.getLogger(__name__)
 from backend.app.routes.health import router as health_router
+from backend.app.routes.warmup import router as warmup_router
 from backend.app.routes.trails import router as trails_router
 from backend.app.routes.trails import trailheads_router
 from backend.app.routes.sessions import router as sessions_router
@@ -77,6 +78,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 app.add_exception_handler(RateLimitExceeded, rate_limit_handler)
 
 app.include_router(health_router)
+app.include_router(warmup_router)
 app.include_router(trails_router)
 app.include_router(trailheads_router)
 app.include_router(sessions_router)

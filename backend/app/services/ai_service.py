@@ -7,6 +7,7 @@ through the full LangGraph orchestration (router → retriever → weather → s
 import asyncio
 import os
 import logging
+import time
 from pathlib import Path
 from typing import Dict, Any, Optional, List
 
@@ -119,14 +120,18 @@ def _initialize_ai_sync() -> None:
 
     _ai_state = "loading"
     _ai_error = None
+    t0 = time.perf_counter()
     try:
         from langchain_community.vectorstores import FAISS
         from ai.langgraph.graph import build_graph
+        t_imports = time.perf_counter()
+        t_embed = t_imports
 
         # Load pre-built FAISS index from disk — never rebuild automatically
         faiss_dir = str(_INDEX_DIR)
         if os.path.exists(os.path.join(faiss_dir, "index.faiss")):
             embeddings = _get_embeddings()
+            t_embed = time.perf_counter()
             _faiss_index = FAISS.load_local(
                 faiss_dir, embeddings, allow_dangerous_deserialization=True
             )
@@ -134,8 +139,16 @@ def _initialize_ai_sync() -> None:
         else:
             logger.warning("FAISS index files not found. Run: python -m ai.rag.rebuild_index")
 
+        t_faiss = time.perf_counter()
         logger.info("Compiling LangGraph...")
         _compiled_graph = build_graph(_faiss_index)
+        t_graph = time.perf_counter()
+        # WARNING level so it shows on Cloud Run without any logging config.
+        logger.warning(
+            "ai_warmup_timing imports=%.2fs embeddings=%.2fs faiss=%.2fs graph=%.2fs total=%.2fs",
+            t_imports - t0, t_embed - t_imports, t_faiss - t_embed,
+            t_graph - t_faiss, t_graph - t0,
+        )
         logger.info("LangGraph compiled. AI service ready.")
     except BaseException as exc:
         _ai_state = "failed"
