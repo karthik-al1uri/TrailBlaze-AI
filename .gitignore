@@ -18,3 +18,4 @@ project-review-summary.md
 .DS_Store
 .vscode/
 .github/modernize/
+logs/
