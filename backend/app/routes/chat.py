@@ -89,6 +89,9 @@ async def chat(body: ChatRequest):
     if chat_history and chat_history[-1].get("role") == "user":
         chat_history = chat_history[:-1]
 
+    # Wait for the background warm-up (first chat after a cold start)
+    await ai_service.ensure_ai_ready()
+
     # Try live AI pipeline
     if ai_service._compiled_graph is not None:
         try:
