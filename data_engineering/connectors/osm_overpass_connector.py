@@ -27,6 +27,7 @@ from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import UpdateOne
 
+from data_engineering.connectors.centroids import centroid_upsert
 from data_engineering.connectors.mongo_guard import check_mongo_uri
 
 _env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
@@ -346,11 +347,7 @@ async def main(allow_remote: bool = False):
             {"$set": t},
             upsert=True,
         ))
-        centroid_ops.append(UpdateOne(
-            {"name": t["name"]},
-            {"$setOnInsert": {"name": t["name"], "lat": lat_val, "lng": lng_val}},
-            upsert=True,
-        ))
+        centroid_ops.append(centroid_upsert(t["name"], lat_val, lng_val, "OSM"))
 
         # Add to existing index so intra-batch dupes are caught
         existing_osm_ids.add(t["osm_id"])

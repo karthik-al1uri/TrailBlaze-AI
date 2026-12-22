@@ -35,7 +35,7 @@ python -m data_engineering.connectors.usfs_connector          # one loader on it
 
 Notes:
 - The loaders store coordinates only in `trail_centroids`; the `trails` documents get no `lat`/`lng`. That is why the FAISS metadata has empty coordinates (see the index facts below).
-- `trail_centroids` is keyed by name only, so a USFS, OSM or NPS trail with the same name as a COTREX trail overwrites that centroid.
+- `trail_centroids` has a unique index on `name`, and every reader looks centroids up by name. The loaders therefore only insert a centroid when none exists (`$setOnInsert`, `data_engineering/connectors/centroids.py`), tagged with `source`; an existing centroid (for example COTREX) is never overwritten. A USFS, OSM or NPS trail whose name matches an existing centroid shares that centroid's location.
 - Live sources change, so a fresh load will not reproduce the 3,220 / 1,009 / 160 counts exactly.
 - After loading, rebuild the index with `ai/rag/rebuild_index.py` only if you want the index to match the new data (it costs embedding calls).
 
