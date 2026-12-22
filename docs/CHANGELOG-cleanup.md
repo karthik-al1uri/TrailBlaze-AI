@@ -192,3 +192,30 @@ Note: with `OPENAI_API_KEY` empty, `scripts/start.sh` stops with "missing OPENAI
 Checks: tests against the local Docker MongoDB: **71 passed, 5 errors**. All 5 errors are in `backend/tests/test_e2e.py`: its `client` fixture calls `initialize_ai()` directly, and with an empty key `OpenAIEmbeddings` raises `Missing credentials`. Before, the placeholder key let the client build, so only 2 chat tests failed (401). The app itself still starts without a key (`main.py` catches the error and uses fallback answers). `npm run build`: see the commit message.
 
 Earlier entries in this file still mention `.env.example`; they describe history and were left as written.
+
+## Step 2B: full stack run locally (2026-12-21)
+
+Setup: local Docker MongoDB (`trailblaze`: 1,272 trails, 2,000 trailheads, 19,103 centroids, 284 reviews; COTREX only), real OpenAI, NPS, ORS and Unsplash keys in the root `.env`, `MONGO_URI` local.
+
+| Change | Why |
+|---|---|
+| `frontend/nextjs-app/package.json`: `@next/env` pinned at `15.5.14` (the version `next@15.5.14` already installed) | `next.config.ts` imports it directly; it was only present as a dependency of `next`. No installed version changed; the lockfile also dropped some `"peer": true` flags (npm metadata). |
+| `backend/app/routes/isochrone.py`: ORS URL `https://api.openrouteservice.org/v2/isochrones/...` → `https://api.heigit.org/openrouteservice/v2/isochrones/...` (also in `docs/architecture.md`) | The old host returned HTTP 410 (shut off 2026-09-28, per the owner). The new host returned 200 with a polygon. The circle fallback is unchanged. |
+
+Checks:
+- `npm run build`: passed.
+- pytest: **76 passed** (ai 16, backend 23, data_engineering 37), including the chat end-to-end tests now that a valid OpenAI key is present.
+- `scripts/start.sh`: backend and frontend up; `/health` 200; `/` 200; `/api/*` proxy 200.
+- Chat "easy hikes near Boulder with views": 200 in 4.5 s, route `trail`, 3 trail cards (all COTREX), quality check passed (answer names only retrieved trails).
+- Chat "What's the weather like for hiking in Estes Park tomorrow?": 200, route `national_park`, weather context from Open-Meteo, 3 NPS trail cards. The answer reports current conditions only, although the question asked about tomorrow.
+- `/api/weather?lat=…&lng=…`: 200. `/api/nps/alerts?park_code=romo`: 200, 0 alerts. `/api/isochrone/`: 200, real ORS polygon (`approximate: false`).
+- Mapbox token is rejected (401). The default base layer is OpenTopoMap; Mapbox is only an extra entry in the layer switcher, which would show blank tiles. TODO: verify in a browser.
+
+Found during the run (not fixed):
+- **Data gap.** FAISS holds 5,661 trails (1,272 COTREX, 3,220 USFS, 1,009 OSM, 160 NPS) but local MongoDB holds only the COTREX ones. Chat cards for USFS/OSM/NPS trails still render (they come from FAISS metadata), but the detail panel degrades: `/api/trails/crowd` and `/api/trails/seasonal` return 404 and `/api/trails/search` finds nothing; reviews, conditions and similar trails are empty.
+- **Geometry lookup for non-COTREX trails takes about 38 s** (`/api/geometry?names=COLUMBINE TRAIL`, live COTREX ArcGIS queries with 10 s timeouts). The backend returns 200, but the Next.js dev proxy gives up first (`socket hang up`), so the browser gets a 500.
+- **"trails near Leadville"** returned three unrelated USFS trails from other regions, and the answer says so. No FAISS document mentions Leadville, so the place-name rewrite has nothing to match.
+- FAISS metadata includes `lat`/`lng`; the earlier note that "index metadata has no coordinates" needs a recheck (TODO: verify how many are filled and whether the weather agent could use them).
+- The backend prints "FAISS index loaded" twice at startup (the double load listed under the unused-file cleanup).
+
+Where the other 4,389 trails came from (answers TODO 1 above): `usfs_connector.py`, `osm_overpass_connector.py` and `nps_rmnp_connector.py` in `data-engineering/connectors/`. They were added in `64461c5` (2026-03-29) and deleted in `f808c0a` (2026-04-07, "chore: cleanup duplicate files and pycache"), although no copy existed under `data_engineering/`. Each one fetches a live public API (USFS ArcGIS, OSM Overpass, NPS RMNP ArcGIS) and upserts into `trails` with `source` set. They can be restored with `git show f808c0a^:data-engineering/connectors/<file>`. They have not been run.
