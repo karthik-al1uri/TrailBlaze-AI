@@ -88,6 +88,18 @@ export function isNotFound(err: unknown): boolean {
   return err instanceof ApiError && err.status === 404;
 }
 
+/** The friendly `detail` of a 429 rate-limit response, or null for other statuses. */
+async function rateLimitDetail(res: Response): Promise<string | null> {
+  if (res.status !== 429) return null;
+  try {
+    const body = await res.json();
+    if (typeof body?.detail === "string" && body.detail) return body.detail;
+  } catch {
+    // fall through to the generic message
+  }
+  return "Too many AI requests right now. Please try again in a little while.";
+}
+
 export async function sendChat(
   query: string,
   sessionId?: string,
@@ -98,7 +110,11 @@ export async function sendChat(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query, session_id: sessionId, language }),
   });
-  if (!res.ok) throw new Error(`Chat failed: ${res.status}`);
+  if (!res.ok) {
+    const limited = await rateLimitDetail(res);
+    if (limited) throw new ApiError(limited, 429);
+    throw new ApiError(`Chat failed: ${res.status}`, res.status);
+  }
   return res.json();
 }
 
@@ -653,7 +669,10 @@ export async function generateItinerary(
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ days, difficulty, region, interests }),
     });
-    if (!res.ok) return { itinerary: "Failed to generate itinerary.", days };
+    if (!res.ok) {
+      const limited = await rateLimitDetail(res);
+      return { itinerary: limited ?? "Failed to generate itinerary.", days };
+    }
     return res.json();
   } catch {
     return { itinerary: "Network error generating itinerary.", days };
@@ -720,7 +739,7 @@ export async function fetchNarrative(
         season: season,
       }),
     });
-    if (!res.ok) return { narrative: "" };
+    if (!res.ok) return { narrative: (await rateLimitDetail(res)) ?? "" };
     return res.json();
   } catch {
     return { narrative: "" };

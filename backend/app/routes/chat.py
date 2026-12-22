@@ -6,11 +6,12 @@ over real MongoDB trail data, with mock fallback if AI service is unavailable.
 
 import logging
 
-from fastapi import APIRouter
+from fastapi import APIRouter, Depends
 
 from backend.app.models.chat import ChatRequest, ChatResponse, TrailReference
 from backend.app.routes.sessions import save_message
 from backend.app.database import get_db
+from backend.app.services.rate_limit import llm_rate_limit
 from backend.app.services import ai_service
 
 logger = logging.getLogger(__name__)
@@ -64,7 +65,7 @@ async def _ensure_session(session_id, db):
     return new_session.session_id
 
 
-@router.post("", response_model=ChatResponse)
+@router.post("", response_model=ChatResponse, dependencies=[Depends(llm_rate_limit("assistant"))])
 async def chat(body: ChatRequest):
     """
     Process a user chat query through the live LangGraph pipeline.
