@@ -37,17 +37,17 @@ This repository contains the COTREX ingestion pipeline. The USFS, NPS and OSM co
 These are the original design diagrams from Spring 2026. Each caption notes where the built system differs from the design.
 
 ### Diagram A: RAG application
-![RAG application flow](assets/Diagrams/RAG.drawio.png)
+![RAG application flow](docs/assets/Diagrams/RAG.drawio.png)
 
 Matches the code: LangGraph router, FAISS vector retrieval, weather agent, LLM answer. Differences: only OpenAI models are used (no Claude), and the API returns the answer, the referenced trails and a basic quality check, but no confidence score.
 
 ### Diagram B: Platform services
-![Platform services](assets/Diagrams/Pipeline%20Service.jpg)
+![Platform services](docs/assets/Diagrams/Pipeline%20Service.jpg)
 
 Differences: the web app is built on Leaflet (Mapbox is only an optional tile layer); there are no forum scrapers (reviews are synthetic); there is no auth service, only anonymous chat sessions; the backend runs on AWS ECS Fargate, not EC2 or Elastic Beanstalk; logging is CloudWatch via the ECS task definition, with no separate monitoring.
 
 ### Diagram C: Integrated system flow
-![Integrated system flow](assets/Diagrams/Final-Integration.drawio.png)
+![Integrated system flow](docs/assets/Diagrams/Final-Integration.drawio.png)
 
 Difference: only OpenAI models are used.
 
