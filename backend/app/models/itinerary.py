@@ -11,6 +11,7 @@ from pydantic import BaseModel, ConfigDict, Field
 class ItineraryTrail(BaseModel):
     """A trail entry within an itinerary."""
     name: str
+    trail_id: Optional[str] = None
     difficulty: Optional[str] = None
     length_miles: Optional[float] = None
     notes: Optional[str] = None

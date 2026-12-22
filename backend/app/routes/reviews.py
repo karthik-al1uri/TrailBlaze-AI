@@ -7,12 +7,14 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from backend.app.database import get_db
+from backend.app.services.trail_lookup import resolve_trail, trail_ref_filter
 
 router = APIRouter(prefix="/api/reviews", tags=["reviews"])
 
 
 class ReviewCreate(BaseModel):
     trail_name: str
+    trail_id: Optional[str] = None
     rating: int = Field(..., ge=1, le=5)
     title: Optional[str] = Field(None, max_length=80)
     body: Optional[str] = Field(None, max_length=500)
@@ -27,18 +29,8 @@ VALID_DIFFICULTY_FELT = [
 ]
 
 
-async def _fetch_sentiment_summary(db, trail_name: str):
-    trail_doc = await db.trails.find_one(
-        {"name": trail_name},
-        {"_id": 0, "sentiment_summary": 1},
-    )
-    if trail_doc and trail_doc.get("sentiment_summary"):
-        return trail_doc["sentiment_summary"]
-
-    trail_doc = await db.trails.find_one(
-        {"name": {"$regex": f"^{trail_name}$", "$options": "i"}},
-        {"_id": 0, "sentiment_summary": 1},
-    )
+async def _fetch_sentiment_summary(db, trail_ref: str):
+    trail_doc = await resolve_trail(db, trail_ref, {"_id": 0, "sentiment_summary": 1})
     return trail_doc.get("sentiment_summary") if trail_doc else None
 
 
@@ -50,6 +42,9 @@ async def submit_review(review: ReviewCreate):
             detail=f"difficulty_felt must be one of: {VALID_DIFFICULTY_FELT}",
         )
     db = get_db()
+    trail = await resolve_trail(
+        db, review.trail_id or review.trail_name, {"_id": 0, "trail_id": 1, "name": 1}
+    )
     doc = {
         "trail_name": review.trail_name,
         "rating": review.rating,
@@ -59,22 +54,24 @@ async def submit_review(review: ReviewCreate):
         "difficulty_felt": review.difficulty_felt or "",
         "reported_at": datetime.now(timezone.utc),
     }
+    if trail and trail.get("trail_id"):
+        doc["trail_id"] = trail["trail_id"]
     result = await db.reviews.insert_one(doc)
     doc["id"] = str(result.inserted_id)
     doc.pop("_id", None)
     return doc
 
 
-@router.get("/{trail_name}")
+@router.get("/{trail_ref}")
 async def get_reviews(
-    trail_name: str,
+    trail_ref: str,
     limit: int = Query(10, ge=1, le=50),
     sort: str = Query("newest"),
 ):
     db = get_db()
     sort_dir = -1 if sort == "newest" else 1
     reviews = (
-        await db.reviews.find({"trail_name": trail_name})
+        await db.reviews.find(await trail_ref_filter(db, trail_ref))
         .sort("reported_at", sort_dir)
         .limit(limit)
         .to_list(limit)
@@ -84,13 +81,13 @@ async def get_reviews(
     return reviews
 
 
-@router.get("/{trail_name}/summary")
-async def get_review_summary(trail_name: str):
+@router.get("/{trail_ref}/summary")
+async def get_review_summary(trail_ref: str):
     db = get_db()
     reviews = await db.reviews.find(
-        {"trail_name": trail_name}
+        await trail_ref_filter(db, trail_ref)
     ).to_list(None)
-    sentiment_summary = await _fetch_sentiment_summary(db, trail_name)
+    sentiment_summary = await _fetch_sentiment_summary(db, trail_ref)
 
     total = len(reviews)
     if total == 0:

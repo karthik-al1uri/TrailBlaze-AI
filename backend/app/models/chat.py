@@ -16,6 +16,8 @@ class ChatRequest(BaseModel):
 class TrailReference(BaseModel):
     """A trail referenced in the AI response."""
     name: str
+    trail_id: Optional[str] = None
+    source: Optional[str] = None
     difficulty: Optional[str] = None
     length_miles: Optional[float] = None
     location: Optional[str] = None
