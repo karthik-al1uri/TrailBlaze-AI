@@ -39,12 +39,12 @@ There are three requirements files, all with minimum versions only (nothing is p
 |---|---|---|
 | `ai/requirements.txt` | AI pipeline and its tests | LangChain, LangGraph, FAISS, OpenAI, pytest |
 | `backend/requirements.txt` | FastAPI backend and its tests | FastAPI, Uvicorn, Motor/PyMongo, httpx, pytest-asyncio |
-| `requirements-deploy.txt` | Docker image (`Dockerfile`) | union of the above minus test tools, plus extras |
+| `requirements-deploy.txt` | Docker image (`Dockerfile`) | union of the above minus test tools |
 
 Checked on 2026-12-19: installing `ai/` + `backend/` requirements together, or `requirements-deploy.txt` alone, gives no conflicts (`pip check` passes) and every shared package resolves to the same version. Known gaps:
-- `backend/app/config.py` imports `pydantic_settings` and several modules import `requests`, but `backend/requirements.txt` lists neither. They currently arrive as dependencies of `langchain-community`.
 - `data_engineering/pipeline/sentiment_analyzer.py` needs `transformers` (and a backend such as PyTorch), which no requirements file lists. Install it separately to run that script.
-- `requirements-deploy.txt` lists `rank-bm25` and `sentence-transformers` (which pulls in PyTorch), but no code imports them.
+
+Checked on 2026-12-21: a fresh virtual environment with only `requirements-deploy.txt` (plus `pytest` and `pytest-asyncio`) passes `pip check` and all of `backend/tests` and `ai/tests`, and contains no PyTorch.
 
 ## 3. Environment variables
 
@@ -54,6 +54,8 @@ There is exactly one env file: `.env` in the repository root. There is no templa
 |---|---|---|
 | `OPENAI_API_KEY` | yes for chat, previews, itineraries and index rebuilds; `scripts/start.sh` refuses to start without it | `backend/app/config.py`, LangChain/OpenAI clients, `routes/narrate.py`, `routes/itineraries.py`, `ai/rag/rebuild_index.py`, `ai/run_demo.py` |
 | `MONGO_URI` | yes (local default `mongodb://127.0.0.1:27017`, from `docker-compose.yml`) | `backend/app/config.py`, `backend/scripts/*`, `ai/rag/rebuild_index.py`, `data_engineering/connectors/mongo_loader.py`, `data_engineering/pipeline/sentiment_analyzer.py` |
+| `ATLAS_MONGO_URI` | no; not read by code yet (kept for the Cloud Run deploy) | nothing |
+| `ANTHROPIC_API_KEY` | no; not read by code yet | nothing |
 | `MONGO_DB_NAME` | no (default `trailblaze`) | `backend/app/config.py`, `backend/scripts/*`, `ai/rag/rebuild_index.py`, `sentiment_analyzer.py` |
 | `OPENAI_CHAT_MODEL` | no (default `gpt-4o-mini`) | `ai/langgraph/agents.py`, `routes/narrate.py`, `routes/itineraries.py` |
 | `OPENAI_EMBEDDING_MODEL` | no (default `text-embedding-3-small`; must match the model used to build `ai/index/`) | `backend/app/services/ai_service.py`, `ai/rag/rebuild_index.py`, `ai/vector_store/faiss_store.py` |
@@ -62,12 +64,11 @@ There is exactly one env file: `.env` in the repository root. There is no templa
 | `UNSPLASH_ACCESS_KEY` | no | `backend/scripts/cache_trail_photos.py` only |
 | `CORS_ORIGINS` | no (default `http://localhost:3000`, comma-separated) | `backend/app/config.py` |
 | `DEBUG` | no (default `false`) | `backend/app/config.py` |
-| `NEXT_PUBLIC_API_BASE_URL` | no (default `http://localhost:8000`) | `frontend/nextjs-app/next.config.ts` (`/api/*` rewrite), `src/lib/api.ts` |
+| `NEXT_PUBLIC_API_BASE_URL` | no (default `http://localhost:8000`) | `frontend/nextjs-app/next.config.ts` (`/api/*` rewrite) |
 | `NEXT_PUBLIC_MAPBOX_TOKEN` | no (when set, adds a Mapbox satellite layer) | `frontend/nextjs-app/src/components/TrailMap.tsx` |
 | `TEST_MONGO_URI` | no (default `mongodb://127.0.0.1:27017`; must be localhost) | `backend/conftest.py` |
 | `TEST_MONGO_DB_NAME` | no (default `trailblaze`) | `backend/conftest.py` |
 
-`next.config.ts` also sets `NEXT_PUBLIC_API_URL` from `NEXT_PUBLIC_API_BASE_URL`; don't put it in `.env`.
 
 ## 4. Frontend dependencies
 
@@ -169,13 +170,13 @@ pytest ai/tests backend/tests data_engineering/tests
 
 Optional settings: `TEST_MONGO_URI` (must point at localhost) and `TEST_MONGO_DB_NAME` (default `trailblaze`).
 
-76 tests in 11 files. Measured on 2026-12-19 against the local MongoDB above, without a working OpenAI key:
+93 tests in 15 files. Measured on 2026-12-21 against the local MongoDB above, with a valid OpenAI key:
 
 | Folder | Tests | Result |
 |---|---|---|
 | `ai/tests` | 16 | pass |
-| `data_engineering/tests` | 37 | pass (3 of them call the live COTREX API) |
-| `backend/tests` | 23 | 21 pass; 2 chat end-to-end tests fail without a valid `OPENAI_API_KEY`, because chat then returns the fallback answer |
+| `data_engineering/tests` | 54 | pass (3 call the live COTREX API; the USFS/OSM/NPS loader tests mock HTTP) |
+| `backend/tests` | 23 | pass. Without a valid `OPENAI_API_KEY` the 5 tests in `test_e2e.py` error at setup (empty key) or 2 chat tests fail (placeholder key) |
 
 The chat tests call OpenAI when a valid `OPENAI_API_KEY` is available (from the environment, or from the root `.env` through the app's own settings loading).
 

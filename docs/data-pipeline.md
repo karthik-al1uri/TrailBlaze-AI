@@ -31,7 +31,7 @@ python -m data_engineering.connectors.usfs_connector          # one loader on it
 |---|---|---|---|
 | NPS | NPS ArcGIS FeatureServer for RMNP trails and trailheads (`services1.arcgis.com`) | GET, 1,000 records per page, up to 3 attempts per page, 1 s between pages | upserts `trails` (by `name` + `source: "NPS"`) and `trail_centroids` (by `name`) |
 | USFS | Forest Service EDW `EDW_TrailNFSPublish_01` MapServer (`apps.fs.usda.gov`) | POST with a Colorado bounding box, 500 segments per page, 45 s timeout, 1 retry, 1 s between pages. Segments with the same name are merged | upserts `trails` (by `name` + `source: "USFS"`) and `trail_centroids` (by `name`) |
-| OSM | Overpass API (`overpass-api.de`, mirror `overpass.kumi.systems`) | one POST (120 s timeout), mirror on failure | deduplicates (exact name, fuzzy name match above 90%, within 0.5 miles of an existing centroid), then upserts `trails` and `trail_centroids` |
+| OSM | Overpass API (`overpass-api.de`, mirror `overpass.kumi.systems`) | one POST (120 s timeout), mirror on failure | deduplicates in three layers (same `osm_id`; same name with the centroid equal after rounding to 0.01°; name similarity above 85% within 0.05° of an existing trail), then upserts `trails` and `trail_centroids` |
 
 Notes:
 - The loaders store coordinates only in `trail_centroids`; the `trails` documents get no `lat`/`lng`. That is why the FAISS metadata has empty coordinates (see the index facts below).

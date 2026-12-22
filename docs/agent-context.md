@@ -368,11 +368,13 @@ pipeline/sentiment_analyzer.py   DistilBERT sentiment + themes → sentiment_sum
 datasets/                        6 JSON outputs (1,272 enriched COTREX trails)
 ```
 
-**Not in this repository** (TODO: verify where they live): the connectors
-that loaded USFS (3,220), NPS (160) and OSM (1,009) trails, described in
-earlier notes as `nps_rmnp_connector.py` (NPS ArcGIS REST),
+USFS (3,220), NPS (160) and OSM (1,009) loaders, restored in December 2026:
+`data_engineering/connectors/nps_rmnp_connector.py` (NPS ArcGIS REST),
 `usfs_connector.py` (USFS EDW API, POST + Colorado bbox, page size 500) and
-`osm_overpass_connector.py` (OSM Overpass, 3-layer dedup, mirror fallback).
+`osm_overpass_connector.py` (Overpass with mirror fallback; dedup by osm_id,
+name + rounded centroid, fuzzy name > 85% within 0.05°). Run them with
+`python -m data_engineering.load_all --sources nps,usfs,osm`; they refuse a
+non-local MONGO_URI unless `--allow-remote` is passed.
 
 Backend scripts: `backend/scripts/cache_trail_photos.py` (Unsplash, 15 nature
 queries, urban filter, 3 photos per trail), `cache_trail_centroids.py`,
@@ -392,7 +394,7 @@ bash scripts/start.sh     # starts both servers with health checks
 bash scripts/stop.sh      # stops both servers
 ```
 
-Logs: `logs/backend.log` | `logs/frontend.log`
+Logs: `logs/backend.log` | `logs/frontend.log` (git-ignored; created by `start.sh`)
 
 ### Quick fixes
 
@@ -407,7 +409,7 @@ Logs: `logs/backend.log` | `logs/frontend.log`
 ### Tests
 ```bash
 docker compose up -d --wait                            # local MongoDB 7.0
-pytest ai/tests backend/tests data_engineering/tests   # 76 tests, 11 files
+pytest ai/tests backend/tests data_engineering/tests   # 93 tests, 15 files
 ```
 Backend tests use only the local MongoDB via `TEST_MONGO_URI` (default
 `mongodb://127.0.0.1:27017`, enforced in `backend/conftest.py`); they need the
@@ -453,14 +455,14 @@ add each stage only if an evaluation shows a gain.
 - BM25 search: keywords over trail name/region/manager
 - Reciprocal rank fusion combines both lists
 - BM25 catches exact trail names; vectors catch semantic intent
-- `rank-bm25` is already in `requirements-deploy.txt`
+- add `rank-bm25` to the requirements when this is built
 
 **Stage 3: Cross-encoder reranking**
 - Model: `cross-encoder/ms-marco-MiniLM-L-6-v2` (about 80 MB, CPU)
 - Scores each (original query, trail text) pair
 - Reranks the fused top-20 → final top-5
 - Load the model once as a singleton, not per query
-- `sentence-transformers` is already in `requirements-deploy.txt`
+- add `sentence-transformers` when this is built (it pulls in PyTorch; check the image size)
 
 Planned signature:
 ```python
@@ -631,7 +633,7 @@ there is no badge on the pin icon itself. Refresh with
 
 ## NOT BUILDING (out of scope)
 
-- Native mobile app (an experimental, unmaintained Expo app exists in `mobile/`)
+- Native mobile app (an experimental Expo app was removed in December 2026; it is in git history)
 - User authentication / accounts with passwords
 - Push notifications
 - Offline map download
