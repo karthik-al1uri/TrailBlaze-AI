@@ -20,3 +20,6 @@ project-review-summary.md
 .github/modernize/
 logs/
 *.tsbuildinfo
+
+# Local backups (e.g. of ai/index/ before a rebuild)
+backups/
