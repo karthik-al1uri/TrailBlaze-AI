@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import dynamic from "next/dynamic";
 import ChatPanel from "@/components/ChatPanel";
 import TrailCards from "@/components/TrailCards";
@@ -13,6 +13,13 @@ import ItineraryBuilder from "@/components/ItineraryBuilder";
 import ConditionsFeed from "@/components/ConditionsFeed";
 
 const TrailMap = dynamic(() => import("@/components/TrailMap"), { ssr: false });
+
+function swapFavorite(cur: string[], oldId: string, newId: string): string[] {
+  if (!cur.includes(oldId)) return cur;
+  const next = cur.map((f) => (f === oldId ? newId : f)).filter((f, i, a) => a.indexOf(f) === i);
+  try { localStorage.setItem("trailblaze_favorites", JSON.stringify(next)); } catch {}
+  return next;
+}
 
 export default function Home() {
   const [highlightedTrails, setHighlightedTrails] = useState<TrailReference[]>([]);
@@ -98,6 +105,10 @@ export default function Home() {
     if (trailParam) {
       if (looksLikeTrailId(trailParam)) {
         fetchTrailById(trailParam).then((t) => {
+          if (t?.resolved_from && t.trail_id) {
+            setFavorites((cur) => swapFavorite(cur, trailParam, t.trail_id as string));
+            window.history.replaceState(null, "", `?trail=${encodeURIComponent(t.trail_id)}`);
+          }
           setSelectedTrail(t ?? { trail_id: trailParam, name: trailParam, review_count: 0 });
         });
       } else {
@@ -109,6 +120,22 @@ export default function Home() {
   const saveFavorites = (list: string[]) => {
     try { localStorage.setItem("trailblaze_favorites", JSON.stringify(list)); } catch {}
   };
+
+  // A trail id that changed server-side still resolves; swap it in the stored favorites.
+  const renameFavorite = (oldId: string, newId: string) => setFavorites((cur) => swapFavorite(cur, oldId, newId));
+
+  // Once per load: re-point saved favorites whose trail_id was reassigned.
+  const checkedAliases = useRef(false);
+  useEffect(() => {
+    if (!favoritesLoaded || checkedAliases.current) return;
+    checkedAliases.current = true;
+    favorites.filter(looksLikeTrailId).forEach((id) => {
+      fetchTrailById(id).then((t) => {
+        if (t?.resolved_from && t.trail_id && t.trail_id !== id) renameFavorite(id, t.trail_id);
+      });
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [favoritesLoaded]);
 
   // Migrate legacy name-based favorites to trail_ids once featured trails are loaded.
   // Names with no match stay as names so nothing is lost.

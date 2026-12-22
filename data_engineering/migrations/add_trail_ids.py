@@ -121,7 +121,8 @@ def run(db, sources=ALL_SOURCES, skip_fetch: bool = False) -> Dict:
     now = datetime.now(timezone.utc)
     sources = [s for s in ALL_SOURCES if s in set(sources)]
     trails = list(db.trails.find({}, {"name": 1, "source": 1, "feature_id": 1, "cotrex_fid": 1,
-                                      "osm_id": 1, "manager": 1, "trail_id": 1, "source_ids": 1}))
+                                      "osm_id": 1, "manager": 1, "trail_id": 1, "source_ids": 1,
+                                      "legacy_trail_ids": 1}))
     report: Dict = {"total_trails": len(trails), "pending": {}}
 
     # 1. fetch
@@ -138,12 +139,22 @@ def run(db, sources=ALL_SOURCES, skip_fetch: bool = False) -> Dict:
         db.trails.drop_index("trail_id_1")  # ids may be reassigned; recreate below
     ops = []
     from pymongo import UpdateOne
+    legacy_added = 0
     for d, tid, sids, _ in rows:
-        if d.get("trail_id") != tid or d.get("source_ids") != sids:
-            ops.append(UpdateOne({"_id": d["_id"]}, {"$set": {"trail_id": tid, "source_ids": sids}}))
+        old_id = d.get("trail_id")
+        if old_id != tid or d.get("source_ids") != sids:
+            upd = {"$set": {"trail_id": tid, "source_ids": sids}}
+            if old_id and old_id != tid:  # keep the previous id as an alias
+                upd["$addToSet"] = {"legacy_trail_ids": old_id}
+                legacy_added += 1
+            ops.append(UpdateOne({"_id": d["_id"]}, upd))
+        if tid in (d.get("legacy_trail_ids") or []):  # the current id is never an alias
+            ops.append(UpdateOne({"_id": d["_id"]}, {"$pull": {"legacy_trail_ids": tid}}))
     if ops:
-        db.trails.bulk_write(ops, ordered=False)
+        db.trails.bulk_write(ops, ordered=True)
     db.trails.create_index("trail_id", unique=True)
+    db.trails.create_index("legacy_trail_ids")
+    report["legacy_ids_added"] = legacy_added
     current_ids = {tid for _, tid, _, _ in rows}
 
     # 3. trail_locations
@@ -257,6 +268,7 @@ def format_report(r: Dict) -> str:
                    f"name_centroid={p['name_centroid']}) coverage={pct:.1f}% geometry={p['geometry']}")
     tot = r["total_trails"] or 1
     out.append(f"TOTAL locations={r['locations_total']} coverage={100 * r['locations_total'] / tot:.1f}%")
+    out.append(f"trail ids changed (legacy alias recorded): {r.get('legacy_ids_added', 0)}")
     out.append(f"old trail_geometry docs deleted: {r['geometry_old_deleted']}")
     for k, v in r["backfill"].items():
         out.append(f"backfill {k}: {v}")

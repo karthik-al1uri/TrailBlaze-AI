@@ -16,7 +16,7 @@ from backend.app.models.trail import (
 from backend.app.services.scoring import calculate_trailblaze_score
 from backend.app.services.crowd_predictor import predict_crowd, parse_target_date
 from backend.app.services.seasonal_analyzer import analyze_seasonal_scores
-from backend.app.services.trail_lookup import is_trail_id, resolve_trail, location_for, locations_for
+from backend.app.services.trail_lookup import find_by_trail_id, is_trail_id, resolve_trail, location_for, locations_for
 
 router = APIRouter(prefix="/api/trails", tags=["trails"])
 
@@ -50,6 +50,7 @@ class MapTrail(BaseModel):
 class TrailByIdResponse(TrailResponse):
     lat: Optional[float] = None
     lng: Optional[float] = None
+    resolved_from: Optional[str] = None  # set when the request used a legacy trail_id
 
 
 class MapTrailsResponse(BaseModel):
@@ -602,11 +603,13 @@ async def surprise_trail(
 async def get_trail_by_id(trail_id: str):
     """Get a single trail by its stable trail_id."""
     db = get_db()
-    trail = await db.trails.find_one({"trail_id": trail_id}, {"_id": 0})
+    trail = await find_by_trail_id(db, trail_id, {"_id": 0})
     if not trail:
         raise HTTPException(status_code=404, detail="Trail not found")
-    loc = await location_for(db, trail_id)
+    resolved_from = trail.pop("resolved_from", None)
+    loc = await location_for(db, trail.get("trail_id") or trail_id)
     out = TrailResponse(**_with_trailblaze_score(trail)).model_dump()
+    out["resolved_from"] = resolved_from
     out["lat"] = loc["lat"] if loc else None
     out["lng"] = loc["lng"] if loc else None
     return out
