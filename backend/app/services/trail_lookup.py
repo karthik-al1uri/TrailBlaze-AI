@@ -29,11 +29,27 @@ def _pick(docs: List[dict]) -> Optional[dict]:
     return min(docs, key=_rank) if docs else None
 
 
+async def find_by_trail_id(db, trail_id: str, projection: Optional[dict] = None) -> Optional[dict]:
+    """Exact trail_id match, else a trail that used `trail_id` earlier (legacy_trail_ids).
+
+    When an alias was used the returned doc also carries `resolved_from` (the
+    old id); it is added after the query, so any projection works.
+    """
+    proj = projection if projection is not None else {"_id": 0}
+    doc = await db.trails.find_one({"trail_id": trail_id}, proj)
+    if doc is not None:
+        return doc
+    doc = await db.trails.find_one({"legacy_trail_ids": trail_id}, proj)
+    if doc is not None:
+        doc["resolved_from"] = trail_id
+    return doc
+
+
 async def resolve_trail(db, ref: str, projection: Optional[dict] = None) -> Optional[dict]:
     """Return the trail doc for a trail_id or a name, or None."""
     proj = projection if projection is not None else {"_id": 0}
     if is_trail_id(ref):
-        return await db.trails.find_one({"trail_id": ref}, proj)
+        return await find_by_trail_id(db, ref, proj)
     docs = await db.trails.find({"name": ref}, proj).to_list(length=50)
     if not docs:
         docs = await db.trails.find(

@@ -100,6 +100,50 @@ async function rateLimitDetail(res: Response): Promise<string | null> {
   return "Too many AI requests right now. Please try again in a little while.";
 }
 
+export interface WarmupResult {
+  ready: boolean;
+  state?: string;
+}
+
+let warmupPromise: Promise<WarmupResult> | null = null;
+let warmupSettled = false;
+let warmupReady = false;
+
+/**
+ * Wake the backend AI stack once (cached). Never rejects: resolves to
+ * {ready:false} on error or timeout. Safe to call from anywhere, repeatedly.
+ */
+export function warmupAssistant(): Promise<WarmupResult> {
+  if (!warmupPromise) {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 30000);
+    warmupPromise = fetch(`${BASE}/api/warmup`, { signal: controller.signal, cache: "no-store" })
+      .then(async (res) => {
+        if (!res.ok) return { ready: false } as WarmupResult;
+        const body = await res.json();
+        return { ready: body?.ready === true, state: body?.state } as WarmupResult;
+      })
+      .catch(() => ({ ready: false }) as WarmupResult)
+      .then((result) => {
+        clearTimeout(timer);
+        warmupSettled = true;
+        warmupReady = result.ready;
+        return result;
+      });
+  }
+  return warmupPromise;
+}
+
+/** True once the warm-up call has resolved with ready:true. */
+export function isAssistantWarm(): boolean {
+  return warmupReady;
+}
+
+/** True while the warm-up call has been started but has not resolved yet. */
+export function isWarmupPending(): boolean {
+  return warmupPromise !== null && !warmupSettled;
+}
+
 export async function sendChat(
   query: string,
   sessionId?: string,
@@ -249,6 +293,7 @@ export async function fetchIsochrone(
 
 export interface MapTrail {
   trail_id?: string;
+  resolved_from?: string; // set by /by-id when the requested id was a legacy alias
   source?: string;
   name: string;
   difficulty?: string;

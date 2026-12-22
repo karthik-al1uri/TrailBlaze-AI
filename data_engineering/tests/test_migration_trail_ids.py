@@ -165,6 +165,7 @@ def test_usfs_id_change_on_rerun(db, fetchers, monkeypatch):
     mig.run(db)
     new = "usfs:1234"
     assert db.trails.find_one({"source": "USFS"})["trail_id"] == new
+    assert db.trails.find_one({"source": "USFS"})["legacy_trail_ids"] == [old]
     for c in (db.trail_locations, db.trail_geometry):
         assert c.count_documents({"trail_id": old}) == 0
         assert c.count_documents({"trail_id": new}) == 1
@@ -186,3 +187,26 @@ def test_backfill_clears_stale_id_when_ambiguous_or_unmatched(db, fetchers):
     mig.run(db)
     assert db.reviews.count_documents({"trail_id": {"$in": ["stale:1", "stale:2"]}}) == 0
     assert db.itineraries.count_documents({"trails.trail_id": {"$in": ["stale:1", "stale:2"]}}) == 0
+
+
+def test_legacy_trail_ids_recorded_kept_and_never_current(db, fetchers):
+    db.trails.update_one({"source": "USFS"}, {"$set": {"trail_id": "usfs:n-old-a"}})
+    db.trails.update_one({"feature_id": "101"}, {"$set": {"trail_id": "cotrex:wrong",
+                                                          "legacy_trail_ids": ["cotrex:older"]}})
+    db.trails.update_one({"osm_id": "555"}, {"$set": {"trail_id": "osm:555",
+                                                      "legacy_trail_ids": ["osm:555", "osm:x"]}})
+    db.trails.create_index("legacy_trail_ids")
+    rep = mig.run(db)
+    usfs = db.trails.find_one({"source": "USFS", "name": "Columbine Trail"})
+    assert usfs["trail_id"] == "usfs:1234" and usfs["legacy_trail_ids"] == ["usfs:n-old-a"]
+    cot = db.trails.find_one({"feature_id": "101"})
+    assert cot["trail_id"] == "cotrex:101"
+    assert cot["legacy_trail_ids"] == ["cotrex:older", "cotrex:wrong"]  # existing kept
+    osm = db.trails.find_one({"osm_id": "555"})
+    assert osm["legacy_trail_ids"] == ["osm:x"]  # current id removed
+    assert rep["legacy_ids_added"] == 2
+    snap = snapshot(db)
+    mig.run(db)
+    assert snapshot(db) == snap
+    for t in db.trails.find():
+        assert t["trail_id"] not in t.get("legacy_trail_ids", [])

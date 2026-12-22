@@ -14,7 +14,14 @@ refused.
 The database name: an exported MONGO_DB_NAME ending in `_ci` or `_test` (CI;
 seed it with `python -m backend.tests.fixtures.seed_ci`) wins over the root
 .env; if TEST_MONGO_DB_NAME is also exported and differs, the run fails. Else
-TEST_MONGO_DB_NAME (environment, then .env), else `trailblaze`.
+TEST_MONGO_DB_NAME (environment, then .env), else the throwaway default
+`trailblaze_test`. The dev database `trailblaze` (or any name not ending in
+`_ci`/`_test`) is refused unless TRAILBLAZE_TESTS_ALLOW_DEV_DB=1 is exported.
+
+The resolved throwaway database is seeded automatically (session fixture, same
+data as `backend.tests.fixtures.seed_ci`) when its `trails` collection is
+empty, so a plain `pytest backend/tests` works on a fresh machine. Seeding
+never touches a database that does not end in `_ci`/`_test`.
 
 Offline by default: every test not marked `live` runs with a fake chat model,
 deterministic fake embeddings and a fake `requests.get` (Open-Meteo, Nominatim),
@@ -47,14 +54,20 @@ TEST_MONGO_URI = _test_setting("TEST_MONGO_URI", "mongodb://127.0.0.1:27017")
 _THROWAWAY_SUFFIXES = ("_ci", "_test")
 
 
+DEFAULT_TEST_DB = "trailblaze_test"
+ALLOW_DEV_DB_VAR = "TRAILBLAZE_TESTS_ALLOW_DEV_DB"
+
+
 def resolve_db_name(environ, root_env) -> str:
     """Pick the test database name.
 
     Precedence: an exported MONGO_DB_NAME ending in `_ci`/`_test` (CI) beats
     everything from the root .env. If TEST_MONGO_DB_NAME is also exported and
     differs, fail fast. Otherwise TEST_MONGO_DB_NAME (environment, then .env),
-    else `trailblaze`. A MONGO_DB_NAME that is not throwaway-named is ignored,
-    so a stray value in a shell never points the tests at real data.
+    else `trailblaze_test`. A MONGO_DB_NAME that is not throwaway-named is
+    ignored, so a stray value in a shell never points the tests at real data.
+    A resolved name that is not throwaway-named (e.g. the dev database
+    `trailblaze`) is refused unless TRAILBLAZE_TESTS_ALLOW_DEV_DB=1.
     """
     explicit = environ.get("MONGO_DB_NAME", "")
     test_env = environ.get("TEST_MONGO_DB_NAME", "")
@@ -65,7 +78,16 @@ def resolve_db_name(environ, root_env) -> str:
                 f"TEST_MONGO_DB_NAME={test_env!r} are both set in the environment."
             )
         return explicit
-    return test_env or root_env.get("TEST_MONGO_DB_NAME") or "trailblaze"
+    name = test_env or root_env.get("TEST_MONGO_DB_NAME") or DEFAULT_TEST_DB
+    if not name.endswith(_THROWAWAY_SUFFIXES) and environ.get(ALLOW_DEV_DB_VAR) != "1":
+        raise pytest.UsageError(
+            f"Refusing to run backend tests against database {name!r}: the tests "
+            "write sessions, chat history and itineraries. Use a throwaway name "
+            "ending in '_test' or '_ci' (set or remove TEST_MONGO_DB_NAME, in "
+            f"the environment or the root .env; default {DEFAULT_TEST_DB!r}), or "
+            f"export {ALLOW_DEV_DB_VAR}=1 to deliberately use {name!r}."
+        )
+    return name
 
 
 TEST_MONGO_DB_NAME = resolve_db_name(os.environ, _root_env)
@@ -188,6 +210,24 @@ def _offline(request, monkeypatch):
         monkeypatch.setattr(requests, "get", _fake_requests_get)
     yield
     ai_service.reset_ai_state()
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _seed_test_db():
+    """Seed the throwaway test DB with the CI seed if its `trails` is empty."""
+    from pymongo import MongoClient
+
+    from backend.tests.fixtures import seed_ci
+
+    if not TEST_MONGO_DB_NAME.endswith(_THROWAWAY_SUFFIXES):
+        return  # explicit dev-DB opt-in: never seed it
+    client = MongoClient(TEST_MONGO_URI, serverSelectionTimeoutMS=5000)
+    try:
+        empty = client[TEST_MONGO_DB_NAME]["trails"].count_documents({}, limit=1) == 0
+    finally:
+        client.close()
+    if empty:
+        seed_ci.seed(TEST_MONGO_URI, TEST_MONGO_DB_NAME)
 
 
 @pytest.fixture(autouse=True)
