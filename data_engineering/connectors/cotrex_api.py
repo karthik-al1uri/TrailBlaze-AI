@@ -26,7 +26,6 @@ BASE_URL = (
 )
 
 LAYER_TRAILHEADS = 0
-LAYER_DESIGNATED_TRAILS = 1
 LAYER_ALL_TRAILS = 2
 
 # Fields we care about for trails

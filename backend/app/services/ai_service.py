@@ -6,10 +6,8 @@ through the full LangGraph orchestration (router → retriever → weather → s
 
 import os
 import logging
-import pickle
 from typing import Dict, Any, Optional, List
 
-import faiss
 from langchain_core.documents import Document
 from langchain_openai import OpenAIEmbeddings
 from langchain_community.vectorstores import FAISS
@@ -25,32 +23,11 @@ logger = logging.getLogger(__name__)
 _faiss_index: Optional[FAISS] = None
 _compiled_graph = None
 
-INDEX_PATH = "ai/index/index.faiss"
-PKL_PATH   = "ai/index/index.pkl"
-
 
 def _get_embeddings() -> OpenAIEmbeddings:
     """Return OpenAI embeddings instance."""
     model = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
     return OpenAIEmbeddings(model=model)
-
-
-def load_faiss_index():
-    """Load existing FAISS index from disk. Never rebuild automatically."""
-    if os.path.exists(INDEX_PATH) and os.path.exists(PKL_PATH):
-        index = faiss.read_index(INDEX_PATH)
-        with open(PKL_PATH, "rb") as f:
-            metadata = pickle.load(f)
-        print(f"FAISS index loaded: {index.ntotal} vectors")
-        return index, metadata
-    else:
-        print("WARNING: FAISS index not found.")
-        print("Run: python -m ai.rag.rebuild_index")
-        return None, []
-
-
-# Call this ONCE at module load — never rebuild automatically
-faiss_index, trail_metadata = load_faiss_index()
 
 
 def _trail_to_text(trail: Dict[str, Any]) -> str:

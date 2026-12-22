@@ -216,10 +216,6 @@ async def get_gpx_export(
     if not geom or not geom.coordinates:
         raise HTTPException(status_code=404, detail="Trail geometry not found")
 
-    # Build elevation profile for GPX
-    elev_profile = await _fetch_elevation_profile(geom.coordinates)
-    elev_map = {(ep.distance_mi): ep.elev_ft for ep in elev_profile}
-
     # Build GPX XML
     trkpts = []
     for coord in geom.coordinates:
