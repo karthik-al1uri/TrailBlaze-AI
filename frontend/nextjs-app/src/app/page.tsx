@@ -7,7 +7,7 @@ import TrailCards from "@/components/TrailCards";
 import TrailDetail from "@/components/TrailDetail";
 import ClusterDrawer from "@/components/ClusterDrawer";
 import { MessageSquare, X, Mountain, Search, Car, Loader2, Settings, Heart, Map, Moon, Sun, GitCompare, CalendarDays, Activity, Share2 } from "lucide-react";
-import { fetchFeaturedTrails, fetchTrailsByRegion, fetchIsochrone, fetchSurpriseTrail, fetchTrailById, trailRef, looksLikeTrailId, type TrailReference, type MapTrail, type IsochroneResponse } from "@/lib/api";
+import { warmupAssistant, fetchFeaturedTrails, fetchTrailsByRegion, fetchIsochrone, fetchSurpriseTrail, fetchTrailById, trailRef, looksLikeTrailId, type TrailReference, type MapTrail, type IsochroneResponse } from "@/lib/api";
 import TrailComparison from "@/components/TrailComparison";
 import ItineraryBuilder from "@/components/ItineraryBuilder";
 import ConditionsFeed from "@/components/ConditionsFeed";
@@ -71,6 +71,11 @@ export default function Home() {
 
   // Share toast
   const [shareToast, setShareToast] = useState(false);
+
+  // Fire-and-forget: wake the AI backend while the user looks around.
+  useEffect(() => {
+    void warmupAssistant();
+  }, []);
 
   useEffect(() => {
     try {

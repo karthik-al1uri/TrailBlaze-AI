@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Send, Mountain, Bot, User, Calendar, Mic, MicOff, Globe } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import { sendChat, generateItinerary, ApiError, type ChatResponse, type TrailReference } from "@/lib/api";
+import { sendChat, isWarmupPending, warmupAssistant, generateItinerary, ApiError, type ChatResponse, type TrailReference } from "@/lib/api";
 
 interface Message {
   role: "user" | "assistant";
@@ -45,6 +45,7 @@ export default function ChatPanel({
   ]);
   const [input, setInput] = useState("");
   const [isLoading, setIsLoading] = useState(false);
+  const [waking, setWaking] = useState(false);
   const [itineraryLoading, setItineraryLoading] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [chatLang, setChatLang] = useState<"en" | "es">("en");
@@ -63,6 +64,10 @@ export default function ChatPanel({
     setInput("");
     setMessages((prev) => [...prev, { role: "user", content: query }]);
     setIsLoading(true);
+    if (isWarmupPending()) {
+      setWaking(true);
+      void warmupAssistant().then(() => setWaking(false));
+    }
 
     try {
       const res: ChatResponse = await sendChat(query, sessionId, chatLang);
@@ -101,6 +106,7 @@ export default function ChatPanel({
       ]);
     } finally {
       setIsLoading(false);
+      setWaking(false);
       inputRef.current?.focus();
     }
   };
@@ -164,7 +170,8 @@ export default function ChatPanel({
             <div className="w-7 h-7 rounded-full bg-emerald-100 flex items-center justify-center shrink-0">
               <Bot className="w-3.5 h-3.5 text-emerald-700" />
             </div>
-            <div className="bg-gray-100 rounded-2xl rounded-bl-md px-4 py-3 flex gap-1">
+            <div className="bg-gray-100 rounded-2xl rounded-bl-md px-4 py-3 flex gap-1 items-center">
+              {waking && <span className="text-sm text-gray-600 mr-1">Waking up the assistant…</span>}
               <span className="typing-dot w-2 h-2 bg-gray-400 rounded-full inline-block" />
               <span className="typing-dot w-2 h-2 bg-gray-400 rounded-full inline-block" />
               <span className="typing-dot w-2 h-2 bg-gray-400 rounded-full inline-block" />
