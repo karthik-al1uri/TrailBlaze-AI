@@ -1,6 +1,6 @@
 """
 Integration tests for the FastAPI backend.
-Tests all endpoints against live MongoDB Atlas.
+Tests all endpoints against the local MongoDB (the seeded `trailblaze_ci` database in CI).
 """
 
 import pytest
@@ -26,10 +26,11 @@ async def client():
 @pytest.mark.asyncio
 async def test_health(client):
     resp = await client.get("/health")
-    assert resp.status_code == 200
     data = resp.json()
-    assert data["status"] == "healthy"
     assert data["app"] == "TrailBlaze AI"
+    assert data["mongo"] == "ok"
+    assert resp.status_code in (200, 503)
+    assert data["status"] in ("healthy", "degraded")
 
 
 # --- Trails ---

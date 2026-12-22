@@ -1,6 +1,5 @@
 .env
 .env.*
-!.env.example
 .next/
 node_modules/
 *.log
@@ -10,3 +9,20 @@ __pycache__/
 venv/
 dist/
 build/
+
+# Private planning notes (never commit: public repo)
+context-summary.md
+project-review-summary.md
+
+# OS / editor / IDE-tool files
+.DS_Store
+.vscode/
+.github/modernize/
+logs/
+*.tsbuildinfo
+
+# Local backups (e.g. of ai/index/ before a rebuild)
+backups/
+
+# Vercel CLI link (project/org ids)
+.vercel/

@@ -11,13 +11,13 @@ from dotenv import load_dotenv
 import os
 from pathlib import Path
 
-# Load env
+# Load env (never override variables already set, e.g. a local MONGO_URI)
 for candidate in [
-    Path(__file__).resolve().parent.parent.parent / "ai" / ".env",
-    Path.cwd() / "ai" / ".env",
+    Path(__file__).resolve().parent.parent.parent / ".env",
+    Path.cwd() / ".env",
 ]:
     if candidate.is_file():
-        load_dotenv(candidate, override=True)
+        load_dotenv(candidate)
         break
 
 MONGO_URI = os.getenv("MONGO_URI")

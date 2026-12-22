@@ -7,7 +7,7 @@ import TrailCards from "@/components/TrailCards";
 import TrailDetail from "@/components/TrailDetail";
 import ClusterDrawer from "@/components/ClusterDrawer";
 import { MessageSquare, X, Mountain, Search, Car, Loader2, Settings, Heart, Map, Moon, Sun, GitCompare, CalendarDays, Activity, Share2 } from "lucide-react";
-import { fetchFeaturedTrails, fetchTrailsByRegion, fetchIsochrone, fetchSurpriseTrail, type TrailReference, type MapTrail, type IsochroneResponse } from "@/lib/api";
+import { fetchFeaturedTrails, fetchTrailsByRegion, fetchIsochrone, fetchSurpriseTrail, fetchTrailById, trailRef, looksLikeTrailId, type TrailReference, type MapTrail, type IsochroneResponse } from "@/lib/api";
 import TrailComparison from "@/components/TrailComparison";
 import ItineraryBuilder from "@/components/ItineraryBuilder";
 import ConditionsFeed from "@/components/ConditionsFeed";
@@ -52,6 +52,7 @@ export default function Home() {
 
   // Favorites state
   const [favorites, setFavorites] = useState<string[]>([]);
+  const [favoritesLoaded, setFavoritesLoaded] = useState(false);
   const [showFavoritesOnly, setShowFavoritesOnly] = useState(false);
   const [surpriseLoading, setSurpriseLoading] = useState(false);
 
@@ -74,19 +75,60 @@ export default function Home() {
   useEffect(() => {
     try {
       const saved = localStorage.getItem("trailblaze_favorites");
-      if (saved) setFavorites(JSON.parse(saved));
+      const parsed = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(parsed)) {
+        setFavorites(parsed.filter((x): x is string => typeof x === "string"));
+      }
     } catch {}
-    setChatSeen(!!localStorage.getItem("chat_seen"));
-    // Dark mode persisted preference
-    const dm = localStorage.getItem("trailblaze_dark");
-    if (dm === "1") setDarkMode(true);
-    // Deep-link: ?trail=Bear+Peak
+    setFavoritesLoaded(true);
+    try {
+      setChatSeen(!!localStorage.getItem("chat_seen"));
+      // Dark mode persisted preference
+      const dm = localStorage.getItem("trailblaze_dark");
+      if (dm === "1") setDarkMode(true);
+    } catch {}
+    // Deep-link: ?trail=<trail_id> or legacy ?trail=<name>
     const params = new URLSearchParams(window.location.search);
     const trailParam = params.get("trail");
     if (trailParam) {
-      setSelectedTrail({ name: trailParam, review_count: 0 });
+      if (looksLikeTrailId(trailParam)) {
+        fetchTrailById(trailParam).then((t) => {
+          setSelectedTrail(t ?? { trail_id: trailParam, name: trailParam, review_count: 0 });
+        });
+      } else {
+        setSelectedTrail({ name: trailParam, review_count: 0 });
+      }
     }
   }, []);
+
+  const saveFavorites = (list: string[]) => {
+    try { localStorage.setItem("trailblaze_favorites", JSON.stringify(list)); } catch {}
+  };
+
+  // Migrate legacy name-based favorites to trail_ids once featured trails are loaded.
+  // Names with no match stay as names so nothing is lost.
+  useEffect(() => {
+    if (!favoritesLoaded || featuredTrails.length === 0) return;
+    const legacy = favorites.filter((f) => !looksLikeTrailId(f));
+    if (legacy.length === 0) return;
+    const byName: Record<string, string> = Object.create(null);
+    featuredTrails.forEach((t) => {
+      if (t.trail_id) byName[t.name.toLowerCase()] = t.trail_id;
+    });
+    let changed = false;
+    const next: string[] = [];
+    favorites.forEach((f) => {
+      const id = looksLikeTrailId(f) ? undefined : byName[f.toLowerCase()];
+      const out = id ?? f;
+      if (id) changed = true;
+      if (!next.includes(out)) next.push(out);
+      else changed = true;
+    });
+    if (changed) {
+      setFavorites(next);
+      saveFavorites(next);
+    }
+  }, [featuredTrails, favoritesLoaded, favorites]);
 
   const handleOpenChat = () => {
     setChatOpen(true);
@@ -94,13 +136,20 @@ export default function Home() {
     localStorage.setItem("chat_seen", "1");
   };
 
-  const toggleFavorite = (name: string) => {
+  // ref is a trail_id (or a name for trails without one); name lets us also drop a legacy name entry.
+  const toggleFavorite = (ref: string, name?: string) => {
     setFavorites((prev) => {
-      const next = prev.includes(name) ? prev.filter((n) => n !== name) : [...prev, name];
-      try { localStorage.setItem("trailblaze_favorites", JSON.stringify(next)); } catch {}
+      const isFav = prev.includes(ref) || (!!name && prev.includes(name));
+      const next = isFav
+        ? prev.filter((n) => n !== ref && n !== name)
+        : [...prev, ref];
+      saveFavorites(next);
       return next;
     });
   };
+
+  const isFavoriteTrail = (t: { trail_id?: string; name: string }) =>
+    favorites.includes(trailRef(t)) || favorites.includes(t.name);
 
   // Load fitness profile from localStorage on mount
   useEffect(() => {
@@ -220,7 +269,7 @@ export default function Home() {
   };
 
   const handleShare = (trail: MapTrail) => {
-    const url = `${window.location.origin}${window.location.pathname}?trail=${encodeURIComponent(trail.name)}`;
+    const url = `${window.location.origin}${window.location.pathname}?trail=${encodeURIComponent(trailRef(trail))}`;
     navigator.clipboard.writeText(url).then(() => {
       setShareToast(true);
       setTimeout(() => setShareToast(false), 2500);
@@ -229,15 +278,15 @@ export default function Home() {
 
   const addToCompare = (trail: MapTrail) => {
     setCompareTrails((prev) => {
-      if (prev.find((t) => t.name === trail.name) || prev.length >= 4) return prev;
+      if (prev.find((t) => trailRef(t) === trailRef(trail)) || prev.length >= 4) return prev;
       return [...prev, trail];
     });
     setCompareOpen(true);
   };
 
-  const removeFromCompare = (name: string) => {
+  const removeFromCompare = (ref: string) => {
     setCompareTrails((prev) => {
-      const next = prev.filter((t) => t.name !== name);
+      const next = prev.filter((t) => trailRef(t) !== ref);
       if (!next.length) setCompareOpen(false);
       return next;
     });
@@ -265,13 +314,21 @@ export default function Home() {
 
   // When a trail card in the sidebar is clicked
   const handleCardClick = useCallback((trail: TrailReference) => {
-    const mapTrail = featuredTrails.find(
-      (ft) => ft.name.toLowerCase() === trail.name.toLowerCase()
-    );
+    const mapTrail =
+      (trail.trail_id
+        ? featuredTrails.find((ft) => ft.trail_id === trail.trail_id)
+        : undefined) ??
+      (trail.trail_id
+        ? undefined
+        : featuredTrails.find(
+            (ft) => ft.name.toLowerCase() === trail.name.toLowerCase()
+          ));
     if (mapTrail) {
       setSelectedTrail(mapTrail);
     } else {
       setSelectedTrail({
+        trail_id: trail.trail_id,
+        source: trail.source,
         name: trail.name,
         difficulty: trail.difficulty,
         length_miles: trail.length_miles,
@@ -317,6 +374,8 @@ export default function Home() {
           200
         );
         setFeaturedTrails(trails.map((t) => ({
+          trail_id: t.trail_id,
+          source: t.source,
           name: t.name,
           difficulty: t.difficulty,
           length_miles: t.length_miles,
@@ -344,7 +403,7 @@ export default function Home() {
   const baseTrails = filteredByIsochrone ?? featuredTrails;
 
   const favFiltered = showFavoritesOnly
-    ? baseTrails.filter((t) => favorites.includes(t.name))
+    ? baseTrails.filter((t) => isFavoriteTrail(t))
     : baseTrails;
 
   const sidebarTrails = clusterTrails
@@ -458,7 +517,15 @@ export default function Home() {
           </button>
           {conditionsOpen && (
             <ConditionsFeed
-              onTrailClick={(name) => handleCardClick({ name })}
+              onTrailClick={(ref) => {
+                if (looksLikeTrailId(ref)) {
+                  fetchTrailById(ref).then((t) =>
+                    setSelectedTrail(t ?? { trail_id: ref, name: ref, review_count: 0 })
+                  );
+                } else {
+                  handleCardClick({ name: ref });
+                }
+              }}
             />
           )}
         </div>
@@ -601,6 +668,8 @@ export default function Home() {
           )}
           <TrailCards
             trails={sidebarTrails.map((t) => ({
+              trail_id: t.trail_id,
+              source: t.source,
               name: t.name,
               difficulty: t.difficulty,
               length_miles: t.length_miles,
@@ -638,11 +707,11 @@ export default function Home() {
           trail={selectedTrail}
           onClose={() => setSelectedTrail(null)}
           onTrailClick={(t) => setSelectedTrail(t)}
-          isFavorite={favorites.includes(selectedTrail.name)}
-          onToggleFavorite={() => toggleFavorite(selectedTrail.name)}
+          isFavorite={isFavoriteTrail(selectedTrail)}
+          onToggleFavorite={() => toggleFavorite(trailRef(selectedTrail), selectedTrail.name)}
           onShare={() => handleShare(selectedTrail)}
           onCompare={() => addToCompare(selectedTrail)}
-          isComparing={compareTrails.some((t) => t.name === selectedTrail.name)}
+          isComparing={compareTrails.some((t) => trailRef(t) === trailRef(selectedTrail))}
         />
       )}
 

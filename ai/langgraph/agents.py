@@ -100,28 +100,57 @@ def vector_agent(state: TrailBlazeState, faiss_index) -> Dict[str, Any]:
     Uses location-aware filtering when the user mentions a specific Colorado area.
     Passes source_filter/region_filter from state when set by router.
     """
-    from ai.rag.retriever import retrieve_context, format_context
+    from ai.rag.retriever import retrieve_context, retrieve_near, format_context
     from ai.services.geography import resolve_location_managers
+    from ai.services.geocode import extract_place, geocode
 
     source_filter = state.get("source_filter")
     region_filter = state.get("region_filter")
+    query = state["user_query"]
+    extra: Dict[str, Any] = {}
+    docs = None
+    notice = ""
 
-    # If router set explicit filters (e.g. national_park), use those
-    if source_filter or region_filter:
-        docs = retrieve_context(
-            faiss_index, state["user_query"], top_k=3,
-            source_filter=source_filter,
-            region_filter=region_filter,
+    # Place-aware path: geocode the named place and restrict to nearby trails
+    place = extract_place(query)
+    coords = geocode(place) if place else None
+    if coords:
+        docs = retrieve_near(
+            faiss_index, query, coords, radius_mi=25, pool=50, top_k=3,
+            place_name=place.title(),
+            filters={"source_filter": source_filter, "region_filter": region_filter},
         )
-    else:
-        # Existing location_managers path
-        location_managers = resolve_location_managers(state["user_query"])
-        docs = retrieve_context(
-            faiss_index, state["user_query"], top_k=3,
-            location_managers=location_managers if location_managers else None,
-        )
-    context = format_context(docs)
-    return {"retrieved_docs": docs, "trail_context": context}
+        extra = {"place_name": place, "place_coords": coords}
+        if docs:
+            radius = docs[0].metadata.get("place_radius_mi", 25)
+            extra["place_radius_mi"] = radius
+            extra["place_no_nearby"] = False
+            notice = f"Trails below are within {radius:g} miles of {place.title()}.\n\n"
+        else:
+            docs = None
+            extra["place_no_nearby"] = True
+            notice = (
+                f"No trails were found near {place.title()}; "
+                "the trails below are general matches elsewhere.\n\n"
+            )
+
+    if docs is None:
+        # If router set explicit filters (e.g. national_park), use those
+        if source_filter or region_filter:
+            docs = retrieve_context(
+                faiss_index, query, top_k=3,
+                source_filter=source_filter,
+                region_filter=region_filter,
+            )
+        else:
+            # Existing location_managers path
+            location_managers = resolve_location_managers(query)
+            docs = retrieve_context(
+                faiss_index, query, top_k=3,
+                location_managers=location_managers if location_managers else None,
+            )
+    context = notice + format_context(docs)
+    return {"retrieved_docs": docs, "trail_context": context, **extra}
 
 
 # ---------------------------------------------------------------------------
@@ -142,7 +171,12 @@ def weather_agent(state: TrailBlazeState) -> Dict[str, Any]:
     location_name = "Central Colorado"
     lat, lng = None, None
     docs = state.get("retrieved_docs", [])
-    if docs:
+    place_coords = state.get("place_coords")
+    if place_coords:
+        lat, lng = place_coords
+        location_name = (state.get("place_name") or "trail area").title()
+        weather_data = fetch_weather_by_coords(lat, lng, location_name)
+    elif docs:
         for doc in docs:
             lat = doc.metadata.get("lat")
             lng = doc.metadata.get("lng")
@@ -242,7 +276,9 @@ def synthesizer_agent(state: TrailBlazeState) -> Dict[str, Any]:
             "4. If the retrieved trails don't match what the user asked for (e.g. they asked "
             "for Rocky Mountain National Park but the trails are elsewhere), be honest: "
             "'I found these trails in [actual location] — our database may not have trails "
-            "in [requested area] yet.'\n"
+            "in [requested area] yet.' "
+            "Exception: when a trail's Location line says 'N mi from <place>', it IS near that place; "
+            "never claim the database lacks trails there.\n"
             "5. WEATHER-AWARE RECOMMENDATIONS (CRITICAL):\n"
             "   - If weather context shows snow, freezing temperatures (<32°F), "
             "active thunderstorms, or dangerous conditions in an area, you MUST:\n"

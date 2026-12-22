@@ -33,6 +33,12 @@ class TrailBlazeState(TypedDict):
     source_filter: Optional[List[str]]
     region_filter: Optional[str]
 
+    # Place-aware retrieval ("trails near Leadville")
+    place_name: Optional[str]
+    place_coords: Optional[tuple]
+    place_radius_mi: Optional[float]
+    place_no_nearby: bool
+
     # Response language: "en" or "es"
     language: str
 

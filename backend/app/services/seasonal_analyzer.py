@@ -1,7 +1,7 @@
 """Seasonal heatmap analysis service."""
 
 from datetime import date
-from typing import Any, Dict
+from typing import Any, Dict, Optional
 
 import requests
 
@@ -80,7 +80,9 @@ def _apply_review_seasonality(monthly_scores: Dict[int, int], review_month_count
     return adjusted
 
 
-async def analyze_seasonal_scores(db, trail_name: str, lat: float, lng: float) -> Dict[str, Any]:
+async def analyze_seasonal_scores(
+    db, trail_name: str, lat: float, lng: float, trail_id: Optional[str] = None
+) -> Dict[str, Any]:
     weather_monthly = _fetch_weather_monthly(lat, lng, year=date.today().year - 1)
 
     base_scores: Dict[int, int] = {}
@@ -89,8 +91,15 @@ async def analyze_seasonal_scores(db, trail_name: str, lat: float, lng: float) -
         base_scores[month] = _month_score(w["temp_f"], w["precip_in"])
 
     review_counts: Dict[int, int] = {}
+    if trail_id:
+        who: Dict[str, Any] = {"$or": [
+            {"trail_id": trail_id},
+            {"trail_name": trail_name, "trail_id": {"$exists": False}},
+        ]}
+    else:
+        who = {"trail_name": trail_name}
     review_cursor = db.reviews.find(
-        {"trail_name": trail_name, "hike_date": {"$type": "string", "$ne": ""}},
+        {**who, "hike_date": {"$type": "string", "$ne": ""}},
         {"_id": 0, "hike_date": 1},
     )
     reviews = await review_cursor.to_list(length=None)

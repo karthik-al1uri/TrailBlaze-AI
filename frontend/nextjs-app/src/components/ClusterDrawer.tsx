@@ -55,7 +55,7 @@ export default function ClusterDrawer({
                 : "text-amber-400";
           return (
             <button
-              key={`${trail.name}-${i}`}
+              key={`${trail.trail_id ?? trail.name}-${i}`}
               onClick={() => {
                 onTrailSelect(trail);
                 onClose();

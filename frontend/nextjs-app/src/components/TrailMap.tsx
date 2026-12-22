@@ -6,6 +6,8 @@ import "leaflet.markercluster";
 import { Loader2 } from "lucide-react";
 import {
   fetchGeometry,
+  geometryPaths,
+  isNotFound,
   type TrailReference,
   type MapTrail,
 } from "@/lib/api";
@@ -114,6 +116,7 @@ export default function TrailMap({
   const layerControlRef = useRef<L.Control.Layers | null>(null);
   const isoLayerRef = useRef<L.GeoJSON | null>(null);
   const [loading, setLoading] = useState(false);
+  const [routeNotice, setRouteNotice] = useState<string | null>(null);
   const [mapAttribution, setMapAttribution] = useState("© OpenTopoMap contributors");
 
   // Initialize map
@@ -174,7 +177,7 @@ export default function TrailMap({
     );
 
     // Fire Risk — NIFC Active Fire Perimeters WMS
-    const fireRisk = (L as any).tileLayer.wms(
+    const fireRisk = (L.tileLayer as unknown as { wms: typeof L.tileLayer.wms }).wms(
       "https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/NIFC_Perimeters_YearToDate/FeatureServer/0/query",
       {
         layers: "0",
@@ -215,7 +218,7 @@ export default function TrailMap({
 
     // Dynamic attribution
     m.on("baselayerchange", (e: L.LayersControlEvent) => {
-      setMapAttribution((e as any).layer?.options?.attribution || "");
+      setMapAttribution((e.layer as L.TileLayer | undefined)?.options?.attribution || "");
     });
 
     mapRef.current = m;
@@ -288,14 +291,14 @@ export default function TrailMap({
     });
 
     // When a cluster is clicked, show drawer for small clusters (≤5), otherwise zoom
-    cluster.on("clusterclick", (e: any) => {
+    cluster.on("clusterclick", (e: L.LeafletEvent & { layer: L.MarkerCluster; originalEvent?: Event }) => {
       const childMarkers = e.layer.getAllChildMarkers();
       const seen = new Set<string>();
       const clusterTrails: MapTrail[] = [];
       childMarkers.forEach((marker: L.Marker) => {
         const t = trailByMarkerRef.current.get(marker);
-        if (t && !seen.has(t.name)) {
-          seen.add(t.name);
+        if (t && !seen.has(t.trail_id ?? t.name)) {
+          seen.add(t.trail_id ?? t.name);
           clusterTrails.push(t);
         }
       });
@@ -313,7 +316,7 @@ export default function TrailMap({
       const marker = L.marker([trail.lat, trail.lng], {
         icon: createTrailIcon(),
         trailData: trail,
-      } as any);
+      } as L.MarkerOptions);
 
       // Store trail reference for cluster click
       trailByMarkerRef.current.set(marker, trail);
@@ -411,45 +414,52 @@ export default function TrailMap({
     routeLayersRef.current.forEach((l) => l.remove());
     routeLayersRef.current = [];
 
+    setRouteNotice(null);
     if (!selectedTrail) return;
 
+    let cancelled = false;
     setLoading(true);
-    fetchGeometry([selectedTrail.name])
+    fetchGeometry([selectedTrail])
       .then((data) => {
-        if (!mapRef.current) return;
+        if (cancelled || !mapRef.current) return;
         const trail = data.trails[0];
-        if (!trail?.coordinates?.length) return;
+        const paths = trail ? geometryPaths(trail) : [];
+        if (!paths.length) {
+          setRouteNotice("No mapped route for this trail yet.");
+          return;
+        }
 
         const color = getDiffColor(selectedTrail.difficulty);
-        const latlngs: [number, number][] = trail.coordinates.map(
-          (c) => [c[1], c[0]] as [number, number]
+        const pathLatLngs: [number, number][][] = paths.map((p) =>
+          p.map((c) => [c[1], c[0]] as [number, number])
         );
+        const longest = pathLatLngs.reduce((a, b) => (b.length > a.length ? b : a));
 
-        // Route outline + line
-        const outline = L.polyline(latlngs, { color: "white", weight: 8, opacity: 0.6 }).addTo(m);
-        const line = L.polyline(latlngs, {
-          color, weight: 4, opacity: 0.95,
-          lineCap: "round", lineJoin: "round",
-        }).addTo(m);
-        routeLayersRef.current.push(outline, line);
-
-        // Start dot (hollow)
-        if (latlngs.length > 0) {
-          const s = L.circleMarker(latlngs[0], {
-            radius: 7, color, fillColor: "white", fillOpacity: 1, weight: 3,
+        // Route outline + line, one polyline per segment
+        pathLatLngs.forEach((latlngs) => {
+          const outline = L.polyline(latlngs, { color: "white", weight: 8, opacity: 0.6 }).addTo(m);
+          const line = L.polyline(latlngs, {
+            color, weight: 4, opacity: 0.95,
+            lineCap: "round", lineJoin: "round",
           }).addTo(m);
-          routeLayersRef.current.push(s);
-        }
+          routeLayersRef.current.push(outline, line);
+        });
+
+        // Start dot (hollow) on the longest path
+        const s = L.circleMarker(longest[0], {
+          radius: 7, color, fillColor: "white", fillOpacity: 1, weight: 3,
+        }).addTo(m);
+        routeLayersRef.current.push(s);
         // End dot (filled)
-        if (latlngs.length > 1) {
-          const e = L.circleMarker(latlngs[latlngs.length - 1], {
+        if (longest.length > 1) {
+          const e = L.circleMarker(longest[longest.length - 1], {
             radius: 7, color: "white", fillColor: color, fillOpacity: 1, weight: 3,
           }).addTo(m);
           routeLayersRef.current.push(e);
         }
 
-        // Fit bounds to route
-        m.fitBounds(L.latLngBounds(latlngs), { padding: [60, 60], maxZoom: 15 });
+        // Fit bounds to all paths
+        m.fitBounds(L.latLngBounds(pathLatLngs.flat()), { padding: [60, 60], maxZoom: 15 });
 
         // Trailheads
         data.trailheads.forEach((th) => {
@@ -466,8 +476,18 @@ export default function TrailMap({
           routeLayersRef.current.push(thm);
         });
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (cancelled) return;
+        setRouteNotice(
+          isNotFound(err)
+            ? "No mapped route for this trail yet."
+            : "Couldn't load the route. Try selecting the trail again."
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
   }, [selectedTrail]);
 
   // Draw AI highlighted trails
@@ -479,26 +499,32 @@ export default function TrailMap({
     routeLayersRef.current = [];
 
     setLoading(true);
-    fetchGeometry(highlightedTrails.map((t) => t.name))
+    fetchGeometry(highlightedTrails)
       .then((data) => {
         if (!mapRef.current) return;
         const bounds = L.latLngBounds([]);
         let hasBounds = false;
 
         data.trails.forEach((trail) => {
-          if (!trail.coordinates?.length) return;
-          const ref = highlightedTrails.find(
-            (t) => t.name.toLowerCase() === trail.name.toLowerCase()
-          );
+          const paths = geometryPaths(trail);
+          if (!paths.length) return;
+          const ref =
+            highlightedTrails.find(
+              (t) => !!t.trail_id && t.trail_id === trail.trail_id
+            ) ??
+            highlightedTrails.find(
+              (t) => t.name.toLowerCase() === trail.name.toLowerCase()
+            );
           const color = getDiffColor(ref?.difficulty);
-          const latlngs: [number, number][] = trail.coordinates.map(
-            (c) => [c[1], c[0]] as [number, number]
-          );
-
-          const outline = L.polyline(latlngs, { color: "white", weight: 7, opacity: 0.5 }).addTo(m);
-          const line = L.polyline(latlngs, { color, weight: 4, opacity: 0.9 }).addTo(m);
-          routeLayersRef.current.push(outline, line);
-          latlngs.forEach((ll) => { bounds.extend(ll); hasBounds = true; });
+          paths.forEach((p) => {
+            const latlngs: [number, number][] = p.map(
+              (c) => [c[1], c[0]] as [number, number]
+            );
+            const outline = L.polyline(latlngs, { color: "white", weight: 7, opacity: 0.5 }).addTo(m);
+            const line = L.polyline(latlngs, { color, weight: 4, opacity: 0.9 }).addTo(m);
+            routeLayersRef.current.push(outline, line);
+            latlngs.forEach((ll) => { bounds.extend(ll); hasBounds = true; });
+          });
         });
 
         if (hasBounds) m.fitBounds(bounds, { padding: [50, 50], maxZoom: 14 });
@@ -517,6 +543,21 @@ export default function TrailMap({
         <div className="absolute top-4 right-4 bg-white/95 backdrop-blur rounded-lg shadow-lg px-3 py-2 z-[1000] flex items-center gap-2">
           <Loader2 className="w-4 h-4 text-emerald-600 animate-spin" />
           <span className="text-sm text-gray-600">Loading trail...</span>
+        </div>
+      )}
+      {!loading && routeNotice && (
+        <div
+          role="status"
+          className="absolute top-4 right-4 bg-white/95 backdrop-blur rounded-lg shadow-lg pl-3 pr-1 py-1 z-[1000] flex items-center gap-1"
+        >
+          <span className="text-sm text-gray-600">{routeNotice}</span>
+          <button
+            onClick={() => setRouteNotice(null)}
+            aria-label="Dismiss route message"
+            className="px-2 py-1 text-gray-400 hover:text-gray-700 text-sm"
+          >
+            ×
+          </button>
         </div>
       )}
       {/* Trail count overlay */}

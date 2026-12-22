@@ -10,6 +10,23 @@ from langchain_core.documents import Document
 from langchain_community.vectorstores import FAISS
 
 
+def _key(d: Document):
+    """De-duplication key: trail_id when present, else name."""
+    md = d.metadata
+    return md.get("trail_id") or ("name", md.get("name"))
+
+
+def _dedupe(docs: List[Document]) -> List[Document]:
+    seen = set()
+    out = []
+    for d in docs:
+        k = _key(d)
+        if k not in seen:
+            seen.add(k)
+            out.append(d)
+    return out
+
+
 def retrieve_context(
     faiss_index: FAISS,
     query: str,
@@ -76,7 +93,7 @@ def retrieve_context(
 
         # Step 3: Search with region-enriched query, large pool, filter by manager
         candidates = faiss_index.similarity_search(region_query, k=min(top_k * 30, 200))
-        matched = [d for d in candidates if d.metadata.get("manager") in location_managers]
+        matched = _dedupe([d for d in candidates if d.metadata.get("manager") in location_managers])
         if len(matched) >= top_k:
             return matched[:top_k]
 
@@ -84,7 +101,7 @@ def retrieve_context(
         candidates2 = faiss_index.similarity_search(activity_query, k=min(top_k * 30, 200))
         for d in candidates2:
             if d.metadata.get("manager") in location_managers:
-                if not any(m.metadata.get("name") == d.metadata.get("name") for m in matched):
+                if _key(d) not in {_key(m) for m in matched}:
                     matched.append(d)
         if len(matched) >= top_k:
             return matched[:top_k]
@@ -92,14 +109,118 @@ def retrieve_context(
         # Step 5: If still not enough, fill with best activity matches
         if matched:
             remaining = top_k - len(matched)
-            others = [d for d in candidates2 if d.metadata.get("name") not in
-                       {m.metadata.get("name") for m in matched}]
+            seen = {_key(m) for m in matched}
+            others = _dedupe([d for d in candidates2 if _key(d) not in seen])
             matched.extend(others[:remaining])
             return matched[:top_k]
 
         return candidates2[:top_k]
 
     return faiss_index.similarity_search(query, k=top_k)
+
+
+_GEO_CACHE: dict = {}
+
+
+def _trail_points(index: FAISS) -> list:
+    """(trail_id, lat, lng) for every doc with coordinates; cached per index object."""
+    key = id(index)
+    cached = _GEO_CACHE.get(key)
+    if cached is not None and cached[0] is index:
+        return cached[1]
+    points = []
+    for d in index.docstore._dict.values():
+        md = d.metadata
+        lat, lng = md.get("lat"), md.get("lng")
+        if lat is None or lng is None:
+            continue
+        points.append((md.get("trail_id") or ("name", md.get("name")), lat, lng))
+    _GEO_CACHE[key] = (index, points)
+    return points
+
+
+def retrieve_near(
+    index: FAISS,
+    query: str,
+    center,
+    radius_mi: float = 25,
+    pool: int = 50,
+    top_k: int = 3,
+    filters: Optional[dict] = None,
+    place_name: Optional[str] = None,
+) -> List[Document]:
+    """
+    Retrieve trails within radius_mi of center=(lat, lng), ranked by
+    0.7 * relevance + 0.3 * proximity. Widens to 2x radius once if nothing is
+    found. Returns [] when nothing is nearby. Docs get metadata
+    distance_from_place_mi and place_radius_mi.
+    """
+    from ai.services.geocode import haversine_mi
+
+    filters = filters or {}
+    source_filter = filters.get("source_filter")
+    region_filter = filters.get("region_filter")
+    points = _trail_points(index)
+
+    def near(r):
+        out = {}
+        for tid, lat, lng in points:
+            dist = haversine_mi(center[0], center[1], lat, lng)
+            if dist <= r:
+                out[tid] = dist
+        return out
+
+    radius = radius_mi
+    near_ids = near(radius)
+    if not near_ids:
+        radius = radius_mi * 2
+        near_ids = near(radius)
+    if not near_ids:
+        return []
+
+    def md_ok(md):
+        tid = md.get("trail_id") or ("name", md.get("name"))
+        if tid not in near_ids:
+            return False
+        if source_filter and md.get("source") not in source_filter:
+            return False
+        if region_filter and md.get("region") != region_filter:
+            return False
+        return True
+
+    results = index.similarity_search_with_score(
+        query, k=pool, filter=md_ok, fetch_k=index.index.ntotal
+    )
+    seen = set()
+    cands = []
+    for doc, _score in results:
+        k = _key(doc)
+        if k in seen:
+            continue
+        seen.add(k)
+        cands.append(doc)
+    if not cands:
+        return []
+
+    n = len(cands)
+    scored = []
+    for rank, doc in enumerate(cands):
+        dist = near_ids[_key(doc)]
+        relevance = 1 - rank / n
+        proximity = max(0.0, 1 - dist / radius)
+        scored.append((0.7 * relevance + 0.3 * proximity, doc, dist))
+    scored.sort(key=lambda t: t[0], reverse=True)
+
+    out = []
+    for _s, doc, dist in scored[:top_k]:
+        doc.metadata = {
+            **doc.metadata,
+            "distance_from_place_mi": round(dist, 1),
+            "place_radius_mi": radius,
+            "place_name": place_name,
+        }
+        out.append(doc)
+    return out
 
 
 def format_context(documents: List[Document]) -> str:
@@ -129,6 +250,9 @@ def format_context(documents: List[Document]) -> str:
         if parts:
             source_line = "  " + " | ".join(parts)
         location = f"  Location: {meta.get('location', 'N/A')}"
+        dist_mi = meta.get("distance_from_place_mi")
+        if dist_mi is not None and meta.get("place_name"):
+            location = f"  Location: {dist_mi:g} mi from {meta['place_name']} ({meta.get('location', 'N/A')})"
         nearby = meta.get("nearby_city")
         if nearby:
             location += f" (near {nearby})"

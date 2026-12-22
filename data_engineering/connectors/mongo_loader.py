@@ -18,7 +18,7 @@ from dotenv import load_dotenv
 logger = logging.getLogger(__name__)
 
 # Load .env from ai/ directory (shared across project)
-_env_path = os.path.join(os.path.dirname(__file__), "..", "..", "ai", ".env")
+_env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
 load_dotenv(_env_path)
 
 # Default connection — overridden via MONGO_URI in .env

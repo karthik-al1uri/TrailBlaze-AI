@@ -6,10 +6,9 @@ through the full LangGraph orchestration (router → retriever → weather → s
 
 import os
 import logging
-import pickle
+from pathlib import Path
 from typing import Dict, Any, Optional, List
 
-import faiss
 from langchain_core.documents import Document
 from langchain_openai import OpenAIEmbeddings
 from langchain_community.vectorstores import FAISS
@@ -22,35 +21,18 @@ from backend.app.config import settings
 logger = logging.getLogger(__name__)
 
 # Module-level singletons (initialized at startup)
+# Repository root (backend/app/services/ai_service.py -> repo root), independent of CWD
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_INDEX_DIR = _REPO_ROOT / "ai" / "index"
+
 _faiss_index: Optional[FAISS] = None
 _compiled_graph = None
-
-INDEX_PATH = "ai/vector-store/index.faiss"
-PKL_PATH   = "ai/vector-store/index.pkl"
 
 
 def _get_embeddings() -> OpenAIEmbeddings:
     """Return OpenAI embeddings instance."""
     model = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
     return OpenAIEmbeddings(model=model)
-
-
-def load_faiss_index():
-    """Load existing FAISS index from disk. Never rebuild automatically."""
-    if os.path.exists(INDEX_PATH) and os.path.exists(PKL_PATH):
-        index = faiss.read_index(INDEX_PATH)
-        with open(PKL_PATH, "rb") as f:
-            metadata = pickle.load(f)
-        print(f"FAISS index loaded: {index.ntotal} vectors")
-        return index, metadata
-    else:
-        print("WARNING: FAISS index not found.")
-        print("Run: python -m ai.rag.rebuild_index")
-        return None, []
-
-
-# Call this ONCE at module load — never rebuild automatically
-faiss_index, trail_metadata = load_faiss_index()
 
 
 def _trail_to_text(trail: Dict[str, Any]) -> str:
@@ -134,7 +116,7 @@ async def initialize_ai():
     global _faiss_index, _compiled_graph
 
     # Load pre-built FAISS index from disk — never rebuild automatically
-    faiss_dir = "ai/vector-store"
+    faiss_dir = str(_INDEX_DIR)
     if os.path.exists(os.path.join(faiss_dir, "index.faiss")):
         embeddings = _get_embeddings()
         _faiss_index = FAISS.load_local(
@@ -173,6 +155,10 @@ async def run_query(
         "weather_context": "",
         "source_filter": None,
         "region_filter": None,
+        "place_name": None,
+        "place_coords": None,
+        "place_radius_mi": None,
+        "place_no_nearby": False,
         "answer": "",
         "language": language,
     }
@@ -188,11 +174,14 @@ def extract_trail_references(result: Dict[str, Any]) -> List[Dict[str, Any]]:
     for doc in result.get("retrieved_docs", []):
         meta = doc.metadata
         refs.append({
+            "trail_id": meta.get("trail_id"),
+            "source": meta.get("source"),
             "name": meta.get("name", "Unknown"),
             "difficulty": meta.get("difficulty"),
             "length_miles": meta.get("distance_miles"),
             "location": meta.get("location", ""),
             "nearby_city": meta.get("nearby_city", ""),
+            "distance_from_place_mi": meta.get("distance_from_place_mi"),
         })
     return refs
 

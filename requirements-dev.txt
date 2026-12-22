@@ -1,0 +1,4 @@
+# Everything the Python test suites need (used by CI).
+-r requirements-deploy.txt
+pytest>=8.0.0
+pytest-asyncio>=0.23.0

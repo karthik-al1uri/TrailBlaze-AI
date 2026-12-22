@@ -3,7 +3,25 @@
  * Uses Next.js rewrites to proxy /api/* to the backend.
  */
 
+/** A trail identifier source: anything with an optional stable trail_id and a name. */
+export interface TrailRefLike {
+  trail_id?: string | null;
+  name: string;
+}
+
+/** Stable trail_id when the trail has one, else the legacy name. */
+export function trailRef(t: TrailRefLike): string {
+  return t.trail_id || t.name;
+}
+
+/** True when a string looks like a stable trail_id (cotrex:12, usfs:n-slug, osm:5, nps:n-slug). */
+export function looksLikeTrailId(s: string): boolean {
+  return /^(cotrex|usfs|osm|nps):\S+$/i.test(s.trim());
+}
+
 export interface TrailReference {
+  trail_id?: string;
+  source?: string;
   name: string;
   difficulty?: string;
   length_miles?: number;
@@ -26,6 +44,8 @@ export interface ChatResponse {
 }
 
 export interface Trail {
+  trail_id?: string;
+  source?: string;
   cotrex_fid?: number;
   name: string;
   trail_type?: string;
@@ -53,12 +73,20 @@ export interface TrailListResponse {
   page_size: number;
 }
 
-const API_BASE =
-  process.env.NEXT_PUBLIC_API_BASE_URL ||
-  process.env.NEXT_PUBLIC_API_URL ||
-  'http://localhost:8000';
-
 const BASE = "";
+
+/** A failed API call. status is 0 when the request never got a response. */
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/** 404 means "no such data"; anything else means the service failed. */
+export function isNotFound(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404;
+}
 
 export async function sendChat(
   query: string,
@@ -109,11 +137,11 @@ export interface BestDayPrediction {
 }
 
 export async function fetchBestDayPrediction(
-  trailName: string
+  trailRefStr: string
 ): Promise<BestDayPrediction | null> {
   try {
     const res = await fetch(
-      `${BASE}/api/trails/best-day/${encodeURIComponent(trailName)}`
+      `${BASE}/api/trails/best-day/${encodeURIComponent(trailRefStr)}`
     );
     if (!res.ok) return null;
     return res.json();
@@ -138,7 +166,7 @@ export interface CrowdPrediction {
 }
 
 export async function fetchCrowdPrediction(
-  trailName: string,
+  trailRefStr: string,
   date?: string
 ): Promise<CrowdPrediction | null> {
   try {
@@ -146,7 +174,7 @@ export async function fetchCrowdPrediction(
     if (date) params.set("date", date);
     const q = params.toString();
     const res = await fetch(
-      `${BASE}/api/trails/crowd/${encodeURIComponent(trailName)}${q ? `?${q}` : ""}`
+      `${BASE}/api/trails/crowd/${encodeURIComponent(trailRefStr)}${q ? `?${q}` : ""}`
     );
     if (!res.ok) return null;
     return res.json();
@@ -163,11 +191,11 @@ export interface SeasonalHeatmap {
 }
 
 export async function fetchSeasonalHeatmap(
-  trailName: string
+  trailRefStr: string
 ): Promise<SeasonalHeatmap | null> {
   try {
     const res = await fetch(
-      `${BASE}/api/trails/seasonal/${encodeURIComponent(trailName)}`
+      `${BASE}/api/trails/seasonal/${encodeURIComponent(trailRefStr)}`
     );
     if (!res.ok) return null;
     return res.json();
@@ -204,6 +232,8 @@ export async function fetchIsochrone(
 }
 
 export interface MapTrail {
+  trail_id?: string;
+  source?: string;
   name: string;
   difficulty?: string;
   length_miles?: number;
@@ -242,16 +272,44 @@ export async function fetchFeaturedTrails(
   return res.json();
 }
 
+/**
+ * Look up one trail by stable trail_id. Returns null when it does not exist or the call fails.
+ */
+export async function fetchTrailById(trailId: string): Promise<MapTrail | null> {
+  try {
+    const res = await fetch(`${BASE}/api/trails/by-id/${encodeURIComponent(trailId)}`);
+    if (!res.ok) return null;
+    const data = await res.json();
+    const t = data?.trail ?? data;
+    if (!t || typeof t.name !== "string") return null;
+    return { review_count: 0, ...t, trail_id: t.trail_id ?? trailId } as MapTrail;
+  } catch {
+    return null;
+  }
+}
+
 export interface ElevationPoint {
   distance_mi: number;
   elev_ft: number;
 }
 
 export interface TrailGeometry {
+  trail_id?: string;
+  source?: string;
   name: string;
   feature_id?: number;
-  coordinates: [number, number][]; // [lng, lat][]
+  /** One path per segment, each [lng, lat][]. */
+  paths?: [number, number][][];
+  /** Flattened coordinates [lng, lat][] (legacy; prefer paths). */
+  coordinates: [number, number][];
   elevation_profile?: ElevationPoint[];
+}
+
+/** Non-empty [lng, lat][] paths for a geometry: `paths` when present, else flattened `coordinates`. */
+export function geometryPaths(g: TrailGeometry): [number, number][][] {
+  const paths = (g.paths ?? []).filter((p) => p.length > 0);
+  if (paths.length) return paths;
+  return g.coordinates?.length ? [g.coordinates] : [];
 }
 
 export interface TrailheadPoint {
@@ -265,14 +323,24 @@ export interface GeometryResponse {
   trailheads: TrailheadPoint[];
 }
 
+/** Accepts trails (preferred) or plain name strings. Uses ids= when every trail has an id. */
 export async function fetchGeometry(
-  trailNames: string[]
+  trails: (TrailRefLike | string)[]
 ): Promise<GeometryResponse> {
-  const names = trailNames.join(",");
-  const res = await fetch(
-    `${BASE}/api/geometry?names=${encodeURIComponent(names)}`
+  const items: TrailRefLike[] = trails.map((t) =>
+    typeof t === "string" ? { name: t } : t
   );
-  if (!res.ok) throw new Error(`Geometry fetch failed: ${res.status}`);
+  const allIds = items.length > 0 && items.every((t) => !!t.trail_id);
+  const query = allIds
+    ? `ids=${encodeURIComponent(items.map((t) => t.trail_id).join(","))}`
+    : `names=${encodeURIComponent(items.map((t) => t.name).join(","))}`;
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api/geometry?${query}`);
+  } catch {
+    throw new ApiError("Geometry fetch failed: network error", 0);
+  }
+  if (!res.ok) throw new ApiError(`Geometry fetch failed: ${res.status}`, res.status);
   return res.json();
 }
 
@@ -289,10 +357,12 @@ export interface PhotoResponse {
 }
 
 export async function fetchPhotos(
-  name: string,
+  trail: TrailRefLike,
   location?: string
 ): Promise<PhotoResponse> {
-  const params = new URLSearchParams({ name });
+  const params = new URLSearchParams(
+    trail.trail_id ? { trail_id: trail.trail_id } : { name: trail.name }
+  );
   if (location) params.set("location", location);
   const res = await fetch(`${BASE}/api/photos?${params}`);
   if (!res.ok) throw new Error(`Photos fetch failed: ${res.status}`);
@@ -370,6 +440,7 @@ export async function fetchTrailsByRegion(
 }
 
 export interface ConditionReport {
+  trail_id?: string;
   id: string;
   trail_name: string;
   condition: string;
@@ -378,11 +449,11 @@ export interface ConditionReport {
 }
 
 export async function fetchTrailConditions(
-  trailName: string
+  trailRefStr: string
 ): Promise<ConditionReport[]> {
   try {
     const res = await fetch(
-      `${BASE}/api/conditions/${encodeURIComponent(trailName)}`
+      `${BASE}/api/conditions/${encodeURIComponent(trailRefStr)}`
     );
     if (!res.ok) return [];
     return res.json();
@@ -392,7 +463,7 @@ export async function fetchTrailConditions(
 }
 
 export async function submitTrailCondition(
-  trailName: string,
+  trail: TrailRefLike,
   condition: string,
   note?: string
 ): Promise<boolean> {
@@ -401,7 +472,8 @@ export async function submitTrailCondition(
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        trail_name: trailName,
+        trail_name: trail.name,
+        ...(trail.trail_id ? { trail_id: trail.trail_id } : {}),
         condition,
         note: note || "",
       }),
@@ -494,7 +566,7 @@ export interface ReviewSummary {
 }
 
 export async function fetchReviews(
-  trailName: string,
+  trailRefStr: string,
   limit: number = 10
 ): Promise<Review[]> {
   try {
@@ -503,7 +575,7 @@ export async function fetchReviews(
       sort: "newest",
     });
     const res = await fetch(
-      `${BASE}/api/reviews/${encodeURIComponent(trailName)}?${params}`
+      `${BASE}/api/reviews/${encodeURIComponent(trailRefStr)}?${params}`
     );
     if (!res.ok) return [];
     return res.json();
@@ -513,11 +585,11 @@ export async function fetchReviews(
 }
 
 export async function fetchReviewSummary(
-  trailName: string
+  trailRefStr: string
 ): Promise<ReviewSummary | null> {
   try {
     const res = await fetch(
-      `${BASE}/api/reviews/${encodeURIComponent(trailName)}/summary`
+      `${BASE}/api/reviews/${encodeURIComponent(trailRefStr)}/summary`
     );
     if (!res.ok) return null;
     return res.json();
@@ -528,6 +600,7 @@ export async function fetchReviewSummary(
 
 export async function submitReview(review: {
   trail_name: string;
+  trail_id?: string;
   rating: number;
   title?: string;
   body?: string;
@@ -658,7 +731,7 @@ export async function fetchNearbyTrails(
   lat: number,
   lng: number,
   radiusMiles: number = 5,
-  excludeName?: string,
+  exclude?: TrailRefLike,
   limit: number = 5
 ): Promise<Trail[]> {
   try {
@@ -668,7 +741,8 @@ export async function fetchNearbyTrails(
       radius_miles: String(radiusMiles),
       limit: String(limit),
     });
-    if (excludeName) params.set("exclude_name", excludeName);
+    if (exclude?.trail_id) params.set("exclude_trail_id", exclude.trail_id);
+    else if (exclude?.name) params.set("exclude_name", exclude.name);
     const res = await fetch(`${BASE}/api/trails/nearby?${params}`);
     if (!res.ok) return [];
     return res.json();
@@ -700,6 +774,8 @@ export interface GpxDataResponse {
 }
 
 export interface SimilarTrail {
+  trail_id?: string;
+  source?: string;
   name: string;
   difficulty?: string;
   length_miles?: number;
@@ -711,12 +787,12 @@ export interface SimilarTrail {
 }
 
 export async function fetchSimilarTrails(
-  trailName: string,
+  trailRefStr: string,
   limit = 5
 ): Promise<SimilarTrail[]> {
   try {
     const res = await fetch(
-      `${BASE}/api/trails/similar/${encodeURIComponent(trailName)}?limit=${limit}`
+      `${BASE}/api/trails/similar/${encodeURIComponent(trailRefStr)}?limit=${limit}`
     );
     if (!res.ok) return [];
     const data = await res.json();
@@ -727,6 +803,7 @@ export async function fetchSimilarTrails(
 }
 
 export interface RecentCondition {
+  trail_id?: string;
   trail_name: string;
   condition: string;
   note: string;
@@ -745,15 +822,17 @@ export async function fetchRecentConditions(
   }
 }
 
-export async function fetchGpxData(
-  trailName: string
-): Promise<GpxDataResponse | null> {
+/** Throws ApiError: status 404 when the trail has no mapped route. */
+export async function fetchGpxData(trail: TrailRefLike): Promise<GpxDataResponse> {
+  const params = new URLSearchParams(
+    trail.trail_id ? { id: trail.trail_id } : { names: trail.name }
+  );
+  let res: Response;
   try {
-    const params = new URLSearchParams({ names: trailName });
-    const res = await fetch(`${BASE}/api/geometry/gpx-data?${params}`);
-    if (!res.ok) return null;
-    return res.json();
+    res = await fetch(`${BASE}/api/geometry/gpx-data?${params}`);
   } catch {
-    return null;
+    throw new ApiError("Route fetch failed: network error", 0);
   }
+  if (!res.ok) throw new ApiError(`Route fetch failed: ${res.status}`, res.status);
+  return res.json();
 }

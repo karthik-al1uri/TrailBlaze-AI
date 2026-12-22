@@ -19,6 +19,18 @@ interface ChatPanelProps {
   onSessionCreated?: (id: string) => void;
 }
 
+interface SpeechRecognitionLike {
+  lang: string;
+  interimResults: boolean;
+  maxAlternatives: number;
+  onresult: ((event: { results: { transcript: string }[][] }) => void) | null;
+  onerror: (() => void) | null;
+  onend: (() => void) | null;
+  start: () => void;
+  stop: () => void;
+}
+type SpeechRecognitionCtor = new () => SpeechRecognitionLike;
+
 export default function ChatPanel({
   onTrailsReferenced,
   sessionId,
@@ -36,7 +48,7 @@ export default function ChatPanel({
   const [itineraryLoading, setItineraryLoading] = useState(false);
   const [isListening, setIsListening] = useState(false);
   const [chatLang, setChatLang] = useState<"en" | "es">("en");
-  const recognitionRef = useRef<any>(null);
+  const recognitionRef = useRef<SpeechRecognitionLike | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
 
@@ -175,7 +187,8 @@ export default function ChatPanel({
           />
           <button
             onClick={() => {
-              const SpeechRecognition = (window as any).webkitSpeechRecognition || (window as any).SpeechRecognition;
+              const speechWindow = window as unknown as { webkitSpeechRecognition?: SpeechRecognitionCtor; SpeechRecognition?: SpeechRecognitionCtor };
+              const SpeechRecognition = speechWindow.webkitSpeechRecognition || speechWindow.SpeechRecognition;
               if (!SpeechRecognition) {
                 alert("Speech recognition is not supported in this browser.");
                 return;
@@ -189,7 +202,7 @@ export default function ChatPanel({
               recognition.lang = "en-US";
               recognition.interimResults = false;
               recognition.maxAlternatives = 1;
-              recognition.onresult = (event: any) => {
+              recognition.onresult = (event: { results: { transcript: string }[][] }) => {
                 const transcript = event.results[0][0].transcript;
                 setInput((prev) => (prev ? prev + " " + transcript : transcript));
                 setIsListening(false);

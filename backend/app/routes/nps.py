@@ -11,7 +11,7 @@ from fastapi import APIRouter, Query
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
-load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", "..", "ai", ".env"))
+load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".env"))
 
 logger = logging.getLogger(__name__)
 
@@ -41,7 +41,7 @@ async def get_nps_alerts(
         return NPSAlertsResponse(
             alerts=[],
             park_code=park_code,
-            error="NPS_API_KEY not configured. Add it to ai/.env to enable park alerts.",
+            error="NPS_API_KEY not configured. Add it to .env to enable park alerts.",
         )
 
     try:
