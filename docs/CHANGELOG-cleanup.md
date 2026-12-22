@@ -350,3 +350,24 @@ README, `agent-context.md`, `architecture.md`, `data-pipeline.md` and `setup.md`
 - Leadville retrieval: no alias, and retrieval does not use coordinates.
 - 92 trails not on the map (cause TODO: verify).
 - OSM and NPS name collisions with COTREX centroids (442 OSM names, 78 NPS names share a COTREX centroid; see the 570 above).
+
+## Stage 1 (2026-12-22): stable trail IDs, place-aware chat, deploy prep, CI
+
+Full details, verifier tables and open issues: [docs/progress/stage-1.md](progress/stage-1.md).
+
+| Area | Change | Commits |
+|---|---|---|
+| Trail IDs | Every trail has a unique `trail_id` (`cotrex:<feature_id>`, `osm:<osm_id>`, `usfs:<TRAIL_NO>…` or `usfs:n-<slug>`, `nps:n-<slug>`). Coordinates live in `trail_locations` and routes in `trail_geometry`, both keyed by trail_id and taken from the trail's own source. Backend, index and frontend use trail_id, with a name fallback for old links and favorites. | `08deeb9` `50e7012` `e7e76be` `5c1b593` `7c6dbee` `3e4a605` |
+| Chat | "near <town>" questions are geocoded (Colorado town table, then Nominatim) and limited to trails within 25 mi (widened to 50), ranked 0.7 relevance + 0.3 proximity. | `e0d0b09` |
+| Deploy prep | Cloud Run-ready Dockerfile ($PORT, non-root), `/health` reports MongoDB and index, `pymongo[srv]` → `pymongo`, `.gcloudignore`, `docs/deployment.md`. | `484d59a` `d63c529` |
+| CI | Offline test suite (seeded `trailblaze_ci`, mocked LLM and embeddings, network guard), ESLint, `.github/workflows/ci.yml`. | `6336488` `ade3544` `4a539a2` |
+
+| Measure | Before (2026-12-22, start) | After |
+|---|---|---|
+| Trails with coordinates | 5,144 (name join) | 5,222 (by trail_id; all but 1 non-OSM trail) |
+| "trails near Leadville" | trails 48–126 mi away | 3 trails 8.9–11.7 mi away |
+| Route for Mesa Trail (Colorado Springs) | one 0.29 mi segment of another trail | its own 11 segments, 3.98 mi |
+| Tests | 108 | 189 (184 offline in CI, 5 live) |
+| npm audit / lint | 0 / not set up | 0 / 0 errors |
+
+Open: OSM backfill (Overpass down all day; 491 trails without coordinates) and USFS routes and ids (USFS service down); re-run commands are in the progress doc.
