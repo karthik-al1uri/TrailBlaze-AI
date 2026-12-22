@@ -17,7 +17,7 @@ echo "────────────────────────�
 # ── Environment ──────────────────────────────────────────────
 if [ ! -f ".env" ]; then
   echo -e "${RED}ERROR: .env not found.${NC}"
-  echo "Copy .env.example to .env and fill in your keys."
+  echo "Create .env in the repository root, see docs/setup.md."
   exit 1
 fi
 
