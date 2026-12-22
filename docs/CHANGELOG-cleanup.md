@@ -173,3 +173,22 @@ One `.env` in the repository root (git-ignored) replaces `ai/.env` and `frontend
 | `scripts/start.sh`, `.dockerignore`, current docs | Point at the root `.env`. |
 
 Checks: backend tests against the local Docker MongoDB: 21 passed, 2 chat end-to-end tests failed with an OpenAI 401 because `.env` holds the placeholder key (the same 2 as the documented baseline). `npm run build` succeeded and reported `Environments: .env`.
+
+## One env file, no template
+
+The root `.env` (git-ignored) is now the only env file. `.env.example` is deleted, so there is no template to keep in sync. The single variable table (name, required?, used by) is in `docs/setup.md#3-environment-variables`.
+
+| Change | Why |
+|---|---|
+| Deleted `.env.example`; removed `!.env.example` from `.gitignore` | Owner's rule: exactly one env file, no template, no comments. |
+| Rewrote `.env` as plain `KEY=value` lines (14 keys, no comments) | Before the rewrite `cmp` confirmed `.env` was byte-identical to `.env.example`, so it held no secrets. Non-secret defaults kept; `MONGO_URI=mongodb://127.0.0.1:27017` (the `docker-compose.yml` database); every API key left empty. |
+| Dropped `LLM_BASE_URL`, `LLM_MODEL`, `LLM_API_KEY`, `GEMINI_API_KEY`, `OPENROUTER_API_KEY` | Nothing in the code reads them. Add them back when the model comparison is built. |
+| `docs/setup.md`: one table, built from `git grep` of `os.getenv` / `os.environ` / `process.env` | It replaces the two tables there and the two in `docs/agent-context.md`, which now points to it. |
+| `README.md`, `scripts/start.sh`: "create .env, see docs/setup.md" instead of `cp .env.example .env` | The template no longer exists. |
+| `docs/architecture.md`: removed the stale `ai/.env.example` from the layout tree; `docs/agent-context.md`: removed `ai/.env` and `ai/.env.example` from the `ai/` tree; `docs/design-review.md`: no longer names the deleted file | Those files no longer exist. |
+
+Note: with `OPENAI_API_KEY` empty, `scripts/start.sh` stops with "missing OPENAI_API_KEY" until a key is added. That is intended.
+
+Checks: tests against the local Docker MongoDB: **71 passed, 5 errors**. All 5 errors are in `backend/tests/test_e2e.py`: its `client` fixture calls `initialize_ai()` directly, and with an empty key `OpenAIEmbeddings` raises `Missing credentials`. Before, the placeholder key let the client build, so only 2 chat tests failed (401). The app itself still starts without a key (`main.py` catches the error and uses fallback answers). `npm run build`: see the commit message.
+
+Earlier entries in this file still mention `.env.example`; they describe history and were left as written.

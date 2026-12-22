@@ -495,7 +495,7 @@ Generated from `git ls-files` (December 2026). `__init__.py` files and dataset c
 │   ├── services/               geography.py, weather.py
 │   ├── tests/                  4 test files
 │   ├── vector_store/           faiss_store.py, sample_trails.py (demo helpers)
-│   ├── .env.example, conftest.py, requirements.txt
+│   ├── conftest.py, requirements.txt
 │   └── run_demo.py             Task 1 demo: sample trails through the graph
 ├── assets/
 │   ├── Diagrams/               RAG.drawio.png, Pipeline Service.jpg, Final-Integration.drawio.png

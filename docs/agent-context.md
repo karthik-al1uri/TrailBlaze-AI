@@ -202,8 +202,6 @@ Mount Sanitas Trail with `quality_check.status = "mock"`.
 ### File structure
 ```
 ai/
-├── .env                     all environment variables (not in git)
-├── .env.example             placeholders
 ├── langgraph/
 │   ├── agents.py            router, vector, weather, synthesizer
 │   ├── graph.py             LangGraph state machine
@@ -384,26 +382,7 @@ queries, urban filter, 3 photos per trail), `cache_trail_centroids.py`,
 
 ## ENVIRONMENT VARIABLES
 
-### Root `.env` (template: `.env.example`)
-
-| Variable | Notes |
-|---|---|
-| `MONGO_URI` | MongoDB Atlas connection string (required) |
-| `OPENAI_API_KEY` | OpenAI API key (required for AI features) |
-| `MONGO_DB_NAME` | default `trailblaze` |
-| `OPENAI_CHAT_MODEL` | default `gpt-4o-mini` |
-| `OPENAI_EMBEDDING_MODEL` | default `text-embedding-3-small` |
-| `UNSPLASH_ACCESS_KEY` | photo cache script |
-| `NPS_API_KEY` | NPS alerts endpoint (used by `routes/nps.py`) |
-| `ORS_API_KEY` | drive-time polygons; without it a circle approximation is returned |
-| `CORS_ORIGINS` | default `http://localhost:3000` |
-
-### Frontend keys (same root `.env`, loaded by `next.config.ts`)
-
-| Variable | Notes |
-|---|---|
-| `NEXT_PUBLIC_API_BASE_URL` | backend URL for the `/api/*` rewrite; default `http://localhost:8000` |
-| `NEXT_PUBLIC_MAPBOX_TOKEN` | optional; adds a Mapbox satellite-streets base layer |
+One file only: `.env` in the repository root (git-ignored, plain `KEY=value` lines, no template). The full table (name, required?, used by) is in `docs/setup.md#3-environment-variables`; keep it the only list. Required: `OPENAI_API_KEY` and `MONGO_URI` (local default `mongodb://127.0.0.1:27017`).
 
 ---
 

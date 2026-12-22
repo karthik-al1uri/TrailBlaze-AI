@@ -68,7 +68,7 @@ Difference: only OpenAI models are used.
 Short version (details and troubleshooting in [docs/setup.md](docs/setup.md)):
 
 ```bash
-cp .env.example .env                    # set MONGO_URI and OPENAI_API_KEY
+# create .env in the repo root (KEY=value lines; variables in docs/setup.md#3-environment-variables)
 python3.11 -m venv .venv && source .venv/bin/activate
 pip install -r ai/requirements.txt -r backend/requirements.txt
 (cd frontend/nextjs-app && npm ci)
@@ -82,7 +82,7 @@ docker compose up -d --wait     # local MongoDB; the tests never use MONGO_URI o
 pytest ai/tests backend/tests data_engineering/tests
 ```
 
-76 tests in 11 files. The backend tests need the local MongoDB with trail data loaded (see [docs/setup.md](docs/setup.md#9-run-the-tests)). Result on 2026-12-19: 74 passed; 2 chat end-to-end tests fail without a valid OpenAI key. The GitHub Actions workflow does not run tests yet.
+76 tests in 11 files. The backend tests need the local MongoDB with trail data loaded (see [docs/setup.md](docs/setup.md#9-run-the-tests)). Result on 2026-12-19: 74 passed; 2 chat end-to-end tests fail with a placeholder OpenAI key. With `OPENAI_API_KEY` empty (2026-12-21): 71 passed, the 5 tests in `backend/tests/test_e2e.py` error at setup. The GitHub Actions workflow does not run tests yet.
 
 ## Repository layout
 

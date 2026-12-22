@@ -48,34 +48,26 @@ Checked on 2026-12-19: installing `ai/` + `backend/` requirements together, or `
 
 ## 3. Environment variables
 
-```bash
-cp .env.example .env
-```
+There is exactly one env file: `.env` in the repository root. There is no template. Create it with one `KEY=value` line per variable in the table below (leave optional keys empty or omit them). The backend (`backend/app/config.py`), the maintenance scripts, the tests (`TEST_*` only) and the Next.js app (`frontend/nextjs-app/next.config.ts`) all read it. A variable already set in the environment always wins over the file. `.gitignore` excludes `.env` and `.env.*`; never commit it.
 
-There is one `.env` file, in the repository root. The backend (`backend/app/config.py`), the maintenance scripts and the Next.js app (`frontend/nextjs-app/next.config.ts`) all read it. A variable already set in the environment always wins over the file. Variables read by the code:
-
-| Variable | Required | Read by | Purpose |
-|---|---|---|---|
-| `MONGO_URI` | yes | `backend/app/config.py`, scripts | MongoDB connection string |
-| `OPENAI_API_KEY` | yes for AI features | LangChain/OpenAI clients, `narrate.py`, `itineraries.py` | chat, embeddings, preview, itineraries |
-| `MONGO_DB_NAME` | no (default `trailblaze`) | `config.py`, scripts | database name |
-| `OPENAI_CHAT_MODEL` | no (default `gpt-4o-mini`) | agents, narrator, itineraries | chat model |
-| `OPENAI_EMBEDDING_MODEL` | no (default `text-embedding-3-small`) | `ai_service.py`, `rebuild_index.py` | embedding model (must match the index) |
-| `NPS_API_KEY` | no | `routes/nps.py` | park alerts; without it the endpoint returns an error message |
-| `ORS_API_KEY` | no | `routes/isochrone.py` | real drive-time polygons; without it a circle approximation is used |
-| `UNSPLASH_ACCESS_KEY` | no | `backend/scripts/cache_trail_photos.py` | photo caching script only |
-| `CORS_ORIGINS` | no (default `http://localhost:3000`) | `config.py` | comma-separated allowed origins |
-| `DEBUG` | no | `config.py` | debug flag |
-
-Frontend variables (optional for local use; set them in the same root `.env`):
-
-| Variable | Default | Purpose |
+| Variable | Required | Used by |
 |---|---|---|
-| `NEXT_PUBLIC_API_BASE_URL` | `http://localhost:8000` | backend URL for the `/api/*` rewrite in `next.config.ts`; the browser always calls relative `/api/...` paths |
-| `NEXT_PUBLIC_API_URL` | set by `next.config.ts` | older name; `api.ts` reads it into an `API_BASE` constant that nothing uses |
-| `NEXT_PUBLIC_MAPBOX_TOKEN` | unset | adds an optional Mapbox satellite layer to the map (`TrailMap.tsx`) |
+| `OPENAI_API_KEY` | yes for chat, previews, itineraries and index rebuilds; `scripts/start.sh` refuses to start without it | `backend/app/config.py`, LangChain/OpenAI clients, `routes/narrate.py`, `routes/itineraries.py`, `ai/rag/rebuild_index.py`, `ai/run_demo.py` |
+| `MONGO_URI` | yes (local default `mongodb://127.0.0.1:27017`, from `docker-compose.yml`) | `backend/app/config.py`, `backend/scripts/*`, `ai/rag/rebuild_index.py`, `data_engineering/connectors/mongo_loader.py`, `data_engineering/pipeline/sentiment_analyzer.py` |
+| `MONGO_DB_NAME` | no (default `trailblaze`) | `backend/app/config.py`, `backend/scripts/*`, `ai/rag/rebuild_index.py`, `sentiment_analyzer.py` |
+| `OPENAI_CHAT_MODEL` | no (default `gpt-4o-mini`) | `ai/langgraph/agents.py`, `routes/narrate.py`, `routes/itineraries.py` |
+| `OPENAI_EMBEDDING_MODEL` | no (default `text-embedding-3-small`; must match the model used to build `ai/index/`) | `backend/app/services/ai_service.py`, `ai/rag/rebuild_index.py`, `ai/vector_store/faiss_store.py` |
+| `NPS_API_KEY` | no (without it the park alerts endpoint returns an error message) | `backend/app/routes/nps.py` |
+| `ORS_API_KEY` | no (without it a circle approximation is used for drive time) | `backend/app/routes/isochrone.py` |
+| `UNSPLASH_ACCESS_KEY` | no | `backend/scripts/cache_trail_photos.py` only |
+| `CORS_ORIGINS` | no (default `http://localhost:3000`, comma-separated) | `backend/app/config.py` |
+| `DEBUG` | no (default `false`) | `backend/app/config.py` |
+| `NEXT_PUBLIC_API_BASE_URL` | no (default `http://localhost:8000`) | `frontend/nextjs-app/next.config.ts` (`/api/*` rewrite), `src/lib/api.ts` |
+| `NEXT_PUBLIC_MAPBOX_TOKEN` | no (when set, adds a Mapbox satellite layer) | `frontend/nextjs-app/src/components/TrailMap.tsx` |
+| `TEST_MONGO_URI` | no (default `mongodb://127.0.0.1:27017`; must be localhost) | `backend/conftest.py` |
+| `TEST_MONGO_DB_NAME` | no (default `trailblaze`) | `backend/conftest.py` |
 
-Never commit `.env`; `.gitignore` excludes `.env` and `.env.*` (except `.env.example`).
+`next.config.ts` also sets `NEXT_PUBLIC_API_URL` from `NEXT_PUBLIC_API_BASE_URL`; don't put it in `.env`.
 
 ## 4. Frontend dependencies
 
