@@ -4,7 +4,7 @@ A trail assistant for Colorado hikers: an interactive Leaflet map of trails plus
 
 Built for the Big Data Analytics course, Spring 2026.
 
-> **Live demo status (checked 2026-12-19):** the frontend at https://trail-blaze-ai.vercel.app loads (HTTP 200), but `GET /api/trails/featured` through it returns **502**, so the hosted map shows no trails. To try the app, run it locally: see [docs/setup.md](docs/setup.md).
+> **Live demo (checked 2026-12-22):** https://trailblaze-ai-theta.vercel.app. The backend runs on Google Cloud Run and scales to zero, so the first request after idle is slower. To run it locally, see [docs/setup.md](docs/setup.md).
 
 ---
 
@@ -44,7 +44,7 @@ Matches the code: LangGraph router, FAISS vector retrieval, weather agent, LLM a
 ### Diagram B: Platform services
 ![Platform services](docs/assets/Diagrams/Pipeline%20Service.jpg)
 
-Differences: the web app is built on Leaflet (Mapbox is only an optional tile layer); there are no forum scrapers (reviews are synthetic); there is no auth service, only anonymous chat sessions; the backend runs on AWS ECS Fargate, not EC2 or Elastic Beanstalk; logging is CloudWatch via the ECS task definition, with no separate monitoring.
+Differences: the web app is built on Leaflet (Mapbox is only an optional tile layer); there are no forum scrapers (reviews are synthetic); there is no auth service, only anonymous chat sessions; the backend runs on Google Cloud Run (it ran on AWS ECS Fargate until December 2026), not EC2 or Elastic Beanstalk; logging is Cloud Run logs, with no separate monitoring.
 
 ### Diagram C: Integrated system flow
 ![Integrated system flow](docs/assets/Diagrams/Final-Integration.drawio.png)
@@ -61,7 +61,7 @@ Difference: only OpenAI models are used.
 | AI | LangGraph, LangChain, FAISS, OpenAI GPT-4o-mini and text-embedding-3-small | `ai/`, `backend/app/services/ai_service.py` |
 | Offline NLP | DistilBERT sentiment model (`distilbert-base-uncased-finetuned-sst-2-english`) for review themes | `data_engineering/pipeline/sentiment_analyzer.py` |
 | Live data | Open-Meteo, iNaturalist, NPS API, sunrise-sunset.org, OpenRouteService, Nominatim, COTREX ArcGIS (route geometry, cached in MongoDB) | see [architecture](docs/architecture.md#external-services) |
-| Deployment | Vercel (frontend). Backend: Docker image; the AWS ECS pipeline was removed in December 2026 and a Google Cloud Run setup is being prepared | `Dockerfile`, [docs/deployment.md](docs/deployment.md) |
+| Deployment | Vercel (frontend). Backend: Docker image on Google Cloud Run (the AWS ECS pipeline was removed in December 2026) | `Dockerfile`, [docs/deployment.md](docs/deployment.md) |
 
 ## Run locally
 
@@ -100,7 +100,7 @@ docs/                 documentation; docs/assets/Diagrams/ holds the diagrams (i
 - [docs/setup.md](docs/setup.md): install, configure, run, test, troubleshoot
 - [docs/architecture.md](docs/architecture.md): system design, AI pipeline, API reference, frontend features
 - [docs/data-pipeline.md](docs/data-pipeline.md): ingestion, cleaning, deduplication, enrichment, index build
-- [docs/deployment.md](docs/deployment.md): current deployment state (Vercel; backend deploy being moved to Cloud Run)
+- [docs/deployment.md](docs/deployment.md): current deployment state (Vercel frontend, Cloud Run backend, Atlas M0)
 - [docs/agent-context.md](docs/agent-context.md): project context file for AI coding assistants
 - [docs/CHANGELOG-cleanup.md](docs/CHANGELOG-cleanup.md): December 2026 cleanup log
 

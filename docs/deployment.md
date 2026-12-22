@@ -1,8 +1,56 @@
 # TrailBlaze AI: Deployment
 
-Target: backend on Google Cloud Run, database on MongoDB Atlas (M0), frontend on Vercel. Every command below is written to be copied as is; none of them has been run (TODO: verify on first deployment). Items marked **TODO: verify** could not be confirmed from the repository.
+Target: backend on Google Cloud Run, database on MongoDB Atlas (M0), frontend on Vercel. The commands below were run for the deployment on 2026-12-22, with the deviations noted in each section. Items marked **TODO: verify** could not be confirmed.
 
-**State on 2026-12-22:** the frontend is hosted on Vercel at https://trail-blaze-ai.vercel.app. `/api/*` returned 502 when last checked (2026-12-19) because the old AWS ECS backend is gone (its files are in git history: `git show 26a7b29^:.github/workflows/deploy-ecs.yml`). The AWS resources and `AWS_*` GitHub secrets were not touched by the cleanup; shutting them down is a manual step (TODO: verify their state).
+**State on 2026-12-22:** the app is live. Frontend: https://trailblaze-ai-theta.vercel.app (new Vercel project `trailblaze-ai`). Backend: https://trailblaze-api-901026873073.us-central1.run.app (Cloud Run service `trailblaze-api`). The old AWS ECS backend is gone (its files are in git history: `git show 26a7b29^:.github/workflows/deploy-ecs.yml`). The AWS resources and `AWS_*` GitHub secrets were not touched; shutting them down is a manual step (TODO: verify their state). The old Vercel project behind https://trail-blaze-ai.vercel.app is in another Vercel team and was not touched. It is still connected to this GitHub repo (it posts PR preview checks and builds production from `main`), and it still serves the old frontend; disconnecting or deleting it is an owner step.
+
+## Live deployment (2026-12-22)
+
+| Item | Value |
+|---|---|
+| Frontend URL | https://trailblaze-ai-theta.vercel.app (alias: https://trailblaze-ai-karthiks-projects-01d89a9d.vercel.app) |
+| Backend URL | https://trailblaze-api-901026873073.us-central1.run.app |
+| GCP project / region | `trailblaze-ai-518501` / `us-central1` |
+| Image | `us-central1-docker.pkg.dev/trailblaze-ai-518501/trailblaze/trailblaze-api:ce86b3a`, built with Cloud Build in 2 min 16 s |
+| Image size | 186,153,380 bytes in Artifact Registry (about 178 MiB compressed) |
+| Runtime service account | `trailblaze-run` (secretAccessor on the 4 secrets) |
+| Cloud Run settings | 1 vCPU, 1Gi, concurrency 20, timeout 60 s, min instances 0, max 2 (revision and service level), request-based billing (`--cpu-throttling`), startup CPU boost on (default), unauthenticated, ingress all |
+| Memory use | 0.06 to 0.29 of 1Gi (peak about 290 MB) in Cloud Monitoring during the smoke test |
+| Cold start (end to end) | 24.3 s to the first `/health` 200 after scale to zero (measured 2026-12-22 19:32 UTC): about 21.6 s from "Starting new instance" to uvicorn's "Started server process" (container start, image load, Python imports), then 2.4 s of app startup (index, MongoDB, graph). Requests right after: 0.14–0.20 s |
+| Uvicorn startup | 2.4–3 s from "Waiting for application startup" to ready (Cloud Run logs) |
+| Warm latency (backend direct, median of 5) | `/health` 0.14 s; `/api/trails?page_size=20` 0.17 s; via Vercel `/api/trails` about 0.25 s |
+| Chat latency | 7.4 to 8.6 s per request (OpenAI bound); `/api/weather` 0.35 s |
+| Atlas | M0 cluster, database `trailblaze`, 37,646 documents restored (section 5) |
+
+Smoke test (live, 2026-12-22):
+
+| Check | Result |
+|---|---|
+| `/health` | 200, healthy, mongo ok, 5,714 vectors, graph true |
+| Trail list through the Vercel rewrite (`page_size` param) | 200 |
+| COTREX Mesa Trail `cotrex:28996873`: by id, geometry | 200, 200 (11 paths, 204 points) |
+| USFS Mother Lode `usfs:n-mother-lode-trail`: by id | 200 |
+| USFS route for that trail | 502 "Route service unavailable": the upstream USFS service is still down; the backend fails gracefully |
+| Chat "easy hikes near Boulder with views" | 200 in 8.6 s (Wonderland Lake Trail first, then Boulder Valley Ranch) |
+| Chat "trails near Leadville" | 200 in 7.8 s (Mother Lode Trail 11.7 mi first, then Glacier Creek and Skinner Hut) |
+| Chat about weather in Estes Park | 200 in 7.4 s, `weather_context` populated |
+| CORS | allowed origin gets `access-control-allow-origin`; other origins do not (preflight 400) |
+
+Estimated monthly cost at hobby traffic: $0 within the free tiers. Free-tier figures are from Google's published pages (TODO: verify current numbers).
+
+| Service | Free tier | Our use |
+|---|---|---|
+| Cloud Run (request-based) | 180,000 vCPU-s, 360,000 GiB-s, 2M requests per month | A chat uses about 8 vCPU-s and 8 GiB-s, so roughly 20,000 chats per month before charges |
+| Cloud Run internet egress | 1 GiB per month from North America (TODO: verify) | `/api/trails/featured` is 2.67 MB uncompressed, about 400 uncached calls (see section 8) |
+| Artifact Registry | 0.5 GB | One image is about 0.18 GB. Old images pile up with each deploy. No cleanup policy is set (needs owner OK) |
+| Cloud Build | 2,500 build-minutes per month | About 2.3 min per build |
+| Secret Manager | 6 active versions, 10,000 access operations per month | 4 versions |
+| Cloud Build source bucket `gs://trailblaze-ai-518501_cloudbuild` (US multi-region) | not free tier | 21 MB, about $0.0005 per month |
+| Atlas M0 | free | |
+| Vercel Hobby | free | |
+| OpenAI | billed by OpenAI, not Google | per chat |
+
+`--min-instances` stays 0 (owner decision); 1 would cost money continuously. The owner reports a spend cap named `trailblaze-run-cap`. It could not be confirmed from the CLI because the Billing Budget API is not enabled on the project (enabling it was not pre-approved). TODO: verify in Console > Billing > Budgets & alerts.
 
 ## 1. Overview and prerequisites
 
@@ -15,15 +63,15 @@ You need:
 
 - `gcloud` CLI, logged in (`gcloud auth login`), with billing enabled on project `trailblaze-ai-518501`.
 - Docker (only for the local-build variant) and `git`.
-- `mongodump`/`mongorestore` (MongoDB Database Tools) on the machine that runs the restore.
-- An Atlas account and a Vercel account.
+- The local MongoDB container (`trailblaze-mongo-1`); its `mongodump`, `mongorestore` and `mongosh` do the Atlas restore, so nothing needs installing on the host.
+- An Atlas account and a Vercel account, and the `vercel` CLI for the frontend deploy.
 
-**Costs and approval.** Cloud Run (scale to zero), Secret Manager (a few secrets), Artifact Registry (one ~777 MB image, small storage fee) and Cloud Build (free tier minutes) are low cost but not free. Per CLAUDE.md, no paid cloud action is run without the owner's OK. Settings that cost money (`--min-instances 1`, VPC connector, Cloud NAT) are called out below.
+**Costs and approval.** Cloud Run (scale to zero), Secret Manager (a few secrets), Artifact Registry (one ~178 MiB image) and Cloud Build (free tier minutes) fit in the free tiers at hobby traffic (see "Live deployment" above for the table). Per CLAUDE.md, no paid cloud action is run without the owner's OK. Settings that cost money (`--min-instances 1`, VPC connector, Cloud NAT) are called out below.
 
 ```bash
 export PROJECT=trailblaze-ai-518501
 export REGION=us-central1
-export SERVICE=trailblaze-backend
+export SERVICE=trailblaze-api
 export REPO=trailblaze
 export SA=trailblaze-run
 gcloud config set project "$PROJECT"
@@ -76,7 +124,7 @@ printf '%s' "$V" | gcloud secrets create MONGO_URI --replication-policy=automati
 unset V
 ```
 
-Repeat for `OPENAI_API_KEY`, `ORS_API_KEY`, `NPS_API_KEY` (replace the name in the prompt and in `secrets create`). Never use `--data-file=/path` pointing at the repo `.env`, and never paste values into commands. Create `MONGO_URI` once Atlas exists (section 5), then run the IAM loop above.
+The value must have no trailing newline: `printf '%s'` adds none, but `echo` does. Repeat for `OPENAI_API_KEY`, `ORS_API_KEY`, `NPS_API_KEY` (replace the name in the prompt and in `secrets create`). Never use `--data-file=/path` pointing at the repo `.env`, and never paste values into commands. Create `MONGO_URI` once Atlas exists (section 5), then run the IAM loop above.
 
 ## 3. Build and push the image
 
@@ -93,8 +141,10 @@ Commit first: the tag only identifies the image if the working tree is clean (`g
 **Option A: Cloud Build (recommended; builds linux/amd64, works on Apple Silicon)**
 
 ```bash
-gcloud builds submit . --tag "$IMAGE"
+gcloud builds submit . --tag "$IMAGE" --region="$REGION"
 ```
+
+This took 2 min 16 s on 2026-12-22 and produced the tag `ce86b3a`.
 
 **Option B: local Docker.** On Apple Silicon the image must be `linux/amd64` or Cloud Run will fail to start it:
 
@@ -108,11 +158,11 @@ Local check before pushing (measured 2026-12-22, native build): see "Local conta
 
 ### Local container check (2026-12-22)
 
-`docker build -t trailblaze-backend:local .` took about 29 s (warm base image). Image: 777 MB on disk, 176 MB content size. Run on the compose network (`--network trailblaze_default`, `MONGO_URI=mongodb://mongo:27017`, `PORT=8080`): `/health` returned 200 about 1.5 s after `docker run` with `{"mongo":"ok","index":{"loaded":true,"vectors":5714},"graph":true}`. `POST /api/chat` "trails near Leadville" returned 200 in about 8 s. The process runs as `appuser` (uid 10001). `/health` returns 503 with status `degraded` when MongoDB is unreachable or the index is not loaded. The index and graph load only when `OPENAI_API_KEY` is set (they need an OpenAI client), so a container started without the key reports `"index":{"loaded":false}` and 503.
+`docker build -t trailblaze-backend:local .` took about 29 s (warm base image). Image after pinning the deploy dependencies: 771 MB on disk, 175 MB content size (Artifact Registry shows 186,153,380 bytes, about 178 MiB compressed). Run on the compose network (`--network trailblaze_default`, `MONGO_URI=mongodb://mongo:27017`, `PORT=8080`): `/health` returned 200 about 1.5 s after `docker run` with `{"mongo":"ok","index":{"loaded":true,"vectors":5714},"graph":true}`. `POST /api/chat` "trails near Leadville" returned 200 in about 8 s. The process runs as `appuser` (uid 10001). `/health` returns 503 with status `degraded` when MongoDB is unreachable or the index is not loaded. The index and graph load only when `OPENAI_API_KEY` is set (they need an OpenAI client), so a container started without the key reports `"index":{"loaded":false}` and 503.
 
 ## 4. Deploy to Cloud Run
 
-Do section 5 (Atlas) first so `MONGO_URI` exists. `CORS_ORIGINS` is comma-separated; at first deploy use the current Vercel domain and update it in section 6 if you get a new one.
+Do section 5 (Atlas) first so `MONGO_URI` exists. `CORS_ORIGINS` is comma-separated; at first deploy use the Vercel domains (the Vercel URLs are known after section 6, so update them there if they change).
 
 ```bash
 gcloud run deploy "$SERVICE" \
@@ -122,20 +172,29 @@ gcloud run deploy "$SERVICE" \
   --port 8080 \
   --memory 1Gi \
   --cpu 1 \
+  --cpu-throttling \
   --concurrency 20 \
   --min-instances 0 \
   --max-instances 2 \
   --timeout 60 \
   --allow-unauthenticated \
-  --set-env-vars "MONGO_DB_NAME=trailblaze,CORS_ORIGINS=https://trail-blaze-ai.vercel.app" \
+  --set-env-vars "^@^MONGO_DB_NAME=trailblaze@CORS_ORIGINS=https://trailblaze-ai-theta.vercel.app,https://trailblaze-ai-karthiks-projects-01d89a9d.vercel.app" \
   --set-secrets "MONGO_URI=MONGO_URI:latest,OPENAI_API_KEY=OPENAI_API_KEY:latest,ORS_API_KEY=ORS_API_KEY:latest,NPS_API_KEY=NPS_API_KEY:latest"
+
+# service-level instance cap (see the note below)
+gcloud run services update "$SERVICE" --region "$REGION" --max 2
 ```
+
+(The `^@^` prefix changes the env var list delimiter to `@`, so the comma inside `CORS_ORIGINS` is not split. TODO: verify this exact `--set-env-vars` form; the 2026-12-22 deploy used the same CORS values.)
+
+**Service-level max instances.** `--max-instances 2` is a per-revision setting. A new service still got a service-level maximum of 3 (annotation `run.googleapis.com/maxScale`). The `services update ... --max 2` step fixes it and does not create a new revision. Check it after a first deploy.
 
 Why these values:
 
-- `--memory 1Gi`: the process loads the 35 MB FAISS index plus a 2.2 MB docstore, the LangGraph pipeline and Python libraries. Memory use was not measured (TODO: verify with `docker stats` or Cloud Run metrics); 512Mi may be enough, 1Gi leaves headroom. Do not go below 512Mi.
+- `--memory 1Gi`: the process loads the 35 MB FAISS index plus a 2.2 MB docstore, the LangGraph pipeline and Python libraries. Cloud Monitoring showed memory utilization of 0.06 to 0.29 of 1Gi (peak about 290 MB) during the smoke test, so 1Gi has headroom. 512Mi would probably fit but was not tested (TODO: verify). Do not go below 512Mi.
+- `--cpu-throttling`: request-based billing; CPU is only allocated while a request is being handled.
 - `--concurrency 20`: chat requests spend most of their time waiting on OpenAI (about 8 s for one measured chat), so one instance can overlap several. Not load-tested (TODO: verify).
-- `--min-instances 0`: scale to zero costs nothing idle, but the first request after idle pays a cold start (about 1.5 s to a healthy `/health` locally, more on Cloud Run for image pull). `--min-instances 1` removes it and costs money continuously; owner decision.
+- `--min-instances 0`: scale to zero costs nothing idle, but the first request after idle pays a cold start (about 1.5 s to a healthy `/health` locally; about 3 s uvicorn startup on Cloud Run; end to end 24.3 s measured on 2026-12-22, see the Live deployment table). `--min-instances 1` removes it and costs money continuously; owner decision.
 - `--max-instances 2`: caps cost and Atlas M0 connections.
 - `--timeout 60`: chat answers take around 8 s; 60 s leaves room for slow OpenAI calls.
 - `--allow-unauthenticated`: the Vercel rewrite calls the service without a Google identity token, so it must be public. Abuse protection (rate limits) is not implemented (TODO: verify).
@@ -163,15 +222,17 @@ The committed FAISS index (5,714 vectors) was built from the **local** database 
 
 ### Create the cluster and user
 
-1. Atlas: cluster `trailblaze-m0` (M0 free tier).
+An M0 cluster already existed for this project, so none was created on 2026-12-22. For a new setup:
+
+1. Atlas: an M0 (free tier) cluster.
 2. Database Access: create a user with a long random password and the `readWrite` role on database `trailblaze` only.
 3. Connection string form: `mongodb+srv://<user>:<password>@<cluster-host>/?retryWrites=true&w=majority`, with `<cluster-host>` copied from the Atlas "Connect" dialog (TODO: verify). Store it as the `MONGO_URI` secret (section 2). The backend reads the database name from `MONGO_DB_NAME`.
 
 ### Preferred: dump the local db and restore into Atlas
 
-Collections the backend reads and writes (found by grep in `backend/` and `ai/`): `trails`, `trail_locations`, `trail_geometry`, `trail_centroids`, `trailheads`, `reviews`, `conditions`, `trail_photos`, `itineraries`, plus `sessions` and `chat_history`. The last two are test and chat junk locally (403 and 638 documents); the app recreates them on first use, so do not copy them.
+Collections the backend reads and writes (found by grep in `backend/` and `ai/`): `trails`, `trail_locations`, `trail_geometry`, `trail_centroids`, `trailheads`, `reviews`, `conditions`, `trail_photos`, `itineraries`, plus `sessions` and `chat_history`. The last two are test and chat junk locally (403 and 638 documents), and the local `itineraries` held test itineraries (42). The app recreates them on first use, so they must be empty in the dump. On 2026-12-22 the local test `sessions`, `chat_history` and `itineraries` were deleted first, so those collections restored empty.
 
-Local sizes (read-only `collStats` on the local `trailblaze` db, 2026-12-22):
+Local sizes (read-only `collStats` on the local `trailblaze` db, 2026-12-22, before that deletion):
 
 | Collection | Documents | Data size |
 |---|---|---|
@@ -185,42 +246,62 @@ Local sizes (read-only `collStats` on the local `trailblaze` db, 2026-12-22):
 | conditions | 38 | 6 KB |
 | trail_photos | 0 | 0 |
 
-Estimate: about 13.5 MB of data, about 13 MB on disk including indexes (storage plus index size from `collStats`), and less in the compressed dump. This is far below the M0 limit of 512 MB.
+Estimate: about 13.5 MB of data, about 13 MB on disk including indexes (storage plus index size from `collStats`); the real dump was 12.8 MB of data, 3.7 MB gzip. This is far below the M0 limit of 512 MB.
 
-Dump from the local container (no local `mongodump` install needed), to a gzip archive on the host. The archive goes in your home directory, outside the repo, so it cannot be committed:
+Dump the whole `trailblaze` database from the local container (no local `mongodump` install needed; delete the local test `sessions`, `chat_history` and `itineraries` first):
 
 ```bash
 docker exec trailblaze-mongo-1 mongodump --db trailblaze \
-  --excludeCollection sessions --excludeCollection chat_history \
-  --archive --gzip > "$HOME/trailblaze-dump.archive.gz"
+  --archive=/tmp/trailblaze.archive.gz --gzip
+docker cp trailblaze-mongo-1:/tmp/trailblaze.archive.gz "$HOME/trailblaze-dump.archive.gz"
 ```
 
-Restore into Atlas. Read the URI with a hidden prompt into a shell variable, so the password is never typed on the command line or saved in shell history (it is still passed to `mongorestore` as `--uri`, see the note below). The local `itineraries` collection also holds a few itineraries created by local test runs; review or drop them first if you don't want them in Atlas.
+The dump was 3.7 MB gzip (12.8 MB of data). The host copy sits in your home directory, outside the repo, so it cannot be committed.
+
+Restore into Atlas with the tools inside the same container (mongorestore 100.20.1; Atlas ran MongoDB 8.0). The URI is read from Secret Manager and piped into the container on stdin. It is read into a variable inside `bash` and handed to `mongorestore` through a config file on a process substitution, so it is never on a command line, in shell history or in `ps`:
 
 ```bash
-read -rs -p "Atlas MONGO_URI: " ATLAS_URI && echo
-mongorestore --uri "$ATLAS_URI" --gzip --archive="$HOME/trailblaze-dump.archive.gz" \
-  --nsInclude 'trailblaze.trails' \
-  --nsInclude 'trailblaze.trail_locations' \
-  --nsInclude 'trailblaze.trail_geometry' \
-  --nsInclude 'trailblaze.trail_centroids' \
-  --nsInclude 'trailblaze.trailheads' \
-  --nsInclude 'trailblaze.reviews' \
-  --nsInclude 'trailblaze.conditions' \
-  --nsInclude 'trailblaze.trail_photos' \
-  --nsInclude 'trailblaze.itineraries'
-unset ATLAS_URI
+docker cp "$HOME/trailblaze-dump.archive.gz" trailblaze-mongo-1:/tmp/restore.archive.gz
+
+gcloud secrets versions access latest --secret=MONGO_URI | \
+  docker exec -i trailblaze-mongo-1 bash -c '
+    read -r U
+    mongorestore --config <(printf "uri: \"%s\"\n" "$U") --gzip \
+      --archive=/tmp/restore.archive.gz --nsInclude "trailblaze.*"
+  '
 ```
 
-(The URI still appears briefly in the process list while `mongorestore` runs; run this on a machine you trust. TODO: verify that `mongorestore` is happy with an `mongodb+srv` URI plus `--archive`; it is documented to be.) This command writes to a remote database and needs the owner's OK. When done, `rm "$HOME/trailblaze-dump.archive.gz"`.
+This command writes to a remote database and needs the owner's OK. Result on 2026-12-22: 37,646 documents restored, 0 failed. When done, remove the archives: `rm "$HOME/trailblaze-dump.archive.gz"` and `docker exec trailblaze-mongo-1 rm /tmp/trailblaze.archive.gz /tmp/restore.archive.gz`.
 
-Verify counts (expect `trails` 5,714; `trail_locations` 5,222; `trail_geometry` 1,432; `trail_centroids` 22,956; `trailheads` 2,000):
+Verify counts by running `mongosh` the same way (`--nodb`, connecting with the URI from the environment):
 
 ```bash
-mongosh "$ATLAS_URI" --quiet --eval 'db.getSiblingDB("trailblaze").getCollectionNames().forEach(n => print(n, db.getSiblingDB("trailblaze")[n].countDocuments()))'
+gcloud secrets versions access latest --secret=MONGO_URI | \
+  docker exec -i trailblaze-mongo-1 bash -c '
+    read -r U
+    U="$U" mongosh --nodb --quiet --eval "
+      const tb = new Mongo(process.env.U).getDB(\"trailblaze\");
+      tb.getCollectionNames().sort().forEach(n => print(n, tb[n].countDocuments()))"
+  '
 ```
 
-(Set `ATLAS_URI` again with the prompt above if you unset it. TODO: verify `mongosh` is installed.) Then `/health` and the chat test in section 4 are the end-to-end check.
+(This exact command was run on 2026-12-22.) All 11 collections matched local:
+
+| Collection | Atlas documents |
+|---|---|
+| trails | 5,714 |
+| trail_locations | 5,222 |
+| trail_geometry | 1,432 |
+| trail_centroids | 22,956 |
+| trailheads | 2,000 |
+| reviews | 284 |
+| conditions | 38 |
+| trail_photos | 0 |
+| itineraries | 0 |
+| sessions | 0 |
+| chat_history | 0 |
+
+Then `/health` and the chat test in section 4 are the end-to-end check.
 
 ### Alternative: rebuild the data in Atlas
 
@@ -239,25 +320,39 @@ Cloud Run egress IPs are dynamic, so Atlas must accept connections from unknown 
 | Atlas Network Access list `0.0.0.0/0` | free | Anyone on the internet can try to connect. Protection is only the database user's password (use a long random one, `readWrite` on `trailblaze` only) and TLS. |
 | Serverless VPC Access connector + Cloud NAT with a reserved static IP, then allow only that IP in Atlas | paid (connector instances, NAT gateway, static IP; roughly tens of USD per month, TODO: verify current pricing) | Only the one IP can connect. |
 
-The M0 tier does not support VPC peering or Private Link. Recommendation: the owner decides. For a free hobby deployment, `0.0.0.0/0` with a strong dedicated user is the pragmatic choice; choose the static IP if the data or budget justifies it. Whichever you pick, also allow your own IP temporarily for the restore.
+The M0 tier does not support VPC peering or Private Link. Recommendation: the owner decides. For a free hobby deployment, `0.0.0.0/0` with a strong dedicated user is the pragmatic choice; choose the static IP if the data or budget justifies it. The restore ran from the local machine, so allow your own IP too if it is not already allowed. On 2026-12-22 the existing M0 cluster already accepted connections from Cloud Run (the backend connected). The exact Network Access list was not inspected (TODO: verify the Atlas Network Access list).
 
 ## 6. Frontend on Vercel and the CORS round trip
 
-1. Vercel project (existing `trail-blaze-ai`): Settings > General > Root Directory = `frontend/nextjs-app`. There is no Vercel config file in the repo (TODO: verify the current root directory, build settings and whether pushes to `main` deploy automatically).
-2. Environment variables (Settings > Environment Variables, Production and Preview):
-   - `NEXT_PUBLIC_API_BASE_URL` = the Cloud Run URL (`echo "$URL"`), no trailing slash. `frontend/nextjs-app/next.config.ts` rewrites `/api/:path*` to `${NEXT_PUBLIC_API_BASE_URL}/api/:path*`; without it the rewrite falls back to `http://localhost:8000`. It is read at build time, so **redeploy** after changing it.
-   - Optional: `NEXT_PUBLIC_MAPBOX_TOKEN` for the trail map (`src/components/TrailMap.tsx`).
-3. Redeploy the frontend (Vercel dashboard > Deployments > Redeploy, or push to the connected branch).
-4. Set the backend `CORS_ORIGINS` to the Vercel domain(s), comma-separated, and redeploy the backend. The deployed frontend calls the backend through the Vercel rewrite (server-side), so CORS is only needed for direct browser calls to the Cloud Run URL, but set it anyway:
+The frontend is deployed with the Vercel CLI from `frontend/nextjs-app`. The Vercel project is **not** connected to the GitHub repo, so a push does not deploy; run the deploy command again for each release. The old `trail-blaze-ai` project is not in the current Vercel team, so a new project `trailblaze-ai` was created under team `karthiks-projects-01d89a9d`.
+
+```bash
+cd frontend/nextjs-app
+export SCOPE=karthiks-projects-01d89a9d
+export URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
+
+vercel project add trailblaze-ai --scope "$SCOPE"
+vercel link --yes --project trailblaze-ai --scope "$SCOPE"
+printf '%s' "$URL" | vercel env add NEXT_PUBLIC_API_BASE_URL production --scope "$SCOPE"
+vercel deploy --prod --yes --scope "$SCOPE"
+```
+
+Notes:
+
+- `NEXT_PUBLIC_API_BASE_URL` is the Cloud Run URL, no trailing slash. `frontend/nextjs-app/next.config.ts` rewrites `/api/:path*` to `${NEXT_PUBLIC_API_BASE_URL}/api/:path*`; without it the rewrite falls back to `http://localhost:8000`. It is read at build time, so **redeploy** after changing it.
+- The first deploy failed with "No Output Directory named public": a project created by the CLI has no framework preset. Fix: `frontend/nextjs-app/vercel.json` with `{"framework": "nextjs"}` (committed). The build then took 51 s.
+- `vercel link` writes `.vercel/` (in the root `.gitignore`) and pulls a `.env.local` with a short-lived `VERCEL_OIDC_TOKEN` (covered by `.env.*` in `.gitignore`). CLI deploys do not need it; delete it.
+- Optional: `NEXT_PUBLIC_MAPBOX_TOKEN` for the trail map (`src/components/TrailMap.tsx`). It is not set (optional).
+- Production URL: https://trailblaze-ai-theta.vercel.app. Alias: https://trailblaze-ai-karthiks-projects-01d89a9d.vercel.app.
+
+Set the backend `CORS_ORIGINS` to the Vercel domains, comma-separated. The deployed frontend calls the backend through the Vercel rewrite (server-side), so CORS is only needed for direct browser calls to the Cloud Run URL, but set it anyway:
 
 ```bash
 gcloud run services update "$SERVICE" --region "$REGION" \
-  --update-env-vars "^@^CORS_ORIGINS=https://trail-blaze-ai.vercel.app,https://<your-preview-or-custom-domain>"
+  --update-env-vars "^@^CORS_ORIGINS=https://trailblaze-ai-theta.vercel.app,https://trailblaze-ai-karthiks-projects-01d89a9d.vercel.app"
 ```
 
-The `^@^` prefix changes the list delimiter to `@` so the comma inside the value is not split. Replace the placeholder (TODO: verify the exact domains).
-
-5. Check: open https://trail-blaze-ai.vercel.app, and `curl -s https://trail-blaze-ai.vercel.app/api/trails/featured` should return JSON, not 502.
+The `^@^` prefix changes the list delimiter to `@` so the comma inside the value is not split. Check: `curl -s https://trailblaze-ai-theta.vercel.app/api/trails/featured` should return JSON, not 502.
 
 All variables are also listed in [setup.md](setup.md#3-environment-variables).
 
@@ -299,8 +394,13 @@ Other settings (env vars, secrets, service account, scaling) are kept from the p
 
 ## 8. Known limits
 
-- USFS and OSM data are still pending in the production data set; see [progress/stage-1.md](progress/stage-1.md) (written by the manager; the file does not exist yet).
+- USFS and OSM data are still pending in the production data set; see [progress/stage-1.md](progress/stage-1.md).
+- The USFS route endpoint returns 502 "Route service unavailable" while the upstream USFS service is down. The backend fails gracefully.
+- The backend does not compress responses. `/api/trails/featured` is 2.67 MB uncompressed from Cloud Run (Vercel serves it to browsers brotli-compressed at 203 KB). Cloud Run's free egress is 1 GiB per month (TODO: verify), about 400 uncached `/featured` calls. Recommended follow-up: FastAPI `GZipMiddleware`.
+- Artifact Registry keeps every pushed image (about 0.18 GB each; free tier 0.5 GB). Nothing deletes old ones, and no cleanup policy is set (needs owner OK).
+- Vercel is not connected to the GitHub repo, so pushes do not deploy (section 6).
+- A new Cloud Run service got a service-level max of 3 even with `--max-instances 2`; fix in section 4.
 - Python dependencies in `requirements-deploy.txt` are pinned with `==` (top-level packages only; transitive dependencies still resolve at build time).
-- The image is 777 MB (176 MB content size), mostly Python packages and the FAISS index; the first cold start on a new instance includes the image pull.
+- The image is 771 MB on disk (175 MB content size, about 178 MiB compressed in Artifact Registry), mostly Python packages and the FAISS index. A cold start took 24.3 s end to end on 2026-12-22: about 21.6 s before uvicorn's "Started server process" (container start, image load, Python imports) and 2.4 s of app startup. Lazy imports of the AI stack or a smaller image could cut it; `--min-instances 1` removes it but costs money.
 - No rate limiting or authentication on the public API; every chat spends OpenAI credit.
 - Atlas M0 limits: 512 MB storage, shared CPU, limited connections and throughput.
