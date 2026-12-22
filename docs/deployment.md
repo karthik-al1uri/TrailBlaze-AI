@@ -10,6 +10,10 @@ The removed ECS files are in git history: `git show 26a7b29^:.github/workflows/d
 
 `Dockerfile` builds a `python:3.11-slim` image that installs `requirements-deploy.txt`, copies `backend/` and `ai/` (including the FAISS index in `ai/index/`) and runs `uvicorn backend.app.main:app` on port 8000. Cloud Run changes (listening on `$PORT`, a non-root user, a health check) are planned for Step 5.
 
+### Local container check (2026-12-22)
+
+`docker build -t trailblaze-backend:local .` took about 29 s (warm base image). Image: 777 MB on disk, 176 MB content size. Run on the compose network (`--network trailblaze_default`, `MONGO_URI=mongodb://mongo:27017`, `PORT=8080`): `/health` returned 200 about 1.6 s after `docker run` with `{"mongo":"ok","index":{"loaded":true,"vectors":5714},"graph":true}`. `POST /api/chat` "trails near Leadville" returned 200 in about 8 s. The process runs as `appuser` (uid 10001). `/health` returns 503 with status `degraded` when MongoDB is unreachable or the index is not loaded.
+
 ## Frontend on Vercel
 
 The Next.js app in `frontend/nextjs-app/` is hosted on Vercel at https://trail-blaze-ai.vercel.app. There is no Vercel configuration file in the repository; the project settings live in Vercel (TODO: verify the root directory, build settings and whether pushes to `main` deploy automatically).

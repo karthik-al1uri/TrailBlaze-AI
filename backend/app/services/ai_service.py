@@ -6,6 +6,7 @@ through the full LangGraph orchestration (router → retriever → weather → s
 
 import os
 import logging
+from pathlib import Path
 from typing import Dict, Any, Optional, List
 
 from langchain_core.documents import Document
@@ -20,6 +21,10 @@ from backend.app.config import settings
 logger = logging.getLogger(__name__)
 
 # Module-level singletons (initialized at startup)
+# Repository root (backend/app/services/ai_service.py -> repo root), independent of CWD
+_REPO_ROOT = Path(__file__).resolve().parents[3]
+_INDEX_DIR = _REPO_ROOT / "ai" / "index"
+
 _faiss_index: Optional[FAISS] = None
 _compiled_graph = None
 
@@ -111,7 +116,7 @@ async def initialize_ai():
     global _faiss_index, _compiled_graph
 
     # Load pre-built FAISS index from disk — never rebuild automatically
-    faiss_dir = "ai/index"
+    faiss_dir = str(_INDEX_DIR)
     if os.path.exists(os.path.join(faiss_dir, "index.faiss")):
         embeddings = _get_embeddings()
         _faiss_index = FAISS.load_local(
