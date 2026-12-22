@@ -8,6 +8,11 @@ FAISS index to ai/index/.
 Usage:
     python ai/rag/rebuild_index.py            # full rebuild
     python ai/rag/rebuild_index.py --source NPS  # only NPS trails (merge)
+    python -m ai.rag.rebuild_index --dry-run     # summary only, no OpenAI, no writes
+
+Coordinates come from the trail_centroids collection, matched by name and only
+when the centroid's source equals the trail's source (case-insensitive; a
+centroid without a "source" field is COTREX).
 """
 
 import argparse
@@ -15,13 +20,11 @@ import logging
 import os
 import sys
 import time
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional, Tuple
 
 from dotenv import load_dotenv
 
-# Load environment from the root .env
 _env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
-load_dotenv(_env_path)
 
 from langchain_core.documents import Document
 from langchain_openai import OpenAIEmbeddings
@@ -81,8 +84,71 @@ def _trail_to_text(trail: Dict[str, Any]) -> str:
     return " ".join(parts)
 
 
-def _trail_to_document(trail: Dict[str, Any]) -> Document:
+OUTCOME_OWN = "own"
+OUTCOME_MATCHED = "matched"
+OUTCOME_COLLISION = "collision"
+OUTCOME_NONE = "no_centroid"
+
+Centroids = Dict[str, Tuple[str, Any, Any]]
+
+
+def _norm_source(source: Optional[str]) -> str:
+    """Lowercase source; missing/empty means COTREX."""
+    s = (source or "").strip().lower()
+    return s or "cotrex"
+
+
+def build_centroid_lookup(centroid_docs) -> Centroids:
+    """Map name -> (normalized source, lat, lng)."""
+    lookup: Centroids = {}
+    for c in centroid_docs:
+        name = c.get("name")
+        if name:
+            lookup[name] = (_norm_source(c.get("source")), c.get("lat"), c.get("lng"))
+    return lookup
+
+
+def resolve_coordinates(trail: Dict[str, Any], centroids: Centroids):
+    """Return (lat, lng, outcome) for a trail."""
+    if trail.get("lat") and trail.get("lng"):
+        return trail["lat"], trail["lng"], OUTCOME_OWN
+    entry = centroids.get(trail.get("name", ""))
+    if entry is None:
+        return None, None, OUTCOME_NONE
+    src, lat, lng = entry
+    if src != _norm_source(trail.get("source")):
+        return None, None, OUTCOME_COLLISION
+    if lat is None or lng is None:
+        return None, None, OUTCOME_NONE
+    return lat, lng, OUTCOME_MATCHED
+
+
+def summarize(trails, outcomes) -> Dict[str, Dict[str, int]]:
+    """Per-source counts: trails, with_coords, collisions, no_centroid."""
+    out: Dict[str, Dict[str, int]] = {}
+    for t, o in zip(trails, outcomes):
+        row = out.setdefault(str(t.get("source")), {
+            "trails": 0, "with_coords": 0, "collisions": 0, "no_centroid": 0})
+        row["trails"] += 1
+        if o in (OUTCOME_OWN, OUTCOME_MATCHED):
+            row["with_coords"] += 1
+        elif o == OUTCOME_COLLISION:
+            row["collisions"] += 1
+        else:
+            row["no_centroid"] += 1
+    return out
+
+
+def _print_summary(summary: Dict[str, Dict[str, int]]) -> None:
+    print(f"{'source':<10}{'trails':>8}{'coords':>8}{'collisions':>12}{'no centroid':>13}")
+    for src in sorted(summary):
+        r = summary[src]
+        print(f"{src:<10}{r['trails']:>8}{r['with_coords']:>8}{r['collisions']:>12}{r['no_centroid']:>13}")
+
+
+def _trail_to_document(trail: Dict[str, Any], centroids: Optional[Centroids] = None) -> Document:
     """Convert a MongoDB trail to a LangChain Document with full metadata."""
+    lat, lng, _ = resolve_coordinates(trail, centroids or {})
     text = _trail_to_text(trail)
     manager = trail.get("manager", "")
     region = trail.get("region", "")
@@ -90,8 +156,8 @@ def _trail_to_document(trail: Dict[str, Any]) -> Document:
         "name": trail.get("name", "Unknown"),
         "location": region or manager or "Colorado",
         "nearby_city": "",
-        "lat": None,
-        "lng": None,
+        "lat": lat,
+        "lng": lng,
         "difficulty": trail.get("difficulty", "unknown"),
         "distance_miles": trail.get("length_miles"),
         "elevation_gain_ft": trail.get("elevation_gain_ft"),
@@ -103,24 +169,23 @@ def _trail_to_document(trail: Dict[str, Any]) -> Document:
         "source": trail.get("source"),
         "region": region,
     }
-    # Try to get coordinates from trail_centroids-style fields
-    if trail.get("lat") and trail.get("lng"):
-        metadata["lat"] = trail["lat"]
-        metadata["lng"] = trail["lng"]
     return Document(page_content=text, metadata=metadata)
 
 
 def main():
+    load_dotenv(_env_path)
     parser = argparse.ArgumentParser(description="Rebuild FAISS index from MongoDB trails")
     parser.add_argument("--source", type=str, default=None,
                         help="Only embed trails from this source (e.g. NPS). Merges into existing index.")
+    parser.add_argument("--dry-run", action="store_true",
+                        help="Build documents and print summary; no OpenAI calls, no writes.")
     args = parser.parse_args()
 
     mongo_uri = os.getenv("MONGO_URI")
     if not mongo_uri:
         print("ERROR: MONGO_URI not set. Add it to .env")
         sys.exit(1)
-    if not os.getenv("OPENAI_API_KEY"):
+    if not args.dry_run and not os.getenv("OPENAI_API_KEY"):
         print("ERROR: OPENAI_API_KEY not set. Add it to .env")
         sys.exit(1)
 
@@ -150,7 +215,16 @@ def main():
 
     # Build documents
     print(f"Building embedding strings for {len(valid_trails)} trails...")
-    documents = [_trail_to_document(t) for t in valid_trails]
+    centroids = build_centroid_lookup(
+        db.trail_centroids.find({}, {"_id": 0, "name": 1, "lat": 1, "lng": 1, "source": 1}))
+    outcomes = [resolve_coordinates(t, centroids)[2] for t in valid_trails]
+    documents = [_trail_to_document(t, centroids) for t in valid_trails]
+    _print_summary(summarize(valid_trails, outcomes))
+
+    if args.dry_run:
+        print(f"Dry run: {len(documents)} documents built. No embeddings, nothing written.")
+        client.close()
+        return
 
     # Generate embeddings in batches
     print("Generating embeddings in batches of 100...")
