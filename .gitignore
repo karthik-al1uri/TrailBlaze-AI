@@ -23,3 +23,6 @@ logs/
 
 # Local backups (e.g. of ai/index/ before a rebuild)
 backups/
+
+# Vercel CLI link (project/org ids)
+.vercel/
