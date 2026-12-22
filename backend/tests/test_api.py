@@ -1,6 +1,6 @@
 """
 Integration tests for the FastAPI backend.
-Tests all endpoints against live MongoDB Atlas.
+Tests all endpoints against the local MongoDB (the seeded `trailblaze_ci` database in CI).
 """
 
 import pytest

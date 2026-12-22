@@ -168,17 +168,25 @@ load('data_engineering/datasets/trailheads.json', collection_name='trailheads')"
 pytest ai/tests backend/tests data_engineering/tests
 ```
 
-Optional settings: `TEST_MONGO_URI` (must point at localhost) and `TEST_MONGO_DB_NAME` (default `trailblaze`).
+Optional settings: `TEST_MONGO_URI` (must point at localhost) and `TEST_MONGO_DB_NAME` (default `trailblaze`, also read from the root `.env`).
 
-108 tests in 18 files. Measured on 2026-12-22 against the local MongoDB above, with a valid OpenAI key:
+Database precedence: a `MONGO_DB_NAME` exported in the environment that ends in `_ci` or `_test` wins over anything in `.env`. If `TEST_MONGO_DB_NAME` is also exported and differs, the run fails. A `MONGO_DB_NAME` with any other name is ignored.
 
-| Folder | Tests | Result |
-|---|---|---|
-| `ai/tests` | 21 | pass |
-| `data_engineering/tests` | 58 | pass (3 call the live COTREX API; the USFS/OSM/NPS loader tests mock HTTP) |
-| `backend/tests` | 29 | pass. Without a valid `OPENAI_API_KEY` the 5 tests in `test_e2e.py` error at setup (empty key) or 2 chat tests fail (placeholder key) |
+### Offline runs (what CI uses)
 
-The chat tests call OpenAI when a valid `OPENAI_API_KEY` is available (from the environment, or from the root `.env` through the app's own settings loading).
+Tests that call a live public API or OpenAI are marked `live` (`pytest.ini`). Every other backend test runs with a fake chat model, fake embeddings and fake weather/geocoding (`backend/conftest.py`), so no OpenAI key or internet is needed. Backend tests use a small seeded database instead of the full dataset:
+
+```bash
+export TRAILBLAZE_OFFLINE_TESTS=1   # block non-local network access in non-live tests
+docker compose up -d --wait
+python -m pytest ai/tests data_engineering/tests -m "not live" -q
+MONGO_DB_NAME=trailblaze_ci python -m backend.tests.fixtures.seed_ci
+MONGO_DB_NAME=trailblaze_ci python -m pytest backend/tests -m "not live" -q
+```
+
+`seed_ci` loads `backend/tests/fixtures/ci_seed.json` (31 real trails from COTREX, USFS, OSM and NPS, plus locations, trailheads, reviews and conditions). It refuses to run unless `MONGO_DB_NAME` ends in `_ci` or `_test` and the URI is local. With `TRAILBLAZE_OFFLINE_TESTS=1` (set by CI), any non-`live` test that connects to a non-local host fails with a clear error (`conftest.py` at the repo root). Run `pytest ... -m live` to exercise only the live tests (needs a valid `OPENAI_API_KEY` and internet).
+
+Test counts (2026-12-22): 189 total, 5 marked `live` (3 COTREX, 1 OpenAI chat, 1 guard check), 184 offline.
 
 ## Troubleshooting
 
