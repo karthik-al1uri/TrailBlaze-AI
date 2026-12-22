@@ -49,8 +49,8 @@ notes (TODO: verify).
 
 | Collection | Count | Notes |
 |---|---|---|
-| `trailblaze.trails` | 5,661 | COTREX 1,272 / USFS 3,220 / NPS 160 / OSM 1,009 (same split verified in the FAISS index) |
-| `trailblaze.trail_centroids` | 19,103 | Cached lat/lng for map pins and nearby search |
+| `trailblaze.trails` | 5,714 | COTREX 1,272 / USFS 3,242 / OSM 1,040 / NPS 160 (same split in the FAISS index; local MongoDB, 2026-12-22) |
+| `trailblaze.trail_centroids` | 22,956 | COTREX 19,103 (no `source` field) / USFS 3,241 / OSM 530 / NPS 82. Cached lat/lng for map pins and nearby search |
 | `trailblaze.trail_photos` | 4,977 | Unsplash photos (3 per trail) |
 | `trailblaze.trailheads` | unknown | COTREX trailheads |
 | `trailblaze.conditions` | variable | Crowdsourced trail reports (can be seeded) |
@@ -92,9 +92,9 @@ trailblaze_score: float      # NOT stored; computed when trails are served
 ## FAISS VECTOR INDEX
 
 - **Location:** `ai/index/index.faiss` + `ai/index/index.pkl` (committed to git, 34 MB + 2 MB)
-- **Vectors:** 5,661 (COTREX 1,272 / USFS 3,220 / NPS 160 / OSM 1,009), 1,536 dimensions
+- **Vectors:** 5,714 (COTREX 1,272 / USFS 3,242 / OSM 1,040 / NPS 160), 1,536 dimensions; rebuilt 2026-12-22 (commit `d80dd7e`, about 182k tokens)
 - **Model:** text-embedding-3-small
-- **Metadata gap:** `lat`, `lng` and `nearby_city` are empty for every document
+- **Metadata coordinates:** `lat`/`lng` are filled for 5,144 documents (COTREX 1,272, USFS 3,241, OSM 549, NPS 82). 570 are empty because the trail name's centroid belongs to another source (`trail_centroids` is unique on `name`; `rebuild_index.py` copies a centroid only when its source matches). `nearby_city` is empty for every document
 - **Rebuild command:** `python -m ai.rag.rebuild_index` (add `--source NPS` to merge one source)
 
 ---
@@ -368,7 +368,7 @@ pipeline/sentiment_analyzer.py   DistilBERT sentiment + themes → sentiment_sum
 datasets/                        6 JSON outputs (1,272 enriched COTREX trails)
 ```
 
-USFS (3,220), NPS (160) and OSM (1,009) loaders, restored in December 2026:
+USFS (3,242), NPS (160) and OSM (1,040) loaders, restored in December 2026:
 `data_engineering/connectors/nps_rmnp_connector.py` (NPS ArcGIS REST),
 `usfs_connector.py` (USFS EDW API, POST + Colorado bbox, page size 500) and
 `osm_overpass_connector.py` (Overpass with mirror fallback; dedup by osm_id,
@@ -409,7 +409,7 @@ Logs: `logs/backend.log` | `logs/frontend.log` (git-ignored; created by `start.s
 ### Tests
 ```bash
 docker compose up -d --wait                            # local MongoDB 7.0
-pytest ai/tests backend/tests data_engineering/tests   # 93 tests, 15 files
+pytest ai/tests backend/tests data_engineering/tests   # 108 tests, 18 files (ai 21, backend 29, data_engineering 58)
 ```
 Backend tests use only the local MongoDB via `TEST_MONGO_URI` (default
 `mongodb://127.0.0.1:27017`, enforced in `backend/conftest.py`); they need the
@@ -423,10 +423,10 @@ trails/trailheads datasets loaded (see docs/setup.md). Never call
 - MongoDB M0 free tier: 512 MB limit (about 4 MB used per earlier notes; TODO: verify)
 - Unsplash demo tier: 50 requests/hour (TODO: verify)
 - iNaturalist: about 10,000 requests/day (TODO: verify)
-- 92 trails have no coordinates and are not shown on the map (TODO: verify)
-- 678 OSM trails have region "Colorado" (fallback); verified in the index
+- 92 trails are not shown on the map (5,622 of 5,714 in the browser on 2026-12-22); cause TODO: verify
+- 690 of 1,040 OSM trails (and 7 USFS) have region "Colorado" (fallback); counted in the index 2026-12-22
 - `hp_rating` is null for most trails; Hiking Project API shut down Dec 2020 (TODO: verify)
-- FAISS documents have no coordinates, so chat weather is not trail-specific
+- Index coordinates exist for 5,144 documents but chat retrieval ignores them (text similarity plus `LOCATION_ALIASES`); the weather agent uses the first retrieved document's lat/lng, so weather is not tied to the best match for a place
 - Reviews in the dataset are synthetic; reviews and conditions can be seeded
 - "Avalanche Zones" overlay shows generic tiles, not avalanche data; "Fire Risk" draws nothing
 - Dark-mode toggle has no visible effect (no `dark:` styles)

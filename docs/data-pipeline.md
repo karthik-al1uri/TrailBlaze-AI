@@ -4,13 +4,13 @@ How trail data gets from public sources into MongoDB and the FAISS index, and wh
 
 ## Sources at a glance
 
-The FAISS index (`ai/index/index.pkl`) holds 5,661 trail documents (measured):
+The FAISS index (`ai/index/index.pkl`) holds 5,714 trail documents (measured):
 
 | Source | Documents | Loader |
 |---|---|---|
-| USFS (US Forest Service) | 3,220 | `data_engineering/connectors/usfs_connector.py` |
+| USFS (US Forest Service) | 3,242 | `data_engineering/connectors/usfs_connector.py` |
 | COTREX (Colorado Trail Explorer, Colorado Parks and Wildlife) | 1,272 | COTREX pipeline below, then `data_engineering/connectors/mongo_loader.py` |
-| OSM (OpenStreetMap) | 1,009 | `data_engineering/connectors/osm_overpass_connector.py` |
+| OSM (OpenStreetMap) | 1,040 | `data_engineering/connectors/osm_overpass_connector.py` |
 | NPS (Rocky Mountain National Park) | 160 | `data_engineering/connectors/nps_rmnp_connector.py` |
 
 The USFS, OSM and NPS loaders were added in commit `64461c5` (2026-03-29) under the old `data-engineering/` folder, deleted in `f808c0a` (2026-04-07) as "duplicate files", and restored in December 2026. See [Loaders for USFS, OSM and NPS](#loaders-for-usfs-osm-and-nps).
@@ -34,9 +34,9 @@ python -m data_engineering.connectors.usfs_connector          # one loader on it
 | OSM | Overpass API (`overpass-api.de`, mirror `overpass.kumi.systems`) | one POST (120 s timeout), mirror on failure | deduplicates in three layers (same `osm_id`; same name with the centroid equal after rounding to 0.01°; name similarity above 85% within 0.05° of an existing trail), then upserts `trails` and `trail_centroids` |
 
 Notes:
-- The loaders store coordinates only in `trail_centroids`; the `trails` documents get no `lat`/`lng`. That is why the FAISS metadata has empty coordinates (see the index facts below).
+- The loaders store coordinates only in `trail_centroids`; the `trails` documents get no `lat`/`lng`. `rebuild_index.py` therefore joins source-matched centroids into the index metadata (see the index facts below). `python -m ai.rag.rebuild_index --dry-run` prints the per-source summary (documents, coordinates filled) without OpenAI calls or writes.
 - `trail_centroids` has a unique index on `name`, and every reader looks centroids up by name. The loaders therefore only insert a centroid when none exists (`$setOnInsert`, `data_engineering/connectors/centroids.py`), tagged with `source`; an existing centroid (for example COTREX) is never overwritten. A USFS, OSM or NPS trail whose name matches an existing centroid shares that centroid's location.
-- Live sources change, so a fresh load will not reproduce the 3,220 / 1,009 / 160 counts exactly.
+- Live sources change, so a fresh load will not reproduce the 3,242 / 1,040 / 160 counts exactly.
 - After loading, rebuild the index with `ai/rag/rebuild_index.py` only if you want the index to match the new data (it costs embedding calls).
 
 ## COTREX pipeline (in this repo)
@@ -121,16 +121,16 @@ All read the root `.env` (variables already set in the environment win) and writ
 4. Saves `index.faiss` and `index.pkl` to `ai/index/` (with `--source`, merges into the existing index), then prints a per-source breakdown.
 
 Index facts (measured from the committed files):
-- 5,661 vectors, 1,536 dimensions; `index.faiss` is 34 MB and `index.pkl` 2 MB.
-- **`lat`, `lng` and `nearby_city` are empty for all 5,661 documents.** `rebuild_index.py` copies `lat`/`lng` only if the trail document has top-level `lat` and `lng` fields, and the trails it read had none. Because of this the chat weather agent cannot use trail coordinates (see [architecture.md](architecture.md#ai-pipeline-rag)).
-- All 1,272 COTREX documents have an empty `region`; 678 OSM documents (and 7 USFS) have the fallback region "Colorado".
+- 5,714 vectors, 1,536 dimensions, rebuilt 2026-12-22 (commit `d80dd7e`, about 182k embedding tokens); `index.faiss` is 35 MB and `index.pkl` 2.2 MB.
+- **`lat` and `lng` are filled for 5,144 documents** (COTREX 1,272, USFS 3,241, OSM 549, NPS 82); **570 are empty** (OSM 491, NPS 78, USFS 1). `nearby_city` is empty for all documents. `rebuild_index.py` joins `trail_centroids` by name and copies a centroid only when its `source` matches the trail's (COTREX centroids have no `source` and are matched to COTREX trails). The 570 empty ones are trails whose name's centroid belongs to another source (`trail_centroids` is unique on `name`). Chat retrieval does not use these coordinates; only the weather agent reads the first retrieved document's `lat`/`lng` (see [architecture.md](architecture.md#ai-pipeline-rag)).
+- All 1,272 COTREX documents have an empty `region`; 690 OSM documents (and 7 USFS) have the fallback region "Colorado" (counted in `index.pkl` on 2026-12-22).
 
 `ai/vector_store/faiss_store.py` and `ai/vector_store/sample_trails.py` build a small demo index from sample trails for `ai/run_demo.py` and the tests; the app does not use them.
 
 ## Database facts not checked
 
-The production database was not reachable during the December 2026 cleanup. Earlier docs reported (TODO: verify): 5,661 documents in `trails`, 4,977 in `trail_photos`, about 4 MB used on an Atlas M0 cluster (512 MB limit), and 92 trails without coordinates (so not shown on the map). The 19,103 `trail_centroids` figure was reproduced on 2026-12-19: `cache_trail_centroids.py` run against COTREX into the local Docker MongoDB cached exactly 19,103 centroids.
+The production database was not reachable during the December 2026 cleanup. Earlier docs reported (TODO: verify): 5,661 documents in `trails` (the local database is 5,714 on 2026-12-22), 4,977 in `trail_photos`, about 4 MB used on an Atlas M0 cluster (512 MB limit), and 92 trails without coordinates (so not shown on the map). The 19,103 `trail_centroids` figure was reproduced on 2026-12-19: `cache_trail_centroids.py` run against COTREX into the local Docker MongoDB cached exactly 19,103 centroids.
 
 ## Tests
 
-`data_engineering/tests/` holds 9 files with 54 tests: chunker, COTREX API, dedup, normalizer, review generator, plus one file per USFS/OSM/NPS loader (HTTP mocked: parse one fake record, and refuse a non-local `MONGO_URI` before any API call) and one for the MongoDB guard and `load_all` source order. None of them touch the network or a database. All 54 passed on 2026-12-21.
+`data_engineering/tests/` holds 10 files with 58 tests: centroids, chunker, COTREX API, dedup, normalizer, review generator, plus one file per USFS/OSM/NPS loader (HTTP mocked: parse one fake record, and refuse a non-local `MONGO_URI` before any API call) and one for the MongoDB guard and `load_all` source order. None of them touch the network or a database. All 58 passed on 2026-12-22.
