@@ -30,5 +30,17 @@ class Settings(BaseSettings):
         "CORS_ORIGINS", "http://localhost:3000")
     ORS_API_KEY: str = os.getenv("ORS_API_KEY", "")
 
+    # Rate limiting for LLM-calling routes (see services/rate_limit.py)
+    RATE_LIMIT_ENABLED: bool = os.getenv(
+        "RATE_LIMIT_ENABLED", "true").lower() != "false"
+    RATE_LIMIT_PER_MINUTE: int = int(os.getenv("RATE_LIMIT_PER_MINUTE", "10"))
+    RATE_LIMIT_PER_DAY: int = int(os.getenv("RATE_LIMIT_PER_DAY", "100"))
+    # "auto" group: narrate/similar, fired automatically when a trail is opened
+    RATE_LIMIT_AUTO_PER_MINUTE: int = int(
+        os.getenv("RATE_LIMIT_AUTO_PER_MINUTE", "30"))
+    RATE_LIMIT_AUTO_PER_DAY: int = int(
+        os.getenv("RATE_LIMIT_AUTO_PER_DAY", "300"))
+    LLM_DAILY_CAP: int = int(os.getenv("LLM_DAILY_CAP", "1000"))
+
 
 settings = Settings()
