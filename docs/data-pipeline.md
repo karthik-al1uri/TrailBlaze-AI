@@ -127,6 +127,24 @@ Index facts (measured from the committed files):
 
 `ai/vector_store/faiss_store.py` and `ai/vector_store/sample_trails.py` build a small demo index from sample trails for `ai/run_demo.py` and the tests; the app does not use them.
 
+## Trail IDs and per-trail locations/geometry
+
+Trail names are not unique across sources ("Columbine Trail" exists in COTREX and USFS), so each `trails` document has a stable `trail_id` and `source_ids`.
+
+- Formats: `cotrex:<feature_id>`, `osm:<way id>` (relations `osm:r<id>`), `usfs:<TRAIL_NO>` or `usfs:<TRAIL_NO>-<slug>` or `usfs:n-<slug>`, `nps:<FEATUREID>` or `nps:n-<slug>`. Duplicates get `-2`, `-3`. Code: `data_engineering/trail_ids.py`.
+- `trails.trail_id` has a unique index.
+- `trail_locations` `{trail_id (unique), source, name, lat, lng, method, updated_at}`. `method` is `own_paths` (halfway point along the trail's own fetched geometry) or `name_centroid` (from `trail_centroids` by name, used only when that centroid belongs to the same source; rows with no `source` are COTREX). A trail with neither has no row.
+- `trail_geometry` `{trail_id (unique), source, name, paths, length_mi, origin: "load", fetched_at}`. The old name-keyed cache (`query_name`) was dropped; `backend/app/services/geometry_cache.py` still uses it until task 1c.
+- `reviews`, `conditions`, `trail_photos` and `itineraries.trails[]` get a non-unique-indexed `trail_id`, set only when exactly one trail has that name; ambiguous and unmatched names are counted in the report and left unset.
+
+Run (local MongoDB only; `MONGO_URI` from the environment, default `mongodb://127.0.0.1:27017`; back up first):
+
+```bash
+python -m data_engineering.migrations.add_trail_ids [--skip-fetch] [--sources cotrex,usfs,nps,osm]
+```
+
+It is idempotent. If a source's fetch fails (or the USFS/NPS fetch matches under 90% of that source's trails) it is reported as pending, existing or fallback slug ids and same-source name centroids are used, and a later re-run fills it in. Live public APIs: COTREX, USFS, NPS, Overpass.
+
 ## Database facts not checked
 
 The production database was not reachable during the December 2026 cleanup. Earlier docs reported (TODO: verify): 5,661 documents in `trails` (the local database is 5,714 on 2026-12-22), 4,977 in `trail_photos`, about 4 MB used on an Atlas M0 cluster (512 MB limit), and 92 trails without coordinates (so not shown on the map). The 19,103 `trail_centroids` figure was reproduced on 2026-12-19: `cache_trail_centroids.py` run against COTREX into the local Docker MongoDB cached exactly 19,103 centroids.
