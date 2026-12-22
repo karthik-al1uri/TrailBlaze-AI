@@ -100,8 +100,8 @@ function adjustDifficulty(
   const modifiers: string[] = [];
   let bump = 0;
 
-  const snowDepth = (cur as any).snow_depth_cm ?? 0;
-  const precip = (cur as any).precipitation ?? 0;
+  const snowDepth = (cur as { snow_depth_cm?: number; precipitation?: number }).snow_depth_cm ?? 0;
+  const precip = (cur as { snow_depth_cm?: number; precipitation?: number }).precipitation ?? 0;
   const tempF = cur.temp_f;
 
   if (snowDepth > 8) { bump += 2; modifiers.push("deep snow"); }
@@ -127,8 +127,8 @@ function weatherSafetyScore(current: { temp_f: number; wind_mph: number; snow_de
   let score = 100;
   const t = current.temp_f;
   const wind = current.wind_mph;
-  const snow = ((current as any).snow_depth_cm ?? 0) / 2.54;
-  const rain = (current as any).precipitation ?? 0;
+  const snow = ((current as { snow_depth_cm?: number; precipitation?: number }).snow_depth_cm ?? 0) / 2.54;
+  const rain = (current as { snow_depth_cm?: number; precipitation?: number }).precipitation ?? 0;
 
   if (t < 20) score -= 30;
   else if (t < 32) score -= 15;
@@ -904,7 +904,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
                   <div className="flex items-center gap-3 shrink-0 text-[11px]">
                     {day.snowfall_sum_in > 0 && (
                       <span className="flex items-center gap-0.5 text-blue-500">
-                        <CloudSnow className="w-3 h-3" />{day.snowfall_sum_in.toFixed(1)}"
+                        <CloudSnow className="w-3 h-3" />{day.snowfall_sum_in.toFixed(1)}&quot;
                       </span>
                     )}
                     {day.precipitation_prob > 0 && (
@@ -980,7 +980,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
               </span>
               {conditions[0].note && (
                 <p className="text-gray-400 mt-1 italic text-[11px]">
-                  "{conditions[0].note}"
+                  &quot;{conditions[0].note}&quot;
                 </p>
               )}
             </div>
@@ -1129,8 +1129,8 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
                     {t.difficulty ? t.difficulty.charAt(0).toUpperCase() + t.difficulty.slice(1) : 'Unknown'}
                   </p>
                   <p className="text-gray-400 text-[10px] mt-0.5">
-                    {(t as any).distance_from_here_miles
-                      ? `${(t as any).distance_from_here_miles} mi away`
+                    {(t as { distance_from_here_miles?: number }).distance_from_here_miles
+                      ? `${(t as { distance_from_here_miles?: number }).distance_from_here_miles} mi away`
                       : ''}
                   </p>
                 </button>

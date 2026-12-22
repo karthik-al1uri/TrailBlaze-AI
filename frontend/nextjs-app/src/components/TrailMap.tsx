@@ -177,7 +177,7 @@ export default function TrailMap({
     );
 
     // Fire Risk — NIFC Active Fire Perimeters WMS
-    const fireRisk = (L as any).tileLayer.wms(
+    const fireRisk = (L.tileLayer as unknown as { wms: typeof L.tileLayer.wms }).wms(
       "https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/NIFC_Perimeters_YearToDate/FeatureServer/0/query",
       {
         layers: "0",
@@ -218,7 +218,7 @@ export default function TrailMap({
 
     // Dynamic attribution
     m.on("baselayerchange", (e: L.LayersControlEvent) => {
-      setMapAttribution((e as any).layer?.options?.attribution || "");
+      setMapAttribution((e.layer as L.TileLayer | undefined)?.options?.attribution || "");
     });
 
     mapRef.current = m;
@@ -291,7 +291,7 @@ export default function TrailMap({
     });
 
     // When a cluster is clicked, show drawer for small clusters (≤5), otherwise zoom
-    cluster.on("clusterclick", (e: any) => {
+    cluster.on("clusterclick", (e: L.LeafletEvent & { layer: L.MarkerCluster; originalEvent?: Event }) => {
       const childMarkers = e.layer.getAllChildMarkers();
       const seen = new Set<string>();
       const clusterTrails: MapTrail[] = [];
@@ -316,7 +316,7 @@ export default function TrailMap({
       const marker = L.marker([trail.lat, trail.lng], {
         icon: createTrailIcon(),
         trailData: trail,
-      } as any);
+      } as L.MarkerOptions);
 
       // Store trail reference for cluster click
       trailByMarkerRef.current.set(marker, trail);
