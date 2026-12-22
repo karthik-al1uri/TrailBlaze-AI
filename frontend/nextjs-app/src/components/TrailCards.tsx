@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Mountain, MapPin, Ruler, CloudSun, Heart, TrendingUp } from "lucide-react";
-import { fetchPhotos, fetchReviewSummary, type TrailReference, type ReviewSummary } from "@/lib/api";
+import { fetchPhotos, fetchReviewSummary, trailRef, type TrailReference, type ReviewSummary } from "@/lib/api";
 
 function getDiffStyle(d?: string) {
   switch (d) {
@@ -51,7 +51,7 @@ interface TrailCardsProps {
   onTrailClick?: (trail: TrailReference) => void;
   fitnessProfile?: FitnessProfile;
   favorites?: string[];
-  onToggleFavorite?: (name: string) => void;
+  onToggleFavorite?: (ref: string, name?: string) => void;
 }
 
 export default function TrailCards({ trails, weatherContext, title, onTrailClick, fitnessProfile, favorites, onToggleFavorite }: TrailCardsProps) {
@@ -63,11 +63,11 @@ export default function TrailCards({ trails, weatherContext, title, onTrailClick
     // Only fetch photos for the first 10 to avoid overloading
     const toFetch = trails.slice(0, 10);
     toFetch.forEach((t) => {
-      if (photos[t.name]) return;
-      fetchPhotos(t.name, t.nearby_city || "")
+      if (photos[trailRef(t)]) return;
+      fetchPhotos(t, t.nearby_city || "")
         .then((res) => {
           if (res.photos.length > 0) {
-            setPhotos((prev) => ({ ...prev, [t.name]: res.photos[0].thumb_url }));
+            setPhotos((prev) => ({ ...prev, [trailRef(t)]: res.photos[0].thumb_url }));
           }
         })
         .catch(() => {});
@@ -77,16 +77,20 @@ export default function TrailCards({ trails, weatherContext, title, onTrailClick
   useEffect(() => {
     const toFetch = trails.slice(0, 10);
     toFetch.forEach((t) => {
-      if (ratings[t.name]) return;
-      fetchReviewSummary(t.name)
+      if (ratings[trailRef(t)]) return;
+      fetchReviewSummary(trailRef(t))
         .then((summary) => {
           if (summary && summary.total_reviews > 0) {
-            setRatings((prev) => ({ ...prev, [t.name]: summary }));
+            setRatings((prev) => ({ ...prev, [trailRef(t)]: summary }));
           }
         })
         .catch(() => {});
     });
   }, [trails]);
+
+  // Favorites hold trail_ids, plus legacy names that have not been migrated yet.
+  const isFav = (t: TrailReference) =>
+    !!favorites && (favorites.includes(trailRef(t)) || favorites.includes(t.name));
 
   if (trails.length === 0) return null;
 
@@ -133,13 +137,13 @@ export default function TrailCards({ trails, weatherContext, title, onTrailClick
         <div className="space-y-1.5 md:space-y-1.5 flex flex-row md:flex-col overflow-x-auto md:overflow-x-visible gap-2 md:gap-0 snap-x snap-mandatory pb-2 md:pb-0">
           {displayedTrails.map((t, i) => {
             const diff = getDiffStyle(t.difficulty);
-            const photoUrl = photos[t.name];
-            const rating = ratings[t.name];
+            const photoUrl = photos[trailRef(t)];
+            const rating = ratings[trailRef(t)];
             const matches = fitnessProfile ? matchesFitnessProfile(t, fitnessProfile) : null;
             const hikeTime = fitnessProfile ? estimateHikeTime(t, fitnessProfile.pace_min_per_mile) : null;
             return (
               <div
-                key={`${t.name}-${i}`}
+                key={`${trailRef(t)}-${i}`}
                 onClick={() => onTrailClick?.(t)}
                 className={`flex gap-2.5 bg-white rounded-xl p-2 border border-gray-100 cursor-pointer hover:shadow-md hover:border-emerald-200 transition-all group snap-start shrink-0 w-[260px] md:w-auto md:shrink ${
                   matches === false ? "opacity-40" : ""
@@ -206,11 +210,11 @@ export default function TrailCards({ trails, weatherContext, title, onTrailClick
                   <div className="flex items-center gap-1.5 mt-1.5 flex-wrap">
                     {onToggleFavorite && (
                       <button
-                        onClick={(e) => { e.stopPropagation(); onToggleFavorite(t.name); }}
+                        onClick={(e) => { e.stopPropagation(); onToggleFavorite(trailRef(t), t.name); }}
                         className="p-0.5 rounded-full hover:bg-red-50 transition-colors"
-                        title={favorites?.includes(t.name) ? "Remove from saved" : "Save trail"}
+                        title={isFav(t) ? "Remove from saved" : "Save trail"}
                       >
-                        <Heart className={`w-3.5 h-3.5 ${favorites?.includes(t.name) ? "fill-red-500 text-red-500" : "text-gray-300 hover:text-red-400"}`} />
+                        <Heart className={`w-3.5 h-3.5 ${isFav(t) ? "fill-red-500 text-red-500" : "text-gray-300 hover:text-red-400"}`} />
                       </button>
                     )}
                     <span className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full text-[10px] font-semibold ${diff.bg} ${diff.text}`}>

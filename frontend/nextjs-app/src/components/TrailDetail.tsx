@@ -30,6 +30,7 @@ import {
 } from "lucide-react";
 import {
   fetchPhotos,
+  trailRef,
   fetchWeather,
   fetchGeometry,
   isNotFound,
@@ -200,6 +201,8 @@ interface TrailDetailProps {
 }
 
 export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, onToggleFavorite, onShare, onCompare, isComparing }: TrailDetailProps) {
+  // Stable key for this trail: trail_id when it has one, else the legacy name.
+  const tref = trailRef(trail);
   const [photos, setPhotos] = useState<TrailPhoto[]>([]);
   const [weather, setWeather] = useState<WeatherResponse | null>(null);
   const [photoLoading, setPhotoLoading] = useState(true);
@@ -233,11 +236,11 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
 
   useEffect(() => {
     setPhotoLoading(true);
-    fetchPhotos(trail.name, trail.nearby_city || "")
+    fetchPhotos(trail, trail.nearby_city || "")
       .then((res) => setPhotos(res.photos))
       .catch(() => setPhotos([]))
       .finally(() => setPhotoLoading(false));
-  }, [trail.name, trail.nearby_city]);
+  }, [tref, trail.nearby_city]);
 
   useEffect(() => {
     if (!trail.lat || !trail.lng) return;
@@ -246,7 +249,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
       .then(setWeather)
       .catch(() => setWeather(null))
       .finally(() => setWeatherLoading(false));
-  }, [trail.lat, trail.lng, trail.nearby_city, trail.name]);
+  }, [trail.lat, trail.lng, trail.nearby_city, tref]);
 
   useEffect(() => {
     if (trail.lat && trail.lng) {
@@ -256,33 +259,33 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
     } else {
       setWildlife([]);
     }
-  }, [trail.name, trail.lat, trail.lng]);
+  }, [tref, trail.lat, trail.lng]);
 
   useEffect(() => {
     if (trail.name) {
-      fetchTrailConditions(trail.name)
+      fetchTrailConditions(tref)
         .then(setConditions)
         .catch(() => setConditions([]));
     } else {
       setConditions([]);
     }
-  }, [trail.name]);
+  }, [tref]);
 
   useEffect(() => {
     if (trail.lat && trail.lng) {
-      fetchNearbyTrails(trail.lat, trail.lng, 5, trail.name)
+      fetchNearbyTrails(trail.lat, trail.lng, 5, trail)
         .then(setNearbyTrails)
         .catch(() => setNearbyTrails([]));
     } else {
       setNearbyTrails([]);
     }
-  }, [trail.name, trail.lat, trail.lng]);
+  }, [tref, trail.lat, trail.lng]);
 
   useEffect(() => {
     let cancelled = false;
     setElevationData([]);
     setElevationStatus("loading");
-    fetchGeometry([trail.name])
+    fetchGeometry([trail])
       .then((res) => {
         if (cancelled) return;
         const profile = res.trails[0]?.elevation_profile ?? [];
@@ -293,46 +296,46 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
         if (!cancelled) setElevationStatus(isNotFound(err) ? "none" : "failed");
       });
     return () => { cancelled = true; };
-  }, [trail.name]);
+  }, [tref]);
 
   useEffect(() => {
     setReviews([]);
     setReviewSummary(null);
     setShowReviewForm(false);
     setReviewsLimit(5);
-    fetchReviews(trail.name, 5).then(setReviews).catch(() => setReviews([]));
-    fetchReviewSummary(trail.name).then(setReviewSummary).catch(() => setReviewSummary(null));
-  }, [trail.name]);
+    fetchReviews(tref, 5).then(setReviews).catch(() => setReviews([]));
+    fetchReviewSummary(tref).then(setReviewSummary).catch(() => setReviewSummary(null));
+  }, [tref]);
 
   useEffect(() => {
     if (!trail.name) {
       setBestDay(null);
       return;
     }
-    fetchBestDayPrediction(trail.name)
+    fetchBestDayPrediction(tref)
       .then(setBestDay)
       .catch(() => setBestDay(null));
-  }, [trail.name]);
+  }, [tref]);
 
   useEffect(() => {
     if (!trail.name) {
       setCrowdPrediction(null);
       return;
     }
-    fetchCrowdPrediction(trail.name)
+    fetchCrowdPrediction(tref)
       .then(setCrowdPrediction)
       .catch(() => setCrowdPrediction(null));
-  }, [trail.name]);
+  }, [tref]);
 
   useEffect(() => {
     if (!trail.name) {
       setSeasonalHeatmap(null);
       return;
     }
-    fetchSeasonalHeatmap(trail.name)
+    fetchSeasonalHeatmap(tref)
       .then(setSeasonalHeatmap)
       .catch(() => setSeasonalHeatmap(null));
-  }, [trail.name]);
+  }, [tref]);
 
   useEffect(() => {
     if (trail.lat && trail.lng) {
@@ -346,10 +349,10 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
 
   useEffect(() => {
     setSimilarTrails([]);
-    fetchSimilarTrails(trail.name, 4)
+    fetchSimilarTrails(tref, 4)
       .then(setSimilarTrails)
       .catch(() => setSimilarTrails([]));
-  }, [trail.name]);
+  }, [tref]);
 
   useEffect(() => {
     const mgr = (trail.manager || "").toLowerCase();
@@ -360,7 +363,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
     } else {
       setNpsAlerts([]);
     }
-  }, [trail.name, trail.manager]);
+  }, [tref, trail.manager]);
 
   useEffect(() => {
     setNarrative(null);
@@ -374,13 +377,14 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
       .then((res) => setNarrative(res.narrative || null))
       .catch(() => setNarrative(null))
       .finally(() => setNarrativeLoading(false));
-  }, [trail.name, weather]);
+  }, [tref, weather]);
 
   const handleReviewSubmit = async () => {
     if (reviewRating === 0) return;
     setReviewSubmitting(true);
     const ok = await submitReview({
       trail_name: trail.name,
+      ...(trail.trail_id ? { trail_id: trail.trail_id } : {}),
       rating: reviewRating,
       title: reviewTitle || undefined,
       body: reviewBody || undefined,
@@ -395,8 +399,8 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
       setReviewHikeDate("");
       setReviewDiffFelt("");
       const [updatedReviews, updatedSummary] = await Promise.all([
-        fetchReviews(trail.name, reviewsLimit),
-        fetchReviewSummary(trail.name),
+        fetchReviews(tref, reviewsLimit),
+        fetchReviewSummary(tref),
       ]);
       setReviews(updatedReviews);
       setReviewSummary(updatedSummary);
@@ -407,7 +411,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
   const loadMoreReviews = async () => {
     const newLimit = reviewsLimit + 5;
     setReviewsLimit(newLimit);
-    const more = await fetchReviews(trail.name, newLimit);
+    const more = await fetchReviews(tref, newLimit);
     setReviews(more);
   };
 
@@ -435,9 +439,9 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
 
   const handleConditionSubmit = async (condition: string) => {
     setSubmittedCondition(condition);
-    await submitTrailCondition(trail.name, condition);
+    await submitTrailCondition(trail, condition);
     setShowToast(true);
-    const updated = await fetchTrailConditions(trail.name);
+    const updated = await fetchTrailConditions(tref);
     setConditions(updated);
     setTimeout(() => {
       setSubmittedCondition(null);
@@ -1063,8 +1067,10 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
             <div className="flex gap-2.5 overflow-x-auto pb-2 scrollbar-hide">
               {similarTrails.map((t, i) => (
                 <button
-                  key={`${t.name}-${i}`}
+                  key={`${trailRef(t)}-${i}`}
                   onClick={() => onTrailClick?.({
+                    trail_id: t.trail_id,
+                    source: t.source,
                     name: t.name,
                     difficulty: t.difficulty,
                     length_miles: t.length_miles,
@@ -1099,8 +1105,10 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
             <div className="flex gap-2.5 overflow-x-auto pb-2 scrollbar-hide">
               {nearbyTrails.map((t, i) => (
                 <button
-                  key={`${t.name}-${i}`}
+                  key={`${trailRef(t)}-${i}`}
                   onClick={() => onTrailClick?.({
+                    trail_id: t.trail_id,
+                    source: t.source,
                     name: t.name,
                     difficulty: t.difficulty,
                     length_miles: t.length_miles,
@@ -1456,7 +1464,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
 
       {showGpxViewer && (
         <GpxViewerModal
-          trailName={trail.name}
+          trail={trail}
           onClose={() => setShowGpxViewer(false)}
         />
       )}
