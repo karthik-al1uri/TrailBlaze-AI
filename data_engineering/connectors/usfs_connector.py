@@ -32,6 +32,7 @@ from pymongo import UpdateOne
 
 from data_engineering.connectors.centroids import centroid_upsert
 from data_engineering.connectors.mongo_guard import check_mongo_uri
+from data_engineering.trail_ids import make_record, resolve_duplicates, usfs_trail_ids
 
 _env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
 load_dotenv(_env_path)
@@ -220,19 +221,13 @@ def _parse_trail(feature: Dict) -> Optional[Dict]:
     }
 
 
-async def main(allow_remote: bool = False):
-    mongo_uri = os.getenv("MONGO_URI")
-    if not mongo_uri:
-        logger.error("MONGO_URI not set. Add it to the root .env")
-        sys.exit(1)
-    check_mongo_uri(mongo_uri, allow_remote)
+def _trail_no(feature: Dict) -> str:
+    attrs = {k.upper(): v for k, v in (feature.get("attributes") or {}).items()}
+    return str(attrs.get("TRAIL_NO") or "").strip()
 
-    client = AsyncIOMotorClient(mongo_uri)
-    db_name = os.getenv("MONGO_DB_NAME", "trailblaze")
-    db = client[db_name]
 
-    # --- Fetch all Colorado USFS trails ---
-    print("Starting USFS Colorado trail ingestion...")
+def fetch_all_features() -> List[Dict]:
+    """Fetch every Colorado USFS trail segment (paginated)."""
     all_features: List[Dict] = []
     offset = 0
     batch_num = 0
@@ -264,10 +259,15 @@ async def main(allow_remote: bool = False):
         if elapsed_min > 10:
             print("WARNING: Script has been running for 10+ minutes. USFS may be "
                   "throttling. Consider running again later.")
+    return all_features
 
-    print(f"All batches done. Processing and upserting...")
 
-    # --- Parse and merge multi-segment trails ---
+def merge_features(all_features: List[Dict]) -> Tuple[Dict[str, Dict], int, int]:
+    """Parse segments and merge them by trail name.
+
+    Returns ({name: {"doc", "trail_nos", "paths", "segments"}}, skipped, errors).
+    `doc` is the loader's trails document (still carrying lat/lng).
+    """
     trail_map: Dict[str, Dict] = {}
     trail_segments: Dict[str, list] = defaultdict(list)
     errors = 0
@@ -275,7 +275,7 @@ async def main(allow_remote: bool = False):
     for feat in all_features:
         try:
             parsed = _parse_trail(feat)
-        except Exception as e:
+        except Exception:
             errors += 1
             continue
         if not parsed:
@@ -285,33 +285,87 @@ async def main(allow_remote: bool = False):
             parsed["lat"], parsed["lng"], parsed.get("length_miles") or 0
         ))
         if name not in trail_map:
-            trail_map[name] = parsed
+            trail_map[name] = {"doc": parsed, "trail_nos": set(), "paths": [], "segments": 0}
         else:
             # Keep the harder difficulty if segments differ
             rank = {"easy": 0, "moderate": 1, "hard": 2}
-            if rank.get(parsed["difficulty"], 0) > rank.get(trail_map[name]["difficulty"], 0):
-                trail_map[name]["difficulty"] = parsed["difficulty"]
+            doc = trail_map[name]["doc"]
+            if rank.get(parsed["difficulty"], 0) > rank.get(doc["difficulty"], 0):
+                doc["difficulty"] = parsed["difficulty"]
+        entry = trail_map[name]
+        entry["segments"] += 1
+        no = _trail_no(feat)
+        if no:
+            entry["trail_nos"].add(no)
+        entry["paths"].extend((feat.get("geometry") or {}).get("paths") or [])
 
     # Merge segment data: sum lengths, average centroids
     for name, segs in trail_segments.items():
         if name not in trail_map:
             continue
+        doc = trail_map[name]["doc"]
         total_len = round(sum(s[2] for s in segs), 2)
-        avg_lat = round(sum(s[0] for s in segs) / len(segs), 6)
-        avg_lng = round(sum(s[1] for s in segs) / len(segs), 6)
-        trail_map[name]["length_miles"] = total_len if total_len > 0 else trail_map[name].get("length_miles")
-        trail_map[name]["lat"] = avg_lat
-        trail_map[name]["lng"] = avg_lng
+        doc["length_miles"] = total_len if total_len > 0 else doc.get("length_miles")
+        doc["lat"] = round(sum(s[0] for s in segs) / len(segs), 6)
+        doc["lng"] = round(sum(s[1] for s in segs) / len(segs), 6)
 
-    trails = list(trail_map.values())
+    skipped = len(all_features) - sum(len(s) for s in trail_segments.values())
+    return trail_map, skipped, errors
+
+
+def assign_trail_ids(merged: Dict[str, Dict]) -> Dict[str, str]:
+    """{name: trail_id} for merged USFS trails, unique across the set."""
+    ids = usfs_trail_ids({n: e["trail_nos"] for n, e in merged.items()})
+    names = list(ids)
+    return dict(zip(names, resolve_duplicates([ids[n] for n in names])))
+
+
+def trail_records(merged: Dict[str, Dict]) -> List[Dict]:
+    """Per-trail records (trail_id, source_ids, centroid, paths, length_mi)."""
+    ids = assign_trail_ids(merged)
+    out = []
+    for name, e in merged.items():
+        rec = make_record(
+            ids[name], "USFS", name,
+            {"trail_nos": sorted(e["trail_nos"])},
+            e["paths"], e["doc"].get("length_miles"),
+        )
+        out.append(rec)
+    return out
+
+
+def fetch_trail_records() -> List[Dict]:
+    """Fetch USFS and return one record per merged trail."""
+    merged, _, _ = merge_features(fetch_all_features())
+    return trail_records(merged)
+
+
+async def main(allow_remote: bool = False):
+    mongo_uri = os.getenv("MONGO_URI")
+    if not mongo_uri:
+        logger.error("MONGO_URI not set. Add it to the root .env")
+        sys.exit(1)
+    check_mongo_uri(mongo_uri, allow_remote)
+
+    client = AsyncIOMotorClient(mongo_uri)
+    db_name = os.getenv("MONGO_DB_NAME", "trailblaze")
+    db = client[db_name]
+
+    # --- Fetch all Colorado USFS trails ---
+    print("Starting USFS Colorado trail ingestion...")
+    all_features = fetch_all_features()
+    print(f"All batches done. Processing and upserting...")
+
+    merged, skipped_noname, errors = merge_features(all_features)
+    trails = [e["doc"] for e in merged.values()]
     if all_features and not trails:
         logger.error(f"Parsed 0 trails from {len(all_features)} segments; the USFS "
                      "field names or geometry may have changed. Nothing written.")
         client.close()
         sys.exit(1)
-    skipped_noname = len(all_features) - sum(len(s) for s in trail_segments.values())
     print(f"Parsed {len(trails)} unique trails from {len(all_features)} segments "
           f"({skipped_noname} unnamed/skipped, {errors} errors)")
+    trail_id_by_name = assign_trail_ids(merged)
 
     # --- Upsert into MongoDB ---
     trail_ops = []
@@ -319,6 +373,8 @@ async def main(allow_remote: bool = False):
     for t in trails:
         lat = t.pop("lat")
         lng = t.pop("lng")
+        t["trail_id"] = trail_id_by_name[t["name"]]
+        t["source_ids"] = {"trail_nos": sorted(merged[t["name"]]["trail_nos"])}
         trail_ops.append(UpdateOne(
             {"name": t["name"], "source": "USFS"},
             {"$set": t},
