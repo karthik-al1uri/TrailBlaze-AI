@@ -10,6 +10,23 @@ from langchain_core.documents import Document
 from langchain_community.vectorstores import FAISS
 
 
+def _key(d: Document):
+    """De-duplication key: trail_id when present, else name."""
+    md = d.metadata
+    return md.get("trail_id") or ("name", md.get("name"))
+
+
+def _dedupe(docs: List[Document]) -> List[Document]:
+    seen = set()
+    out = []
+    for d in docs:
+        k = _key(d)
+        if k not in seen:
+            seen.add(k)
+            out.append(d)
+    return out
+
+
 def retrieve_context(
     faiss_index: FAISS,
     query: str,
@@ -76,7 +93,7 @@ def retrieve_context(
 
         # Step 3: Search with region-enriched query, large pool, filter by manager
         candidates = faiss_index.similarity_search(region_query, k=min(top_k * 30, 200))
-        matched = [d for d in candidates if d.metadata.get("manager") in location_managers]
+        matched = _dedupe([d for d in candidates if d.metadata.get("manager") in location_managers])
         if len(matched) >= top_k:
             return matched[:top_k]
 
@@ -84,7 +101,7 @@ def retrieve_context(
         candidates2 = faiss_index.similarity_search(activity_query, k=min(top_k * 30, 200))
         for d in candidates2:
             if d.metadata.get("manager") in location_managers:
-                if not any(m.metadata.get("name") == d.metadata.get("name") for m in matched):
+                if _key(d) not in {_key(m) for m in matched}:
                     matched.append(d)
         if len(matched) >= top_k:
             return matched[:top_k]
@@ -92,8 +109,8 @@ def retrieve_context(
         # Step 5: If still not enough, fill with best activity matches
         if matched:
             remaining = top_k - len(matched)
-            others = [d for d in candidates2 if d.metadata.get("name") not in
-                       {m.metadata.get("name") for m in matched}]
+            seen = {_key(m) for m in matched}
+            others = _dedupe([d for d in candidates2 if _key(d) not in seen])
             matched.extend(others[:remaining])
             return matched[:top_k]
 

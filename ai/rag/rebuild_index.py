@@ -10,9 +10,9 @@ Usage:
     python ai/rag/rebuild_index.py --source NPS  # only NPS trails (merge)
     python -m ai.rag.rebuild_index --dry-run     # summary only, no OpenAI, no writes
 
-Coordinates come from the trail_centroids collection, matched by name and only
-when the centroid's source equals the trail's source (case-insensitive; a
-centroid without a "source" field is COTREX).
+Every trail must have a trail_id (the migration guarantees one); it is stored in
+document metadata. Coordinates come from the trail_locations collection, joined
+by trail_id. A trail's own lat/lng wins over trail_locations.
 """
 
 import argparse
@@ -85,74 +85,82 @@ def _trail_to_text(trail: Dict[str, Any]) -> str:
 
 
 OUTCOME_OWN = "own"
-OUTCOME_MATCHED = "matched"
-OUTCOME_COLLISION = "collision"
-OUTCOME_NONE = "no_centroid"
+OUTCOME_LOCATION = "location"
+OUTCOME_NONE = "no_location"
 
-Centroids = Dict[str, Tuple[str, Any, Any]]
-
-
-def _norm_source(source: Optional[str]) -> str:
-    """Lowercase source; missing/empty means COTREX."""
-    s = (source or "").strip().lower()
-    return s or "cotrex"
+# trail_id -> (lat, lng, method)
+Locations = Dict[str, Tuple[Any, Any, Optional[str]]]
 
 
-def build_centroid_lookup(centroid_docs) -> Centroids:
-    """Map name -> (normalized source, lat, lng)."""
-    lookup: Centroids = {}
-    for c in centroid_docs:
-        name = c.get("name")
-        if name:
-            lookup[name] = (_norm_source(c.get("source")), c.get("lat"), c.get("lng"))
+def build_location_lookup(location_docs) -> Locations:
+    """Map trail_id -> (lat, lng, method) from trail_locations rows."""
+    lookup: Locations = {}
+    for loc in location_docs:
+        tid = loc.get("trail_id")
+        if tid:
+            lookup[tid] = (loc.get("lat"), loc.get("lng"), loc.get("method"))
     return lookup
 
 
-def resolve_coordinates(trail: Dict[str, Any], centroids: Centroids):
-    """Return (lat, lng, outcome) for a trail."""
+def require_trail_id(trail: Dict[str, Any]) -> str:
+    tid = trail.get("trail_id")
+    if not tid:
+        raise ValueError(
+            f"Trail without trail_id: {trail.get('name')!r} ({trail.get('source')}). "
+            "Run the trail_id migration first.")
+    return tid
+
+
+def resolve_coordinates(trail: Dict[str, Any], locations: Locations):
+    """Return (lat, lng, outcome, method). A trail's own lat/lng wins."""
+    tid = require_trail_id(trail)
     if trail.get("lat") and trail.get("lng"):
-        return trail["lat"], trail["lng"], OUTCOME_OWN
-    entry = centroids.get(trail.get("name", ""))
-    if entry is None:
-        return None, None, OUTCOME_NONE
-    src, lat, lng = entry
-    if src != _norm_source(trail.get("source")):
-        return None, None, OUTCOME_COLLISION
-    if lat is None or lng is None:
-        return None, None, OUTCOME_NONE
-    return lat, lng, OUTCOME_MATCHED
+        return trail["lat"], trail["lng"], OUTCOME_OWN, OUTCOME_OWN
+    entry = locations.get(tid)
+    if entry is None or entry[0] is None or entry[1] is None:
+        return None, None, OUTCOME_NONE, None
+    return entry[0], entry[1], OUTCOME_LOCATION, entry[2] or "unknown"
 
 
-def summarize(trails, outcomes) -> Dict[str, Dict[str, int]]:
-    """Per-source counts: trails, with_coords, collisions, no_centroid."""
-    out: Dict[str, Dict[str, int]] = {}
-    for t, o in zip(trails, outcomes):
+def summarize(trails, resolved) -> Dict[str, Dict[str, Any]]:
+    """Per-source counts: trails, with_coords, without_coords, methods{}.
+
+    `resolved` is the list of resolve_coordinates() results, parallel to trails.
+    """
+    out: Dict[str, Dict[str, Any]] = {}
+    for t, r in zip(trails, resolved):
         row = out.setdefault(str(t.get("source")), {
-            "trails": 0, "with_coords": 0, "collisions": 0, "no_centroid": 0})
+            "trails": 0, "with_coords": 0, "without_coords": 0, "methods": {}})
         row["trails"] += 1
-        if o in (OUTCOME_OWN, OUTCOME_MATCHED):
-            row["with_coords"] += 1
-        elif o == OUTCOME_COLLISION:
-            row["collisions"] += 1
+        if r[2] == OUTCOME_NONE:
+            row["without_coords"] += 1
         else:
-            row["no_centroid"] += 1
+            row["with_coords"] += 1
+            row["methods"][r[3]] = row["methods"].get(r[3], 0) + 1
     return out
 
 
-def _print_summary(summary: Dict[str, Dict[str, int]]) -> None:
-    print(f"{'source':<10}{'trails':>8}{'coords':>8}{'collisions':>12}{'no centroid':>13}")
+def _print_summary(summary: Dict[str, Dict[str, Any]]) -> None:
+    print(f"{'source':<10}{'trails':>8}{'with coords':>13}{'without coords':>16}")
+    methods: Dict[str, int] = {}
     for src in sorted(summary):
         r = summary[src]
-        print(f"{src:<10}{r['trails']:>8}{r['with_coords']:>8}{r['collisions']:>12}{r['no_centroid']:>13}")
+        print(f"{src:<10}{r['trails']:>8}{r['with_coords']:>13}{r['without_coords']:>16}")
+        for m, n in r["methods"].items():
+            methods[m] = methods.get(m, 0) + n
+    print("By location method:")
+    for m in sorted(methods):
+        print(f"  {m}: {methods[m]}")
 
 
-def _trail_to_document(trail: Dict[str, Any], centroids: Optional[Centroids] = None) -> Document:
+def _trail_to_document(trail: Dict[str, Any], locations: Optional[Locations] = None) -> Document:
     """Convert a MongoDB trail to a LangChain Document with full metadata."""
-    lat, lng, _ = resolve_coordinates(trail, centroids or {})
+    lat, lng, _, _ = resolve_coordinates(trail, locations or {})
     text = _trail_to_text(trail)
     manager = trail.get("manager", "")
     region = trail.get("region", "")
     metadata = {
+        "trail_id": trail["trail_id"],
         "name": trail.get("name", "Unknown"),
         "location": region or manager or "Colorado",
         "nearby_city": "",
@@ -215,11 +223,13 @@ def main():
 
     # Build documents
     print(f"Building embedding strings for {len(valid_trails)} trails...")
-    centroids = build_centroid_lookup(
-        db.trail_centroids.find({}, {"_id": 0, "name": 1, "lat": 1, "lng": 1, "source": 1}))
-    outcomes = [resolve_coordinates(t, centroids)[2] for t in valid_trails]
-    documents = [_trail_to_document(t, centroids) for t in valid_trails]
-    _print_summary(summarize(valid_trails, outcomes))
+    for t in valid_trails:
+        require_trail_id(t)
+    locations = build_location_lookup(
+        db.trail_locations.find({}, {"_id": 0, "trail_id": 1, "lat": 1, "lng": 1, "method": 1}))
+    resolved = [resolve_coordinates(t, locations) for t in valid_trails]
+    documents = [_trail_to_document(t, locations) for t in valid_trails]
+    _print_summary(summarize(valid_trails, resolved))
 
     if args.dry_run:
         print(f"Dry run: {len(documents)} documents built. No embeddings, nothing written.")
