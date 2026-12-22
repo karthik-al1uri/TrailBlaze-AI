@@ -40,7 +40,7 @@ async def test_health_degraded_without_index(client, monkeypatch):
     assert resp.status_code == 503
     data = resp.json()
     assert data["status"] == "degraded"
-    assert data["index"] == {"loaded": False, "vectors": None}
+    assert data["index"] == {"loaded": False, "vectors": None, "state": "idle"}
     assert data["mongo"] == "ok"
     assert "version" in data
 

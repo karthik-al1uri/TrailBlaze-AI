@@ -3,8 +3,9 @@ Trail similarity — returns trails similar to a given trail using FAISS vector 
 """
 
 import logging
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from backend.app.database import get_db
+from backend.app.services.rate_limit import llm_rate_limit
 from backend.app.services.trail_lookup import resolve_trail
 
 logger = logging.getLogger(__name__)
@@ -12,11 +13,13 @@ logger = logging.getLogger(__name__)
 router = APIRouter(prefix="/api/trails", tags=["similar"])
 
 
-@router.get("/similar/{trail_ref:path}")
+@router.get("/similar/{trail_ref:path}", dependencies=[Depends(llm_rate_limit("auto"))])
 async def get_similar_trails(trail_ref: str, limit: int = 5):
     """Return trails similar to the given trail using FAISS vector similarity."""
-    from backend.app.services.ai_service import _faiss_index
+    from backend.app.services import ai_service
 
+    await ai_service.ensure_ai_ready()
+    _faiss_index = ai_service._faiss_index
     if _faiss_index is None:
         raise HTTPException(status_code=503, detail="FAISS index not available")
 

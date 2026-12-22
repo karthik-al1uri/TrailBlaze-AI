@@ -26,16 +26,26 @@ async def _mongo_status() -> str:
 async def health_check():
     """Report mongo, FAISS index and graph state; 503 when degraded."""
     mongo = await _mongo_status()
+    state = ai_service._ai_state
     index = ai_service._faiss_index
     index_loaded = index is not None
     vectors = int(index.index.ntotal) if index_loaded else None
-    healthy = mongo == "ok" and index_loaded
+    mongo_ok = mongo == "ok"
+    if mongo_ok and index_loaded:
+        status, code = "healthy", 200
+    elif mongo_ok and state == "loading":
+        status, code = "starting", 200
+    else:
+        status, code = "degraded", 503
+    index_body = {"loaded": index_loaded, "vectors": vectors, "state": state}
+    if ai_service._ai_error:
+        index_body["error"] = ai_service._ai_error
     body = {
-        "status": "healthy" if healthy else "degraded",
+        "status": status,
         "app": settings.APP_NAME,
         "version": settings.APP_VERSION,
         "mongo": mongo,
-        "index": {"loaded": index_loaded, "vectors": vectors},
+        "index": index_body,
         "graph": ai_service._compiled_graph is not None,
     }
-    return JSONResponse(body, status_code=200 if healthy else 503)
+    return JSONResponse(body, status_code=code)

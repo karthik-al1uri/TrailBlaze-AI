@@ -1,0 +1,183 @@
+"""Rate limiting for routes that call an LLM (chat, itineraries, narrate, similar).
+
+Three layers, checked in this order:
+
+Two groups with separate per-client buckets: "assistant" (chat, itineraries;
+RATE_LIMIT_PER_MINUTE / RATE_LIMIT_PER_DAY) and "auto" (narrate, similar, which
+the UI fires automatically on trail open; RATE_LIMIT_AUTO_PER_MINUTE /
+RATE_LIMIT_AUTO_PER_DAY). The global daily cap counts both groups.
+
+1. Per-minute per-client: in-memory fixed 60 s window. Best-effort and
+   per process (Cloud Run may run several instances), so it is a burst guard,
+   not an exact limit. Rejections here never touch MongoDB.
+2. Per-day per-client and 3. global daily cap: one MongoDB document per UTC
+   day in `rate_limits` (`_id = "llm:YYYY-MM-DD"`, fields `total`, `ips.<group>.<key>`,
+   `updated_at`), updated with a single atomic upsert. The global cap is the
+   hard bound; per-client limiting is best-effort because callers who reach
+   the backend directly can spoof the forwarding headers.
+
+Clients are identified by sha256(ip)[:16]; raw IPs are never stored or logged.
+If MongoDB fails, the daily checks fail open (warning logged).
+Settings are read at call time so tests can monkeypatch them.
+"""
+
+import asyncio
+import hashlib
+import logging
+import time
+from datetime import datetime, timedelta, timezone
+
+from fastapi import Request
+from fastapi.responses import JSONResponse
+
+from backend.app.config import settings
+from backend.app.database import get_db
+
+logger = logging.getLogger(__name__)
+
+COLLECTION = "rate_limits"
+_IP_HEADERS = ("x-vercel-forwarded-for", "x-real-ip", "x-forwarded-for")
+
+_minute_counts: dict[tuple[str, str], int] = {}
+_minute_window: int = -1
+_lock = asyncio.Lock()
+
+
+_LIMITS = {
+    "assistant": ("RATE_LIMIT_PER_MINUTE", "RATE_LIMIT_PER_DAY"),
+    "auto": ("RATE_LIMIT_AUTO_PER_MINUTE", "RATE_LIMIT_AUTO_PER_DAY"),
+}
+
+
+def reset_state() -> None:
+    """Clear the in-memory per-minute state (used by tests)."""
+    global _minute_window
+    _minute_counts.clear()
+    _minute_window = -1
+
+
+def client_key(request: Request) -> tuple[str, str]:
+    """Return (hashed key, name of the source used)."""
+    ip, via = "", "client"
+    for name in _IP_HEADERS:
+        value = request.headers.get(name, "").strip()
+        if name == "x-forwarded-for":
+            value = value.split(",")[0].strip()
+        if value:
+            ip, via = value, name
+            break
+    if not ip:
+        ip = request.client.host if request.client else "unknown"
+    return hashlib.sha256(ip.encode()).hexdigest()[:16], via
+
+
+class RateLimitExceeded(Exception):
+    """Raised by llm_rate_limit; rendered as a 429 by rate_limit_handler."""
+
+    def __init__(self, kind: str, message: str, retry_after: int):
+        super().__init__(message)
+        self.kind = kind
+        self.message = message
+        self.retry_after = max(1, retry_after)
+
+
+async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
+    return JSONResponse(
+        status_code=429,
+        content={"detail": exc.message, "limit": exc.kind},
+        headers={"Retry-After": str(exc.retry_after)},
+    )
+
+
+def _reject(kind: str, group: str, key: str, via: str, message: str, retry_after: int):
+    # warning (not info): Cloud Run only has the last-resort WARNING handler
+    logger.warning("rate_limited limit=%s group=%s key=%s via=%s", kind, group, key, via)
+    return RateLimitExceeded(kind, message, retry_after)
+
+
+async def _check_minute(group: str, key: str, limit: int) -> int | None:
+    """Count this request; return seconds to retry if over the limit."""
+    global _minute_window
+    now = time.time()
+    window = int(now // 60)
+    async with _lock:
+        if window != _minute_window:  # new minute: drop all old entries
+            _minute_counts.clear()
+            _minute_window = window
+        bucket = (group, key)
+        _minute_counts[bucket] = _minute_counts.get(bucket, 0) + 1
+        if _minute_counts[bucket] > limit:
+            _minute_counts[bucket] -= 1  # rejected requests don't consume quota
+            return int((window + 1) * 60 - now) + 1
+    return None
+
+
+def _seconds_to_midnight(now: datetime) -> int:
+    midnight = (now + timedelta(days=1)).replace(
+        hour=0, minute=0, second=0, microsecond=0)
+    return int((midnight - now).total_seconds()) + 1
+
+
+async def _check_daily(group: str, key: str, per_day: int, now: datetime) -> str | None:
+    """Atomically count in Mongo; return 'day'/'global' if over, else None."""
+    cap = settings.LLM_DAILY_CAP
+    coll = get_db()[COLLECTION]
+    doc_id = f"llm:{now:%Y-%m-%d}"
+    field = f"ips.{group}.{key}"
+    doc = await coll.find_one_and_update(
+        {"_id": doc_id},
+        {"$inc": {"total": 1, field: 1}, "$set": {"updated_at": now}},
+        upsert=True,
+        return_document=True,  # ReturnDocument.AFTER
+    )
+    count = doc.get("ips", {}).get(group, {}).get(key, 0)
+    total = doc.get("total", 0)
+    kind = None
+    if count > per_day:
+        kind = "day"
+    elif total > cap:
+        kind = "global"
+    if kind:
+        await coll.update_one({"_id": doc_id}, {"$inc": {"total": -1, field: -1}})
+    return kind
+
+
+def llm_rate_limit(group: str = "assistant"):
+    """Build a FastAPI dependency that raises 429 when a limit is exceeded."""
+    minute_name, day_name = _LIMITS[group]
+
+    async def dependency(request: Request) -> None:
+        if not settings.RATE_LIMIT_ENABLED:
+            return
+        per_minute = getattr(settings, minute_name)
+        per_day = getattr(settings, day_name)
+        key, via = client_key(request)
+        now = datetime.now(timezone.utc)
+
+        retry = await _check_minute(group, key, per_minute)
+        if retry is not None:
+            raise _reject(
+                "minute", group, key, via,
+                "You're sending messages faster than TrailBlaze can answer. "
+                "Please wait a minute and try again.", retry)
+
+        try:
+            kind = await _check_daily(group, key, per_day, now)
+        except Exception as exc:  # fail open on any DB problem
+            logger.warning("rate_limit daily check failed, allowing request: %s",
+                           type(exc).__name__)
+            return
+        if kind == "day":
+            raise _reject(
+                "day", group, key, via,
+                f"You've reached today's limit of {per_day} AI "
+                "requests. Trail search and maps still work \u2014 the assistant "
+                "will be back tomorrow.", _seconds_to_midnight(now))
+        if kind == "global":
+            raise _reject(
+                "global", group, key, via,
+                "TrailBlaze's AI assistant has reached its daily limit. Trail "
+                "search and maps still work \u2014 please try the assistant again "
+                "tomorrow.", _seconds_to_midnight(now))
+
+    return dependency

@@ -4,7 +4,7 @@ import os
 import uuid
 import logging
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from typing import Optional
 from dotenv import load_dotenv
@@ -14,6 +14,7 @@ load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".env"))
 logger = logging.getLogger(__name__)
 
 from backend.app.database import get_db
+from backend.app.services.rate_limit import llm_rate_limit
 from backend.app.models.itinerary import (
     ItineraryCreate,
     ItineraryResponse,
@@ -80,7 +81,7 @@ class GenerateItineraryRequest(BaseModel):
     interests: Optional[str] = None
 
 
-@router.post("/generate")
+@router.post("/generate", dependencies=[Depends(llm_rate_limit("assistant"))])
 async def generate_itinerary(req: GenerateItineraryRequest):
     """AI-powered itinerary generation using GPT-4o-mini."""
     api_key = os.getenv("OPENAI_API_KEY")

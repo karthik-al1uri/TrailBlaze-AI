@@ -6,9 +6,11 @@ using GPT-4o-mini based on current weather, season, and trail characteristics.
 import os
 import logging
 from pathlib import Path
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from dotenv import load_dotenv
+
+from backend.app.services.rate_limit import llm_rate_limit
 
 # Load the repository-root .env. Never override variables that are already set
 # (for example a local MONGO_URI used by tests and local runs).
@@ -29,7 +31,7 @@ class NarrateResponse(BaseModel):
     narrative: str
 
 
-@router.post("/narrate", response_model=NarrateResponse)
+@router.post("/narrate", response_model=NarrateResponse, dependencies=[Depends(llm_rate_limit("auto"))])
 async def narrate_trail(req: NarrateRequest):
     """Generate an AI-powered 2-3 sentence hike preview."""
     api_key = os.getenv("OPENAI_API_KEY")

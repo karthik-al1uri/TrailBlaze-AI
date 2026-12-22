@@ -175,8 +175,7 @@ def _offline(request, monkeypatch):
 
     # A graph/index built by an earlier test may hold fakes (or real clients);
     # always start from an uninitialized AI service.
-    ai_service._faiss_index = None
-    ai_service._compiled_graph = None
+    ai_service.reset_ai_state()
 
     if request.node.get_closest_marker("live") is None:
         import ai.langgraph.agents as agents
@@ -188,5 +187,24 @@ def _offline(request, monkeypatch):
         )
         monkeypatch.setattr(requests, "get", _fake_requests_get)
     yield
-    ai_service._faiss_index = None
-    ai_service._compiled_graph = None
+    ai_service.reset_ai_state()
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    """Clear in-memory and stored rate-limit state in the TEST database only."""
+    from pymongo import MongoClient
+
+    from backend.app.services import rate_limit
+
+    def _clear():
+        rate_limit.reset_state()
+        client = MongoClient(TEST_MONGO_URI, serverSelectionTimeoutMS=2000)
+        try:
+            client[TEST_MONGO_DB_NAME]["rate_limits"].delete_many({})
+        finally:
+            client.close()
+
+    _clear()
+    yield
+    _clear()

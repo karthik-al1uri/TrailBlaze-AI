@@ -11,18 +11,20 @@ Target: backend on Google Cloud Run, database on MongoDB Atlas (M0), frontend on
 | Frontend URL | https://trailblaze-ai-theta.vercel.app (alias: https://trailblaze-ai-karthiks-projects-01d89a9d.vercel.app) |
 | Backend URL | https://trailblaze-api-901026873073.us-central1.run.app |
 | GCP project / region | `trailblaze-ai-518501` / `us-central1` |
-| Image | `us-central1-docker.pkg.dev/trailblaze-ai-518501/trailblaze/trailblaze-api:ce86b3a`, built with Cloud Build in 2 min 16 s |
-| Image size | 186,153,380 bytes in Artifact Registry (about 178 MiB compressed) |
+| Revision / image | `trailblaze-api-00003-mkt` (deployed 2026-12-22 20:58 UTC), image `us-central1-docker.pkg.dev/trailblaze-ai-518501/trailblaze/trailblaze-api:dbd469a`, built with Cloud Build in 1 min 16 s (first image `ce86b3a`: 2 min 16 s, revision 00002) |
+| Image size | `ce86b3a`: 186,153,380 bytes in Artifact Registry (about 178 MiB compressed). `dbd469a`: 186,483,398 bytes (about 178 MiB) |
 | Runtime service account | `trailblaze-run` (secretAccessor on the 4 secrets) |
 | Cloud Run settings | 1 vCPU, 1Gi, concurrency 20, timeout 60 s, min instances 0, max 2 (revision and service level), request-based billing (`--cpu-throttling`), startup CPU boost on (default), unauthenticated, ingress all |
 | Memory use | 0.06 to 0.29 of 1Gi (peak about 290 MB) in Cloud Monitoring during the smoke test |
-| Cold start (end to end) | 24.3 s to the first `/health` 200 after scale to zero (measured 2026-12-22 19:32 UTC): about 21.6 s from "Starting new instance" to uvicorn's "Started server process" (container start, image load, Python imports), then 2.4 s of app startup (index, MongoDB, graph). Requests right after: 0.14–0.20 s |
+| Cold start before (image `ce86b3a`, revision 00002) | 24.3 s to the first `/health` 200 after scale to zero (2026-12-22 19:32 UTC): 21.6 s to uvicorn's "Started server process" (container start, image load, Python imports) + 2.4 s app startup. A second run: 21.5 s (18.2 s + 2.9 s). Requests right after: 0.14–0.20 s |
+| Cold start after (image `dbd469a`, revision 00003) | 7.2 s (measured 2026-12-22 21:16 UTC, revision 00003) (5.9 s from "Starting new instance" to "Started server process", then 0.8 s app startup; the trail list answered 0.32 s later). The AI stack loads lazily; the first chat after a cold start completes the warm-up: 20.0 s for the first chat after the cold start: about 12 s finishing the AI warm-up (CPU is only allocated during requests) plus a normal ~8 s chat; live pipeline, no warm-up warnings in the logs |
+| Response size | `/api/trails/featured`: 2,671,716 B identity, 198,019 B gzip (local and live on Cloud Run direct). Responses under 1000 B (`/health`, 125 B) are not compressed |
 | Uvicorn startup | 2.4–3 s from "Waiting for application startup" to ready (Cloud Run logs) |
-| Warm latency (backend direct, median of 5) | `/health` 0.14 s; `/api/trails?page_size=20` 0.17 s; via Vercel `/api/trails` about 0.25 s |
+| Warm latency (backend direct, median of 5) | Revision 00002: `/health` 0.14 s, `/api/trails?page_size=20` 0.17 s, via Vercel about 0.25 s. Revision 00003: 0.15 s, 0.21 s, 0.27 s (unchanged) |
 | Chat latency | 7.4 to 8.6 s per request (OpenAI bound); `/api/weather` 0.35 s |
 | Atlas | M0 cluster, database `trailblaze`, 37,646 documents restored (section 5) |
 
-Smoke test (live, 2026-12-22):
+Smoke test (live, 2026-12-22, on revision 00002 before Stage 2.5; the Stage 2.5 smoke test, verifier SHIP 10/10 on revision 00003, is in [progress/stage-2.md](progress/stage-2.md)):
 
 | Check | Result |
 |---|---|
@@ -41,8 +43,8 @@ Estimated monthly cost at hobby traffic: $0 within the free tiers. Free-tier fig
 | Service | Free tier | Our use |
 |---|---|---|
 | Cloud Run (request-based) | 180,000 vCPU-s, 360,000 GiB-s, 2M requests per month | A chat uses about 8 vCPU-s and 8 GiB-s, so roughly 20,000 chats per month before charges |
-| Cloud Run internet egress | 1 GiB per month from North America (TODO: verify) | `/api/trails/featured` is 2.67 MB uncompressed, about 400 uncached calls (see section 8) |
-| Artifact Registry | 0.5 GB | One image is about 0.18 GB. Old images pile up with each deploy. No cleanup policy is set (needs owner OK) |
+| Cloud Run internet egress | 1 GiB per month from North America (TODO: verify) | `/api/trails/featured` is 198 KB gzip per call (was 2.67 MB), about 5,400 uncached calls per GiB |
+| Artifact Registry | 0.5 GB | One image is about 0.18 GB. A cleanup policy keeps the 2 most recent images (section 2), so about 0.36 GB at most |
 | Cloud Build | 2,500 build-minutes per month | About 2.3 min per build |
 | Secret Manager | 6 active versions, 10,000 access operations per month | 4 versions |
 | Cloud Build source bucket `gs://trailblaze-ai-518501_cloudbuild` (US multi-region) | not free tier | 21 MB, about $0.0005 per month |
@@ -95,6 +97,18 @@ gcloud artifacts repositories create "$REPO" \
   --description="TrailBlaze backend images"
 ```
 
+Cleanup policy (applied 2026-12-22, not a dry run). Keep overrides Delete, so the live image and one rollback image stay; cleanup runs periodically (TODO: verify timing). Save as `policy.json`:
+
+```json
+[{"name":"keep-2-most-recent","action":{"type":"Keep"},"mostRecentVersions":{"keepCount":2}},
+ {"name":"delete-all-others","action":{"type":"Delete"},"condition":{"tagState":"any"}}]
+```
+
+```bash
+gcloud artifacts repositories set-cleanup-policies "$REPO" --location="$REGION" \
+  --policy=policy.json --no-dry-run
+```
+
 Runtime service account (least privilege: it only reads secrets):
 
 ```bash
@@ -111,7 +125,7 @@ Run the binding loop after the secrets exist (next step). To grant on the whole 
 
 ### Create the secrets
 
-Backend variables read in code (`backend/app/config.py`, `backend/app/routes/nps.py`): `MONGO_URI`, `MONGO_DB_NAME`, `OPENAI_API_KEY`, `OPENAI_CHAT_MODEL`, `OPENAI_EMBEDDING_MODEL`, `ORS_API_KEY`, `NPS_API_KEY`, `CORS_ORIGINS`, `DEBUG`.
+Backend variables read in code (`backend/app/config.py`, `backend/app/routes/nps.py`): `MONGO_URI`, `MONGO_DB_NAME`, `OPENAI_API_KEY`, `OPENAI_CHAT_MODEL`, `OPENAI_EMBEDDING_MODEL`, `ORS_API_KEY`, `NPS_API_KEY`, `CORS_ORIGINS`, `DEBUG`, plus the rate-limit settings `RATE_LIMIT_ENABLED`, `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`, `RATE_LIMIT_AUTO_PER_MINUTE`, `RATE_LIMIT_AUTO_PER_DAY`, `LLM_DAILY_CAP` (see "Rate limits" in section 4).
 
 - Secret Manager: `MONGO_URI` (the Atlas connection string), `OPENAI_API_KEY`, `ORS_API_KEY`, `NPS_API_KEY`.
 - Plain environment variables: `MONGO_DB_NAME=trailblaze`, `CORS_ORIGINS=<Vercel URL(s)>`. `OPENAI_CHAT_MODEL` (default `gpt-4o-mini`), `OPENAI_EMBEDDING_MODEL` (default `text-embedding-3-small`) and `DEBUG` (default `false`) can stay at their defaults. Do not change the embedding model: the committed index uses 1536-dim `text-embedding-3-small` vectors.
@@ -144,7 +158,7 @@ Commit first: the tag only identifies the image if the working tree is clean (`g
 gcloud builds submit . --tag "$IMAGE" --region="$REGION"
 ```
 
-This took 2 min 16 s on 2026-12-22 and produced the tag `ce86b3a`.
+This took 2 min 16 s on 2026-12-22 for the tag `ce86b3a`, and 1 min 16 s for `dbd469a` (Stage 2.5).
 
 **Option B: local Docker.** On Apple Silicon the image must be `linux/amd64` or Cloud Run will fail to start it:
 
@@ -158,7 +172,7 @@ Local check before pushing (measured 2026-12-22, native build): see "Local conta
 
 ### Local container check (2026-12-22)
 
-`docker build -t trailblaze-backend:local .` took about 29 s (warm base image). Image after pinning the deploy dependencies: 771 MB on disk, 175 MB content size (Artifact Registry shows 186,153,380 bytes, about 178 MiB compressed). Run on the compose network (`--network trailblaze_default`, `MONGO_URI=mongodb://mongo:27017`, `PORT=8080`): `/health` returned 200 about 1.5 s after `docker run` with `{"mongo":"ok","index":{"loaded":true,"vectors":5714},"graph":true}`. `POST /api/chat` "trails near Leadville" returned 200 in about 8 s. The process runs as `appuser` (uid 10001). `/health` returns 503 with status `degraded` when MongoDB is unreachable or the index is not loaded. The index and graph load only when `OPENAI_API_KEY` is set (they need an OpenAI client), so a container started without the key reports `"index":{"loaded":false}` and 503.
+`docker build -t trailblaze-backend:local .` took about 29 s (warm base image). Image after pinning the deploy dependencies: 771 MB on disk, 175 MB content size (Artifact Registry shows 186,153,380 bytes, about 178 MiB compressed). Run on the compose network (`--network trailblaze_default`, `MONGO_URI=mongodb://mongo:27017`, `PORT=8080`): `/health` returned 200 about 1.5 s after `docker run` with `{"mongo":"ok","index":{"loaded":true,"vectors":5714},"graph":true}`. `POST /api/chat` "trails near Leadville" returned 200 in about 8 s. The process runs as `appuser` (uid 10001). Since Stage 2.5 (`dbd469a`) the AI stack loads in the background; see "`/health` states" in section 4. The index and graph load only when `OPENAI_API_KEY` is set (they need an OpenAI client), so a container started without the key reports a failed init and 503. Stage 2.5 local measurements: first 200 on `/health` and `/api/trails` 0.38 s (was 0.75 s); `docker run` to first 200 0.67 s (was 1.1–1.3 s); import of `backend.app.main` 0.26 s (was 0.73 s).
 
 ## 4. Deploy to Cloud Run
 
@@ -178,14 +192,14 @@ gcloud run deploy "$SERVICE" \
   --max-instances 2 \
   --timeout 60 \
   --allow-unauthenticated \
-  --set-env-vars "^@^MONGO_DB_NAME=trailblaze@CORS_ORIGINS=https://trailblaze-ai-theta.vercel.app,https://trailblaze-ai-karthiks-projects-01d89a9d.vercel.app" \
+  --set-env-vars "^@^MONGO_DB_NAME=trailblaze@CORS_ORIGINS=https://trailblaze-ai-theta.vercel.app,https://trailblaze-ai-karthiks-projects-01d89a9d.vercel.app@LLM_DAILY_CAP=1000@RATE_LIMIT_PER_MINUTE=10@RATE_LIMIT_PER_DAY=100@RATE_LIMIT_AUTO_PER_MINUTE=30@RATE_LIMIT_AUTO_PER_DAY=300" \
   --set-secrets "MONGO_URI=MONGO_URI:latest,OPENAI_API_KEY=OPENAI_API_KEY:latest,ORS_API_KEY=ORS_API_KEY:latest,NPS_API_KEY=NPS_API_KEY:latest"
 
 # service-level instance cap (see the note below)
 gcloud run services update "$SERVICE" --region "$REGION" --max 2
 ```
 
-(The `^@^` prefix changes the env var list delimiter to `@`, so the comma inside `CORS_ORIGINS` is not split. TODO: verify this exact `--set-env-vars` form; the 2026-12-22 deploy used the same CORS values.)
+(The `^@^` prefix changes the env var list delimiter to `@`, so the comma inside `CORS_ORIGINS` is not split. TODO: verify this exact `--set-env-vars` form; the 2026-12-22 deploys used the same CORS values; the rate-limit variables were added with the Stage 2.5 revision 00003.)
 
 **Service-level max instances.** `--max-instances 2` is a per-revision setting. A new service still got a service-level maximum of 3 (annotation `run.googleapis.com/maxScale`). The `services update ... --max 2` step fixes it and does not create a new revision. Check it after a first deploy.
 
@@ -194,10 +208,10 @@ Why these values:
 - `--memory 1Gi`: the process loads the 35 MB FAISS index plus a 2.2 MB docstore, the LangGraph pipeline and Python libraries. Cloud Monitoring showed memory utilization of 0.06 to 0.29 of 1Gi (peak about 290 MB) during the smoke test, so 1Gi has headroom. 512Mi would probably fit but was not tested (TODO: verify). Do not go below 512Mi.
 - `--cpu-throttling`: request-based billing; CPU is only allocated while a request is being handled.
 - `--concurrency 20`: chat requests spend most of their time waiting on OpenAI (about 8 s for one measured chat), so one instance can overlap several. Not load-tested (TODO: verify).
-- `--min-instances 0`: scale to zero costs nothing idle, but the first request after idle pays a cold start (about 1.5 s to a healthy `/health` locally; about 3 s uvicorn startup on Cloud Run; end to end 24.3 s measured on 2026-12-22, see the Live deployment table). `--min-instances 1` removes it and costs money continuously; owner decision.
+- `--min-instances 0`: scale to zero costs nothing idle, but the first request after idle pays a cold start (about 1.5 s to a healthy `/health` locally; about 3 s uvicorn startup on Cloud Run; end to end 24.3 s and 21.5 s on revision 00002; after Stage 2.5 see the Live deployment table). `--min-instances 1` removes it and costs money continuously; owner decision.
 - `--max-instances 2`: caps cost and Atlas M0 connections.
 - `--timeout 60`: chat answers take around 8 s; 60 s leaves room for slow OpenAI calls.
-- `--allow-unauthenticated`: the Vercel rewrite calls the service without a Google identity token, so it must be public. Abuse protection (rate limits) is not implemented (TODO: verify).
+- `--allow-unauthenticated`: the Vercel rewrite calls the service without a Google identity token, so it must be public. Abuse protection is the rate limits below; there is no auth.
 - The `:latest` secret version is resolved when the revision starts; see section 7 for updating secrets.
 
 Verify (the service URL is printed by the deploy, or fetch it):
@@ -206,12 +220,52 @@ Verify (the service URL is printed by the deploy, or fetch it):
 export URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
 
 curl -s -i "$URL/health"
-# expect: HTTP 200 {"mongo":"ok","index":{"loaded":true,"vectors":5714},"graph":true}
-# 503 "degraded" means MongoDB is unreachable (Atlas network access, wrong MONGO_URI) or the index did not load
+# expect: HTTP 200, status "healthy", mongo ok, index loaded (5,714 vectors), graph true
+# 200 "starting" (index.state "loading"): the AI stack is still warming up, see below
+# 503 "degraded": MongoDB is unreachable (Atlas network access, wrong MONGO_URI) or the AI init failed
 
 curl -s -X POST "$URL/api/chat" \
   -H 'Content-Type: application/json' \
   -d '{"query":"Easy hikes near Leadville","language":"en"}'
+```
+
+### `/health` states
+
+The AI stack (langchain, langgraph, openai, faiss, numpy) loads lazily. The lifespan connects MongoDB, then starts the AI init as a background task that is not awaited.
+
+| Response | Meaning |
+|---|---|
+| 200 `healthy` | MongoDB ok, index and graph loaded |
+| 200 `starting`, `index.state` `loading` | AI init still running; chat and similar wait up to 45 s for it instead of answering with the mock |
+| 503 `degraded` | MongoDB is down, or the AI init failed (`index.error` is the exception type only) |
+
+With request-based billing, Cloud Run gives CPU only while a request is handled, so the background warm-up only progresses during requests. Right after a deploy or cold start `/health` can show `starting`. The first chat after a cold start completes the warm-up (20.0 s for the first chat after the cold start: about 12 s finishing the AI warm-up (CPU is only allocated during requests) plus a normal ~8 s chat; live pipeline, no warm-up warnings in the logs). A failed init stays failed until the instance restarts (scale to zero bounds this).
+
+### Rate limits
+
+Code: `backend/app/services/rate_limit.py`. Two per-IP buckets plus a global daily cap:
+
+| Group | Routes | Per minute | Per day |
+|---|---|---|---|
+| assistant | `POST /api/chat`, `POST /api/itineraries/generate` | 10 | 100 |
+| auto | `POST /api/trails/narrate`, `GET /api/trails/similar/{ref}` (fired automatically when a trail opens) | 30 | 300 |
+| global (both groups) | | | 1000 |
+
+| Setting | Default | Live value |
+|---|---|---|
+| `RATE_LIMIT_ENABLED` | true (only `false` disables) | unset |
+| `RATE_LIMIT_PER_MINUTE` / `RATE_LIMIT_PER_DAY` | 10 / 100 | 10 / 100 |
+| `RATE_LIMIT_AUTO_PER_MINUTE` / `RATE_LIMIT_AUTO_PER_DAY` | 30 / 300 | 30 / 300 |
+| `LLM_DAILY_CAP` | 1000 | 1000 |
+
+- Minute windows are in memory per instance (best-effort, max 2 instances). Daily counts are in MongoDB, collection `rate_limits`: one document per UTC day (`_id` `llm:YYYY-MM-DD`, `total`, `ips.<group>.<sha256(ip)[:16]>`), atomic `$inc`, undone on rejection, no index. The limiter fails open if MongoDB errors.
+- Client IP: `x-vercel-forwarded-for`, then `x-real-ip`, then the first `x-forwarded-for`, then the socket. Vercel overwrites these for external rewrites (per Vercel docs; TODO: verify). Direct callers of the Cloud Run URL can forge them, so per-IP limits are best-effort; the global cap is the hard bound. Raw IPs are never stored or logged.
+- A rejection returns 429 with `Retry-After` and body `{"detail": "<friendly message>", "limit": "minute"|"day"|"global"}`, and logs a WARNING. The frontend shows the message in the chat panel, the itinerary builder and the trail narrative.
+
+Change a limit (creates a new revision):
+
+```bash
+gcloud run services update trailblaze-api --region us-central1 --update-env-vars LLM_DAILY_CAP=2000
 ```
 
 Request body (`backend/app/models/chat.py`): `query` (1 to 1000 chars, required), `session_id` (optional string), `language` (`"en"` or `"es"`, default `"en"`). The response has `answer`, `route`, `trails_referenced`, `weather_context`, `session_id`, `quality_check`. If the answer looks like a canned "Royal Arch Trail" response, the live pipeline failed and the mock fallback answered; check the logs (section 7).
@@ -384,7 +438,7 @@ unset V
 gcloud run services update "$SERVICE" --region "$REGION" --update-secrets OPENAI_API_KEY=OPENAI_API_KEY:latest
 ```
 
-**Redeploy new code:** repeat section 3 with the new git SHA, then:
+**Redeploy new code:** repeat section 3 with the new git SHA, then (Stage 2.5 did this once for Cloud Run and once with `vercel deploy --prod` for the frontend):
 
 ```bash
 gcloud run deploy "$SERVICE" --region "$REGION" --image "$IMAGE"
@@ -395,12 +449,15 @@ Other settings (env vars, secrets, service account, scaling) are kept from the p
 ## 8. Known limits
 
 - USFS and OSM data are still pending in the production data set; see [progress/stage-1.md](progress/stage-1.md).
-- The USFS route endpoint returns 502 "Route service unavailable" while the upstream USFS service is down. The backend fails gracefully.
-- The backend does not compress responses. `/api/trails/featured` is 2.67 MB uncompressed from Cloud Run (Vercel serves it to browsers brotli-compressed at 203 KB). Cloud Run's free egress is 1 GiB per month (TODO: verify), about 400 uncached `/featured` calls. Recommended follow-up: FastAPI `GZipMiddleware`.
-- Artifact Registry keeps every pushed image (about 0.18 GB each; free tier 0.5 GB). Nothing deletes old ones, and no cleanup policy is set (needs owner OK).
+- USFS routes are fetched on demand from the USFS service. They returned 502 while it was down (Stage 2) and work again as of 2026-12-22 21:20 UTC. If USFS goes down again, the backend returns 502 "Route service unavailable" gracefully.
+- Resolved in Stage 2.5: response compression (gzip, 198 KB for `/featured`) and Artifact Registry image accumulation (cleanup policy keeps 2).
 - Vercel is not connected to the GitHub repo, so pushes do not deploy (section 6).
 - A new Cloud Run service got a service-level max of 3 even with `--max-instances 2`; fix in section 4.
 - Python dependencies in `requirements-deploy.txt` are pinned with `==` (top-level packages only; transitive dependencies still resolve at build time).
-- The image is 771 MB on disk (175 MB content size, about 178 MiB compressed in Artifact Registry), mostly Python packages and the FAISS index. A cold start took 24.3 s end to end on 2026-12-22: about 21.6 s before uvicorn's "Started server process" (container start, image load, Python imports) and 2.4 s of app startup. Lazy imports of the AI stack or a smaller image could cut it; `--min-instances 1` removes it but costs money.
-- No rate limiting or authentication on the public API; every chat spends OpenAI credit.
+- The image is 771 MB on disk (175 MB content size, about 178 MiB compressed in Artifact Registry), mostly Python packages and the FAISS index. Cold start before Stage 2.5: 24.3 s and 21.5 s; after the lazy AI stack: 7.2 s (measured 2026-12-22 21:16 UTC, revision 00003) (5.9 s from "Starting new instance" to "Started server process", then 0.8 s app startup; the trail list answered 0.32 s later). A smaller image could cut it further; `--min-instances 1` removes it but costs money.
+- No authentication on the public API. Rate limits exist (see "Rate limits") but per-IP limits are best-effort for callers that hit the Cloud Run URL directly (forgeable IP headers); the global daily cap (`LLM_DAILY_CAP`) is the hard bound on OpenAI spend. A Vercel-set secret header would harden this; it needs a new secret.
+- Per-minute limits are in memory per instance (max 2), so best-effort.
+- A failed AI init stays failed until the instance restarts.
+- `TrailDetail` fires `/api/trails/narrate` twice per trail open (effect deps `[tref, weather]`), which wastes the automatic-call bucket and OpenAI credit.
+- The AI warm-up only gets CPU while a request is in flight (request-based billing), so the first chat after a cold start completes it (about 20 s instead of 8 s). A no-LLM `/api/warmup` route called by the frontend when the page opens would hide this (needs a redeploy). After that CPU-heavy first chat, autoscaling may start the second instance, which is then cold too (max 2).
 - Atlas M0 limits: 512 MB storage, shared CPU, limited connections and throughput.
