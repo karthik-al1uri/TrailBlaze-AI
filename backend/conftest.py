@@ -190,3 +190,23 @@ def _offline(request, monkeypatch):
     yield
     ai_service._faiss_index = None
     ai_service._compiled_graph = None
+
+
+@pytest.fixture(autouse=True)
+def _reset_rate_limits():
+    """Clear in-memory and stored rate-limit state in the TEST database only."""
+    from pymongo import MongoClient
+
+    from backend.app.services import rate_limit
+
+    def _clear():
+        rate_limit.reset_state()
+        client = MongoClient(TEST_MONGO_URI, serverSelectionTimeoutMS=2000)
+        try:
+            client[TEST_MONGO_DB_NAME]["rate_limits"].delete_many({})
+        finally:
+            client.close()
+
+    _clear()
+    yield
+    _clear()

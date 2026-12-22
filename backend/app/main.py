@@ -17,6 +17,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from backend.app.config import settings
 from backend.app.database import connect_db, close_db
 from backend.app.services.ai_service import initialize_ai
+from backend.app.services.rate_limit import RateLimitExceeded, rate_limit_handler
 
 logger = logging.getLogger(__name__)
 from backend.app.routes.health import router as health_router
@@ -73,6 +74,8 @@ app.add_middleware(
 app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # Register routes
+app.add_exception_handler(RateLimitExceeded, rate_limit_handler)
+
 app.include_router(health_router)
 app.include_router(trails_router)
 app.include_router(trailheads_router)

@@ -3,7 +3,7 @@
 import { useState, useRef, useEffect } from "react";
 import { Send, Mountain, Bot, User, Calendar, Mic, MicOff, Globe } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import { sendChat, generateItinerary, type ChatResponse, type TrailReference } from "@/lib/api";
+import { sendChat, generateItinerary, ApiError, type ChatResponse, type TrailReference } from "@/lib/api";
 
 interface Message {
   role: "user" | "assistant";
@@ -88,13 +88,15 @@ export default function ChatPanel({
           res.weather_context || undefined
         );
       }
-    } catch {
+    } catch (err) {
+      const rateLimited = err instanceof ApiError && err.status === 429;
       setMessages((prev) => [
         ...prev,
         {
           role: "assistant",
-          content:
-            "Sorry, I had trouble connecting. Make sure the backend server is running on port 8000.",
+          content: rateLimited
+            ? err.message
+            : "Sorry, I couldn't reach TrailBlaze right now. Please try again in a moment.",
         },
       ]);
     } finally {
