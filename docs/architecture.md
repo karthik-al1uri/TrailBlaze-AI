@@ -56,7 +56,7 @@ Example questions it is designed for:
 │ trails,         │   │ LangGraph:             │   │ Open-Meteo, NPS,      │
 │ trail_centroids,│   │  router → vector →     │   │ sunrise-sunset.org,   │
 │ reviews, ...    │   │  weather → synthesizer │   │ OpenRouteService,     │
-└─────────────────┘   │ FAISS index (ai/index/)│   │ COTREX ArcGIS, USGS,  │
+└─────────────────┘   │ FAISS index (ai/index/)│   │ COTREX ArcGIS,        │
                       │ 5,661 vectors          │   │ OpenAI                │
                       └────────────────────────┘   └───────────────────────┘
 ```
@@ -211,8 +211,8 @@ Configuration (`backend/app/config.py`) reads environment variables and loads th
 ### Geometry and GPX (`routes/geometry.py`)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/geometry` | `names` (comma-separated). Fetches route geometry live from COTREX ArcGIS (trails layer 2, trailheads layer 0) and an elevation profile from USGS EPQS (sampled points). Returns trails with coordinates and `elevation_profile`, plus nearby trailheads. Only works for trails COTREX knows by name. |
-| GET | `/api/geometry/gpx` | `names`. Returns a GPX 1.1 file with `Content-Disposition: attachment`. |
+| GET | `/api/geometry` | `names` (comma-separated, up to 5). Route geometry from COTREX ArcGIS (trails layer 2, trailheads layer 0) and a 10-point elevation profile from the Open-Meteo elevation API, cached per name in the `trail_geometry` collection (`services/geometry_cache.py`): the first request fetches (about 1 s), later ones are served from MongoDB (under 20 ms). Names COTREX does not know are cached as not found for 24 h. Returns trails with coordinates and `elevation_profile`, plus nearby trailheads; 502 when COTREX is unreachable and nothing could be returned. Only works for trails COTREX knows by name. |
+| GET | `/api/geometry/gpx` | `names`. Returns a GPX 1.1 file with `Content-Disposition: attachment`. Same cache; 404 when there is no route, 502 when COTREX is unreachable. |
 | GET | `/api/geometry/gpx-data` | `names`. Returns `{gpx, stats: {distance_mi, elevation_gain_ft, elevation_loss_ft, min_elevation_ft, max_elevation_ft, waypoint_count}, elevation_profile}`. |
 
 ### Other routes
@@ -353,6 +353,7 @@ Database name from `MONGO_DB_NAME` (default `trailblaze`). Collections used in c
 |---|---|---|
 | `trails` | `data_engineering/connectors/mongo_loader.py` (COTREX); `data_engineering/load_all.py` (USFS, OSM, NPS) | trail routes, `ai/rag/rebuild_index.py`, scripts |
 | `trail_centroids` | `backend/scripts/cache_trail_centroids.py` | featured, nearby, wildlife cache |
+| `trail_geometry` | `services/geometry_cache.py`, on the first request for a trail name | `/api/geometry` and its GPX endpoints |
 | `trailheads` | `mongo_loader.py` | trailhead routes |
 | `trail_photos` | `backend/scripts/cache_trail_photos.py` | `/api/photos` |
 | `reviews` | `/api/reviews`, `backend/scripts/seed_reviews.py` | review routes, seasonal analyzer, sentiment script |
@@ -380,11 +381,11 @@ Trail fields returned by the API (`backend/app/models/trail.py`): `cotrex_fid, f
 | OpenRouteService | drive-time isochrones | `routes/isochrone.py` | `ORS_API_KEY` (optional) |
 | Nominatim (OpenStreetMap) | geocoding for the drive-time filter | `src/app/page.tsx` (browser) | none |
 | COTREX ArcGIS | trail ingestion, route geometry, trailheads, centroids | `data_engineering/connectors/cotrex_api.py`, `routes/geometry.py`, `backend/scripts/cache_trail_centroids.py` | none |
-| USGS EPQS | elevation profiles | `routes/geometry.py` | none |
+| Open-Meteo elevation | elevation profiles (one request per trail, cached) | `services/geometry_cache.py` | none |
 | Unsplash | trail photos (cache script only) | `backend/scripts/cache_trail_photos.py` | `UNSPLASH_ACCESS_KEY` |
 | Tile servers | OpenStreetMap, OpenTopoMap, ESRI World Imagery, USGS basemap, WaymarkedTrails, Stadia, NIFC (ArcGIS), Mapbox (optional) | `TrailMap.tsx` | `NEXT_PUBLIC_MAPBOX_TOKEN` for Mapbox only |
 
-Base URLs in the code: `https://api.open-meteo.com/v1/forecast`, `https://archive-api.open-meteo.com/v1/archive`, `https://api.inaturalist.org/v1/observations`, `https://developer.nps.gov/api/v1/alerts`, `https://api.sunrise-sunset.org/json`, `https://api.heigit.org/openrouteservice/v2/isochrones/driving-car`, `https://nominatim.openstreetmap.org/search`, `https://epqs.nationalmap.gov/v1/json`, `https://api.openai.com/v1/chat/completions` (narrator and itineraries), `https://api.unsplash.com`, and the COTREX FeatureServer `https://services3.arcgis.com/0jWpHMuhmHsukKE3/arcgis/rest/services/CPW_Trails_08222024/FeatureServer`. Earlier docs also listed Lorem Picsum and Wikimedia Commons as photo sources; neither appears in the code.
+Base URLs in the code: `https://api.open-meteo.com/v1/forecast`, `https://archive-api.open-meteo.com/v1/archive`, `https://api.inaturalist.org/v1/observations`, `https://developer.nps.gov/api/v1/alerts`, `https://api.sunrise-sunset.org/json`, `https://api.heigit.org/openrouteservice/v2/isochrones/driving-car`, `https://nominatim.openstreetmap.org/search`, `https://api.open-meteo.com/v1/elevation`, `https://api.openai.com/v1/chat/completions` (narrator and itineraries), `https://api.unsplash.com`, and the COTREX FeatureServer `https://services3.arcgis.com/0jWpHMuhmHsukKE3/arcgis/rest/services/CPW_Trails_08222024/FeatureServer`. Earlier docs also listed Lorem Picsum and Wikimedia Commons as photo sources; neither appears in the code.
 
 Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforced or measured in the code): Unsplash demo tier 50 requests/hour; iNaturalist about 10,000 requests/day (another doc said 100/min); Open-Meteo 10,000 calls/day; NPS 1,000 requests/hour; Nominatim 1 request/second; GPT-4o-mini about $0.15 per million input tokens and about $0.001 per narrated trail.
 

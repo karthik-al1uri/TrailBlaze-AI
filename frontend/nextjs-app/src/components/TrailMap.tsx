@@ -6,6 +6,7 @@ import "leaflet.markercluster";
 import { Loader2 } from "lucide-react";
 import {
   fetchGeometry,
+  isNotFound,
   type TrailReference,
   type MapTrail,
 } from "@/lib/api";
@@ -114,6 +115,7 @@ export default function TrailMap({
   const layerControlRef = useRef<L.Control.Layers | null>(null);
   const isoLayerRef = useRef<L.GeoJSON | null>(null);
   const [loading, setLoading] = useState(false);
+  const [routeNotice, setRouteNotice] = useState<string | null>(null);
   const [mapAttribution, setMapAttribution] = useState("© OpenTopoMap contributors");
 
   // Initialize map
@@ -411,14 +413,19 @@ export default function TrailMap({
     routeLayersRef.current.forEach((l) => l.remove());
     routeLayersRef.current = [];
 
+    setRouteNotice(null);
     if (!selectedTrail) return;
 
+    let cancelled = false;
     setLoading(true);
     fetchGeometry([selectedTrail.name])
       .then((data) => {
-        if (!mapRef.current) return;
+        if (cancelled || !mapRef.current) return;
         const trail = data.trails[0];
-        if (!trail?.coordinates?.length) return;
+        if (!trail?.coordinates?.length) {
+          setRouteNotice("No mapped route for this trail yet.");
+          return;
+        }
 
         const color = getDiffColor(selectedTrail.difficulty);
         const latlngs: [number, number][] = trail.coordinates.map(
@@ -466,8 +473,18 @@ export default function TrailMap({
           routeLayersRef.current.push(thm);
         });
       })
-      .catch(() => {})
-      .finally(() => setLoading(false));
+      .catch((err) => {
+        if (cancelled) return;
+        setRouteNotice(
+          isNotFound(err)
+            ? "No mapped route for this trail yet."
+            : "Couldn't load the route. Try selecting the trail again."
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
+    return () => { cancelled = true; };
   }, [selectedTrail]);
 
   // Draw AI highlighted trails
@@ -517,6 +534,21 @@ export default function TrailMap({
         <div className="absolute top-4 right-4 bg-white/95 backdrop-blur rounded-lg shadow-lg px-3 py-2 z-[1000] flex items-center gap-2">
           <Loader2 className="w-4 h-4 text-emerald-600 animate-spin" />
           <span className="text-sm text-gray-600">Loading trail...</span>
+        </div>
+      )}
+      {!loading && routeNotice && (
+        <div
+          role="status"
+          className="absolute top-4 right-4 bg-white/95 backdrop-blur rounded-lg shadow-lg pl-3 pr-1 py-1 z-[1000] flex items-center gap-1"
+        >
+          <span className="text-sm text-gray-600">{routeNotice}</span>
+          <button
+            onClick={() => setRouteNotice(null)}
+            aria-label="Dismiss route message"
+            className="px-2 py-1 text-gray-400 hover:text-gray-700 text-sm"
+          >
+            ×
+          </button>
         </div>
       )}
       {/* Trail count overlay */}

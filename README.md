@@ -60,7 +60,7 @@ Difference: only OpenAI models are used.
 | Database | MongoDB Atlas | `backend/app/database.py` |
 | AI | LangGraph, LangChain, FAISS, OpenAI GPT-4o-mini and text-embedding-3-small | `ai/`, `backend/app/services/ai_service.py` |
 | Offline NLP | DistilBERT sentiment model (`distilbert-base-uncased-finetuned-sst-2-english`) for review themes | `data_engineering/pipeline/sentiment_analyzer.py` |
-| Live data | Open-Meteo, iNaturalist, NPS API, sunrise-sunset.org, OpenRouteService, Nominatim, USGS elevation (EPQS), COTREX ArcGIS | see [architecture](docs/architecture.md#external-services) |
+| Live data | Open-Meteo, iNaturalist, NPS API, sunrise-sunset.org, OpenRouteService, Nominatim, COTREX ArcGIS (route geometry, cached in MongoDB) | see [architecture](docs/architecture.md#external-services) |
 | Deployment | Vercel (frontend). Backend: Docker image; the AWS ECS pipeline was removed in December 2026 and a Google Cloud Run setup is being prepared | `Dockerfile`, [docs/deployment.md](docs/deployment.md) |
 
 ## Run locally
