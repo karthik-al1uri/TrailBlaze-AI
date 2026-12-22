@@ -30,6 +30,7 @@ from dotenv import load_dotenv
 from motor.motor_asyncio import AsyncIOMotorClient
 from pymongo import UpdateOne
 
+from data_engineering.connectors.centroids import centroid_upsert
 from data_engineering.connectors.mongo_guard import check_mongo_uri
 
 _env_path = os.path.join(os.path.dirname(__file__), "..", "..", ".env")
@@ -316,11 +317,7 @@ async def main(allow_remote: bool = False):
             {"$set": t},
             upsert=True,
         ))
-        centroid_ops.append(UpdateOne(
-            {"name": t["name"]},
-            {"$set": {"name": t["name"], "lat": lat, "lng": lng}},
-            upsert=True,
-        ))
+        centroid_ops.append(centroid_upsert(t["name"], lat, lng, "USFS"))
 
     inserted = 0
     modified = 0
