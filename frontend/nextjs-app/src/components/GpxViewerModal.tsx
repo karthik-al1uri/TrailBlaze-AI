@@ -1,10 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, Mountain, Ruler, TrendingUp, TrendingDown, MapPin, Loader2 } from "lucide-react";
 import L from "leaflet";
 import {
   fetchGpxData,
+  isNotFound,
   type GpxDataResponse,
   type GpxElevationPoint,
 } from "@/lib/api";
@@ -33,23 +35,30 @@ export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalPro
   const mapRef = useRef<L.Map | null>(null);
   const [data, setData] = useState<GpxDataResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; retryable: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    fetchGpxData(trailName).then((result) => {
-      if (cancelled) return;
-      if (!result) {
-        setError("Failed to load GPX data for this trail.");
-      } else {
-        setData(result);
-      }
-      setLoading(false);
-    });
+    fetchGpxData(trailName)
+      .then((result) => {
+        if (!cancelled) setData(result);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(
+          isNotFound(err)
+            ? { message: "No mapped route is available for this trail yet.", retryable: false }
+            : { message: "Couldn't load the route. The route service may be busy.", retryable: true }
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
     return () => { cancelled = true; };
-  }, [trailName]);
+  }, [trailName, attempt]);
 
   useEffect(() => {
     if (!data || !mapContainer.current) return;
@@ -127,8 +136,15 @@ export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalPro
   const stats = data?.stats;
   const profile = data?.elevation_profile ?? [];
 
-  return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+  // Rendered on document.body: inside the detail panel the modal was stacked
+  // under the main map (audit H2), hiding its loading and error states.
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Route for ${trailName}`}
+    >
       <div className="relative bg-gray-900 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto flex flex-col">
         {/* Header */}
         <div className="sticky top-0 z-10 bg-gray-900 border-b border-gray-700 px-5 py-3.5 flex items-center justify-between rounded-t-2xl">
@@ -155,8 +171,18 @@ export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalPro
           )}
 
           {error && (
-            <div className="text-center py-16">
-              <p className="text-sm text-red-400">{error}</p>
+            <div className="text-center py-16" role="alert">
+              <p className={`text-sm ${error.retryable ? "text-red-400" : "text-gray-400"}`}>
+                {error.message}
+              </p>
+              {error.retryable && (
+                <button
+                  onClick={() => setAttempt((a) => a + 1)}
+                  className="mt-3 px-3 py-1.5 rounded-lg bg-gray-700 hover:bg-gray-600 text-sm text-white transition-colors"
+                >
+                  Try again
+                </button>
+              )}
             </div>
           )}
 
@@ -221,7 +247,8 @@ export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalPro
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

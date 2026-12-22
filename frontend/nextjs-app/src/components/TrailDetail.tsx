@@ -32,6 +32,7 @@ import {
   fetchPhotos,
   fetchWeather,
   fetchGeometry,
+  isNotFound,
   fetchNearbyTrails,
   fetchBestDayPrediction,
   fetchCrowdPrediction,
@@ -204,6 +205,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
   const [photoLoading, setPhotoLoading] = useState(true);
   const [weatherLoading, setWeatherLoading] = useState(false);
   const [elevationData, setElevationData] = useState<{ distance_mi: number; elev_ft: number }[]>([]);
+  const [elevationStatus, setElevationStatus] = useState<"loading" | "ready" | "none" | "failed">("loading");
   const [nearbyTrails, setNearbyTrails] = useState<Trail[]>([]);
   const [conditions, setConditions] = useState<ConditionReport[]>([]);
   const [wildlife, setWildlife] = useState<WildlifeObservation[]>([]);
@@ -277,15 +279,20 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
   }, [trail.name, trail.lat, trail.lng]);
 
   useEffect(() => {
+    let cancelled = false;
     setElevationData([]);
+    setElevationStatus("loading");
     fetchGeometry([trail.name])
       .then((res) => {
-        const t = res.trails[0];
-        if (t?.elevation_profile?.length) {
-          setElevationData(t.elevation_profile);
-        }
+        if (cancelled) return;
+        const profile = res.trails[0]?.elevation_profile ?? [];
+        setElevationData(profile);
+        setElevationStatus(profile.length >= 2 ? "ready" : "none");
       })
-      .catch(() => {});
+      .catch((err) => {
+        if (!cancelled) setElevationStatus(isNotFound(err) ? "none" : "failed");
+      });
+    return () => { cancelled = true; };
   }, [trail.name]);
 
   useEffect(() => {
@@ -641,7 +648,22 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
         </div>
 
         {/* Elevation Profile */}
-        <ElevationProfile data={elevationData} trailName={trail.name} />
+        {elevationStatus === "loading" && (
+          <div className="px-4 py-2" aria-busy="true">
+            <p className="text-[10px] text-gray-400 uppercase tracking-wider font-semibold mb-2">
+              Elevation Profile
+            </p>
+            <div className="h-16 rounded-lg bg-gray-100 animate-pulse" />
+          </div>
+        )}
+        {elevationStatus === "failed" && (
+          <p className="px-4 py-2 text-[11px] text-gray-400" role="status">
+            Elevation profile couldn&apos;t be loaded right now.
+          </p>
+        )}
+        {elevationStatus === "ready" && (
+          <ElevationProfile data={elevationData} trailName={trail.name} />
+        )}
 
         {/* Current Weather */}
         {weatherLoading && (

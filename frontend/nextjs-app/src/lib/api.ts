@@ -55,6 +55,19 @@ export interface TrailListResponse {
 
 const BASE = "";
 
+/** A failed API call. status is 0 when the request never got a response. */
+export class ApiError extends Error {
+  constructor(message: string, public status: number) {
+    super(message);
+    this.name = "ApiError";
+  }
+}
+
+/** 404 means "no such data"; anything else means the service failed. */
+export function isNotFound(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 404;
+}
+
 export async function sendChat(
   query: string,
   sessionId?: string,
@@ -264,10 +277,13 @@ export async function fetchGeometry(
   trailNames: string[]
 ): Promise<GeometryResponse> {
   const names = trailNames.join(",");
-  const res = await fetch(
-    `${BASE}/api/geometry?names=${encodeURIComponent(names)}`
-  );
-  if (!res.ok) throw new Error(`Geometry fetch failed: ${res.status}`);
+  let res: Response;
+  try {
+    res = await fetch(`${BASE}/api/geometry?names=${encodeURIComponent(names)}`);
+  } catch {
+    throw new ApiError("Geometry fetch failed: network error", 0);
+  }
+  if (!res.ok) throw new ApiError(`Geometry fetch failed: ${res.status}`, res.status);
   return res.json();
 }
 
@@ -740,15 +756,15 @@ export async function fetchRecentConditions(
   }
 }
 
-export async function fetchGpxData(
-  trailName: string
-): Promise<GpxDataResponse | null> {
+/** Throws ApiError: status 404 when the trail has no mapped route. */
+export async function fetchGpxData(trailName: string): Promise<GpxDataResponse> {
+  const params = new URLSearchParams({ names: trailName });
+  let res: Response;
   try {
-    const params = new URLSearchParams({ names: trailName });
-    const res = await fetch(`${BASE}/api/geometry/gpx-data?${params}`);
-    if (!res.ok) return null;
-    return res.json();
+    res = await fetch(`${BASE}/api/geometry/gpx-data?${params}`);
   } catch {
-    return null;
+    throw new ApiError("Route fetch failed: network error", 0);
   }
+  if (!res.ok) throw new ApiError(`Route fetch failed: ${res.status}`, res.status);
+  return res.json();
 }
