@@ -54,7 +54,6 @@ def check_answer_grounding(
         issues.append(f"Answer too short ({len(answer)} chars, min {min_answer_length})")
 
     # Extract trail names from context for grounding check
-    context_lower = trail_context.lower()
     answer_lower = answer.lower()
 
     # Check if answer mentions at least one trail from context

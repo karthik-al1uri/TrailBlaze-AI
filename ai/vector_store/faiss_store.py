@@ -32,26 +32,3 @@ def build_faiss_index(trail_docs: List[Dict[str, Any]]) -> FAISS:
     embeddings = _get_embeddings()
     faiss_index = FAISS.from_documents(documents, embeddings)
     return faiss_index
-
-
-def retrieve_trails(
-    faiss_index: FAISS,
-    query: str,
-    top_k: int = 3,
-) -> List[Document]:
-    """
-    Retrieve the top-k most relevant trail documents for a query.
-    """
-    results = faiss_index.similarity_search(query, k=top_k)
-    return results
-
-
-def save_index(faiss_index: FAISS, path: str) -> None:
-    """Persist FAISS index to disk."""
-    faiss_index.save_local(path)
-
-
-def load_index(path: str) -> FAISS:
-    """Load a persisted FAISS index from disk."""
-    embeddings = _get_embeddings()
-    return FAISS.load_local(path, embeddings, allow_dangerous_deserialization=True)
