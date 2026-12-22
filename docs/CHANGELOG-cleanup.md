@@ -248,3 +248,22 @@ Top level now: `ai/ backend/ data_engineering/ docs/ frontend/ scripts/`, plus `
 Checks: pytest **93 passed** in 15 files (ai 16, backend 23, data_engineering 54; local MongoDB, valid OpenAI key). `npm run build` passed.
 
 Left for Step C (listed in the audit): 38 s geometry lookup for non-COTREX trails, weather answers ignoring "tomorrow", Leadville matching, empty FAISS coordinates.
+
+## Loading USFS, OSM and NPS trails into the local MongoDB (2026-12-21)
+
+Before running, the loaders were changed so they never overwrite an existing centroid (`ddb7fa5`): `trail_centroids` has a unique index on `name` and every reader looks up by name, so keying by `(name, source)` would have broken them. All three loaders now use `$setOnInsert` (`data_engineering/connectors/centroids.py`) and tag new centroids with `source`. A test checks this against a throwaway local database.
+
+Run: `python -m data_engineering.load_all --sources <s>` per source, in the order NPS → USFS → OSM, each with up to 2 attempts. Local MongoDB only; the FAISS index was **not** rebuilt.
+
+| Collection | Before | After |
+|---|---|---|
+| `trails` | 1,272 (cotrex 1,272) | 4,674 (cotrex 1,272, USFS 3,242, NPS 160, OSM 0) |
+| `trail_centroids` | 19,103 (COTREX, no `source` field) | 22,426 (COTREX 19,103 unchanged, USFS 3,241, NPS 82) |
+
+| Source | Result |
+|---|---|
+| NPS | OK on the first attempt (about 2 s): 455 segments → 160 trails (the index also has 160), 38 trailheads fetched. 78 of the 160 names already had a COTREX centroid, which was kept. |
+| USFS | Attempt 1 exited 0 but parsed **0 of 6,579 segments**: the USFS service now returns lowercase field names (`trail_name`, …). Fixed in `41b0afe` (case-insensitive fields, plus a non-zero exit when nothing parses). Attempt 2: 14 POSTs in about 2 min → **3,242 trails** (the index has 3,220). 1 name already had a COTREX centroid. |
+| OSM | **Skipped after 2 failures.** `overpass-api.de` answered 406 Not Acceptable and the mirror `overpass.kumi.systems` 429 Too Many Requests, on both attempts. Likely cause: Overpass rejecting the default `python-requests` User-Agent (TODO: verify). Not retried. |
+
+Smoke check (backend on the loaded database): `/api/trails/search`, `/crowd` and `/seasonal` now return 200 for USFS `COLUMBINE TRAIL` and NPS `Ute Trail East` (crowd and seasonal were 404 before). Chat "trails near Leadville" is unchanged (three unrelated USFS trails; the answer says so) because retrieval uses the FAISS index, which was not rebuilt and has no Leadville text. 165 USFS trails in the San Isabel NF or named Massive/Elbert/Leadville are now in MongoDB but not in the index.
