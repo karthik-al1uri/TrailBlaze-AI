@@ -6,8 +6,6 @@ __pycache__
 node_modules
 frontend
 data_engineering
-data-engineering
-logs
 .next
 .env
 **/.env

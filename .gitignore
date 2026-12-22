@@ -19,3 +19,4 @@ project-review-summary.md
 .vscode/
 .github/modernize/
 logs/
+*.tsbuildinfo
