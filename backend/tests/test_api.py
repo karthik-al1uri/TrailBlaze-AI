@@ -223,3 +223,23 @@ async def test_delete_itinerary(client):
 async def test_delete_itinerary_not_found(client):
     resp = await client.delete("/api/itineraries/nonexistent")
     assert resp.status_code == 404
+
+
+# --- Compression ---
+
+@pytest.mark.asyncio
+async def test_gzip_large_response(client):
+    resp = await client.get(
+        "/api/trails/featured",
+        headers={"Accept-Encoding": "gzip", "Origin": "http://localhost:3000"},
+    )
+    assert resp.status_code == 200
+    assert resp.headers.get("content-encoding") == "gzip"
+    assert resp.headers.get("access-control-allow-origin") == "http://localhost:3000"
+    assert len(resp.content) > 1000  # httpx auto-decodes
+
+
+@pytest.mark.asyncio
+async def test_gzip_skipped_for_small_response(client):
+    resp = await client.get("/health", headers={"Accept-Encoding": "gzip"})
+    assert "content-encoding" not in resp.headers

@@ -12,6 +12,7 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.gzip import GZipMiddleware
 
 from backend.app.config import settings
 from backend.app.database import connect_db, close_db
@@ -64,6 +65,12 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+# Response compression. add_middleware prepends, so the LAST one added is the
+# outermost. GZip is added after CORS so it wraps CORS: CORS adds its headers
+# to the response first, then GZip compresses only the body (headers are kept,
+# Vary: Accept-Encoding is added). Responses under 1000 bytes are left as-is.
+app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # Register routes
 app.include_router(health_router)
