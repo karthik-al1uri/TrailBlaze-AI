@@ -371,3 +371,27 @@ Full details, verifier tables and open issues: [docs/progress/stage-1.md](progre
 | npm audit / lint | 0 / not set up | 0 / 0 errors |
 
 Open: OSM backfill (Overpass down all day; 491 trails without coordinates) and USFS routes and ids (USFS service down); re-run commands are in the progress doc.
+
+## Stage 2 (2026-12-22): deploy to Cloud Run, Atlas and Vercel
+
+Full details, verifier tables and open issues: [docs/progress/stage-2.md](progress/stage-2.md). Commands and measurements: [docs/deployment.md](deployment.md).
+
+| Area | Change | Commits |
+|---|---|---|
+| Dependencies | `requirements-deploy.txt` pinned `==` to the tested `.venv` (15 packages); unused `python-dateutil` dropped | `ce86b3a` |
+| Data | Local dev DB: 403 test sessions, 638 chat_history rows, 42 test itineraries deleted (backed up in `backups/`). Atlas M0 `trailblaze` restored from the local DB: 37,646 documents, counts match | data only |
+| Backend | Cloud Run `trailblaze-api` (us-central1): image `trailblaze-api:ce86b3a` via Cloud Build, runtime SA `trailblaze-run`, 4 secrets in Secret Manager, 1Gi, min 0 / max 2, request-based billing, unauthenticated, CORS limited to the Vercel domains | cloud only |
+| Frontend | New Vercel project `trailblaze-ai` (CLI deploy), `vercel.json` with the Next.js preset, `NEXT_PUBLIC_API_BASE_URL` = Cloud Run URL; `.vercel/` ignored | `5648a0e` |
+| Docs | `docs/deployment.md` describes the live setup (URLs, settings, measurements, cost table); README points at the live site | this commit |
+| CI | First GitHub Actions runs pass (python and frontend jobs) | PR #1 |
+
+| Measure | Value |
+|---|---|
+| Live site | https://trailblaze-ai-theta.vercel.app (backend https://trailblaze-api-901026873073.us-central1.run.app) |
+| Image | 186 MB compressed in Artifact Registry |
+| Cold start / warm `/health` / chat | 24.3 s / 0.14 s / 7.4–8.6 s |
+| Memory | peak about 290 MB of 1Gi |
+| Monthly cost estimate | $0 within free tiers (about $0.0005 for the Cloud Build source bucket; OpenAI billed separately) |
+
+Open: spend cap `trailblaze-run-cap` not confirmed from the CLI, 24 s cold start, no response compression, USFS routes 502 while USFS is down, OSM backfill, old AWS and Vercel resources untouched.
+
