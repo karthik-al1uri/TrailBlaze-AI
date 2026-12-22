@@ -150,6 +150,10 @@ async def run_query(
         "weather_context": "",
         "source_filter": None,
         "region_filter": None,
+        "place_name": None,
+        "place_coords": None,
+        "place_radius_mi": None,
+        "place_no_nearby": False,
         "answer": "",
         "language": language,
     }
@@ -172,6 +176,7 @@ def extract_trail_references(result: Dict[str, Any]) -> List[Dict[str, Any]]:
             "length_miles": meta.get("distance_miles"),
             "location": meta.get("location", ""),
             "nearby_city": meta.get("nearby_city", ""),
+            "distance_from_place_mi": meta.get("distance_from_place_mi"),
         })
     return refs
 
