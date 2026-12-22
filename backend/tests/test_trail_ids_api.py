@@ -134,6 +134,31 @@ async def test_by_id_and_legacy_fid(api):
     assert (await api.get("/api/trails/100")).json()["trail_id"] == COT
 
 
+@pytest.mark.asyncio
+async def test_legacy_trail_id_alias(api, db, monkeypatch):
+    await db.trails.update_one({"trail_id": USF}, {"$set": {
+        "trail_id": "usfs:1234", "legacy_trail_ids": [USF]}})
+    await db.trail_locations.update_one({"trail_id": USF}, {"$set": {"trail_id": "usfs:1234"}})
+    r = await api.get(f"/api/trails/by-id/{USF}")
+    assert r.status_code == 200
+    body = r.json()
+    assert body["trail_id"] == "usfs:1234" and body["resolved_from"] == USF
+    assert body["lat"] == 38.0  # location looked up under the new id
+    new = (await api.get("/api/trails/by-id/usfs:1234")).json()
+    assert new["trail_id"] == "usfs:1234" and new["resolved_from"] is None
+    assert (await api.get("/api/trails/by-id/usfs:unknown")).status_code == 404
+    # shared resolver and geometry ref resolution
+    assert (await tl.resolve_trail(db, USF))["trail_id"] == "usfs:1234"
+    assert await tl.resolve_trail(db, "usfs:unknown") is None
+    from backend.app.routes import geometry
+    monkeypatch.setattr(geometry, "get_db", lambda: db)
+    got = await geometry._resolve_refs([USF, "usfs:1234", "usfs:unknown"])
+    assert [t["trail_id"] for t in got] == ["usfs:1234"]  # alias and new id dedupe
+    # reviews filter built from an old id targets the new id
+    flt = await tl.trail_ref_filter(db, USF)
+    assert {"trail_id": "usfs:1234"} in flt["$or"]
+
+
 class _Resp:
     def __init__(self, data):
         self._d = data

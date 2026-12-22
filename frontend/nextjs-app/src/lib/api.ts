@@ -293,6 +293,7 @@ export async function fetchIsochrone(
 
 export interface MapTrail {
   trail_id?: string;
+  resolved_from?: string; // set by /by-id when the requested id was a legacy alias
   source?: string;
   name: string;
   difficulty?: string;

@@ -50,9 +50,11 @@ async def get_trail_photos(
         raise HTTPException(status_code=422, detail="Provide trail_id or name")
     cached = None
     if trail_id:
+        trail = await resolve_trail(db, trail_id, {"_id": 0, "name": 1, "trail_id": 1})
+        if trail and trail.get("trail_id"):
+            trail_id = trail["trail_id"]  # old ids resolve to the current one
         cached = await db.trail_photos.find_one({"trail_id": trail_id}, {"_id": 0})
         if not name:
-            trail = await resolve_trail(db, trail_id, {"_id": 0, "name": 1})
             name = trail["name"] if trail else trail_id
     if not cached and name:
         # Legacy name lookup; skip docs already tagged with another trail's id.
