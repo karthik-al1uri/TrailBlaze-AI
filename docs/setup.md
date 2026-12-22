@@ -67,7 +67,7 @@ There is exactly one env file: `.env` in the repository root. There is no templa
 | `NEXT_PUBLIC_API_BASE_URL` | no (default `http://localhost:8000`) | `frontend/nextjs-app/next.config.ts` (`/api/*` rewrite) |
 | `NEXT_PUBLIC_MAPBOX_TOKEN` | no (when set, adds a Mapbox satellite layer) | `frontend/nextjs-app/src/components/TrailMap.tsx` |
 | `TEST_MONGO_URI` | no (default `mongodb://127.0.0.1:27017`; must be localhost) | `backend/conftest.py` |
-| `TEST_MONGO_DB_NAME` | no (default `trailblaze`) | `backend/conftest.py` |
+| `TEST_MONGO_DB_NAME` | no (default `trailblaze_test`) | `backend/conftest.py` |
 
 
 ## 4. Frontend dependencies
@@ -168,9 +168,9 @@ load('data_engineering/datasets/trailheads.json', collection_name='trailheads')"
 pytest ai/tests backend/tests data_engineering/tests
 ```
 
-Optional settings: `TEST_MONGO_URI` (must point at localhost) and `TEST_MONGO_DB_NAME` (default `trailblaze`, also read from the root `.env`).
+Optional settings: `TEST_MONGO_URI` (must point at localhost) and `TEST_MONGO_DB_NAME` (default `trailblaze_test`, also read from the root `.env`). The test database is seeded automatically from the CI seed when its `trails` collection is empty, so tests never write to the dev database `trailblaze`.
 
-Database precedence: a `MONGO_DB_NAME` exported in the environment that ends in `_ci` or `_test` wins over anything in `.env`. If `TEST_MONGO_DB_NAME` is also exported and differs, the run fails. A `MONGO_DB_NAME` with any other name is ignored.
+Database precedence: a `MONGO_DB_NAME` exported in the environment that ends in `_ci` or `_test` wins over anything in `.env`. If `TEST_MONGO_DB_NAME` is also exported and differs, the run fails. A `MONGO_DB_NAME` with any other name is ignored. A resolved name that does not end in `_test` or `_ci` (for example `trailblaze`) is refused unless `TRAILBLAZE_TESTS_ALLOW_DEV_DB=1` is exported; with that opt-in the database is used as is and not seeded.
 
 ### Offline runs (what CI uses)
 
