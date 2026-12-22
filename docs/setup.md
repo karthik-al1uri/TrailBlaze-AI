@@ -188,6 +188,10 @@ MONGO_DB_NAME=trailblaze_ci python -m pytest backend/tests -m "not live" -q
 
 Test counts (2026-12-22): 189 total, 5 marked `live` (3 COTREX, 1 OpenAI chat, 1 guard check), 184 offline.
 
+### CI
+
+`.github/workflows/ci.yml` runs on every pull request and push (read-only token, no secrets, one run per ref). Job `python` starts a `mongo:7.0` service, installs `requirements-dev.txt` (Python 3.11), then runs the offline commands above: `ai` + `data_engineering` tests, `seed_ci`, and the `backend` tests against `trailblaze_ci`. Job `frontend` (Node 22, in `frontend/nextjs-app`) runs `npm ci`, `npm run lint` and `npm run build`.
+
 ## Troubleshooting
 
 | Problem | Fix |
