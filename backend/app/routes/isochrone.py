@@ -32,6 +32,11 @@ def approximate_isochrone(lat: float, lng: float, duration_minutes: int):
     }
 
 
+# OpenRouteService moved from api.openrouteservice.org (shut off 2026-09-28)
+# to the HeiGIT host.
+ORS_ISOCHRONES_URL = "https://api.heigit.org/openrouteservice/v2/isochrones"
+
+
 @router.get("/")
 async def get_isochrone(
     lat: float = Query(..., description="Latitude of origin"),
@@ -54,7 +59,7 @@ async def get_isochrone(
             "message": "Drive time filter requires ORS API key. Using distance approximation.",
         }
 
-    url = "https://api.openrouteservice.org/v2/isochrones/driving-car"
+    url = f"{ORS_ISOCHRONES_URL}/driving-car"
     headers = {
         "Authorization": ors_key,
         "Content-Type": "application/json",
