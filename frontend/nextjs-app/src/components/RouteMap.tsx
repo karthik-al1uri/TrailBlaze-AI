@@ -11,6 +11,7 @@ interface Coordinate {
 
 interface RouteMapProps {
   geometry: {
+    paths?: Coordinate[][];
     coordinates: Coordinate[];
     elevation_profile?: { distance_mi: number; elev_ft: number }[];
   };
@@ -30,12 +31,22 @@ export default function RouteMap({ geometry, trailName }: RouteMapProps) {
       mapInstanceRef.current = null;
     }
 
-    const coords: [number, number][] = geometry.coordinates.map(
-      (c) => [c[1], c[0]] as [number, number]
-    );
-    if (!coords.length) return;
+    // One polyline per segment; fall back to flattened coordinates.
+    const rawPaths: Coordinate[][] =
+      geometry.paths && geometry.paths.some((p) => p.length)
+        ? geometry.paths.filter((p) => p.length)
+        : [geometry.coordinates];
+    const paths: [number, number][][] = rawPaths
+      .map((p) =>
+        p
+          .map((c) => [c[1], c[0]] as [number, number])
+          .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b))
+      )
+      .filter((p) => p.length > 0);
+    if (!paths.length) return;
+    const longest = paths.reduce((a, b) => (b.length > a.length ? b : a));
 
-    const map = L.map(mapRef.current).setView(coords[0], 13);
+    const map = L.map(mapRef.current).setView(longest[0], 13);
     mapInstanceRef.current = map;
 
     L.tileLayer("https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png", {
@@ -43,16 +54,16 @@ export default function RouteMap({ geometry, trailName }: RouteMapProps) {
       maxZoom: 17,
     }).addTo(map);
 
-    const polyline = L.polyline(coords, {
-      color: "#22c55e",
-      weight: 4,
-      opacity: 0.9,
-    }).addTo(map);
+    const group = L.featureGroup(
+      paths.map((p) =>
+        L.polyline(p, { color: "#22c55e", weight: 4, opacity: 0.9 })
+      )
+    ).addTo(map);
 
-    map.fitBounds(polyline.getBounds(), { padding: [20, 20] });
+    map.fitBounds(group.getBounds(), { padding: [20, 20] });
 
-    // Start marker
-    L.circleMarker(coords[0], {
+    // Start marker (longest path)
+    L.circleMarker(longest[0], {
       radius: 8,
       color: "#22c55e",
       fillColor: "#22c55e",
@@ -61,8 +72,8 @@ export default function RouteMap({ geometry, trailName }: RouteMapProps) {
       .bindPopup("Start")
       .addTo(map);
 
-    // End marker
-    L.circleMarker(coords[coords.length - 1], {
+    // End marker (longest path)
+    L.circleMarker(longest[longest.length - 1], {
       radius: 8,
       color: "#ef4444",
       fillColor: "#ef4444",

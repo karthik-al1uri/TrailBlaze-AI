@@ -4,13 +4,15 @@ Loads settings from environment variables / .env file.
 """
 
 import os
+from pathlib import Path
 
 from dotenv import load_dotenv
 from pydantic_settings import BaseSettings
 
-# Load .env only if not already set (local dev only)
-if not os.getenv("MONGO_URI"):
-    load_dotenv("ai/.env")
+# Load the repository-root .env. Variables already set in the environment
+# (for example a local MONGO_URI for development and tests) always win.
+ROOT_ENV = Path(__file__).resolve().parents[2] / ".env"
+load_dotenv(ROOT_ENV)
 
 
 class Settings(BaseSettings):

@@ -27,7 +27,8 @@ function timeAgo(isoString: string): string {
 }
 
 interface ConditionsFeedProps {
-  onTrailClick?: (name: string) => void;
+  /** Receives the trail_id when the report has one, else the trail name. */
+  onTrailClick?: (ref: string) => void;
 }
 
 export default function ConditionsFeed({ onTrailClick }: ConditionsFeedProps) {
@@ -67,11 +68,11 @@ export default function ConditionsFeed({ onTrailClick }: ConditionsFeedProps) {
       {conditions.map((c, i) => {
         const style = CONDITION_STYLES[c.condition] ?? { bg: "bg-gray-50", text: "text-gray-600", dot: "bg-gray-400" };
         return (
-          <div key={i} className="flex items-start gap-2 rounded-lg bg-gray-50 px-2.5 py-2 border border-gray-100">
+          <div key={`${c.trail_id ?? c.trail_name}-${c.reported_at}-${i}`} className="flex items-start gap-2 rounded-lg bg-gray-50 px-2.5 py-2 border border-gray-100">
             <span className={`w-2 h-2 rounded-full mt-1 shrink-0 ${style.dot}`} />
             <div className="flex-1 min-w-0">
               <button
-                onClick={() => onTrailClick?.(c.trail_name)}
+                onClick={() => onTrailClick?.(c.trail_id ?? c.trail_name)}
                 className="text-[11px] font-semibold text-gray-700 hover:text-emerald-700 transition-colors truncate block w-full text-left"
               >
                 {c.trail_name}

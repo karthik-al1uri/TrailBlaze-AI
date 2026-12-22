@@ -1,143 +1,117 @@
 # TrailBlaze AI
 
-> **AI-powered trail guidance for Colorado — combining real-time weather, live wildlife data, government trail geometry, and a conversational RAG pipeline to help hikers make smarter, safer decisions.**
+A trail assistant for Colorado hikers: an interactive Leaflet map of trails plus a chat assistant that answers natural-language hiking questions with retrieval-augmented generation (RAG) over 5,714 trail records, live weather, wildlife sightings and park alerts.
+
+Built for the Big Data Analytics course, Spring 2026.
+
+> **Live demo (checked 2026-12-22):** https://trailblaze-ai-theta.vercel.app. The backend runs on Google Cloud Run and scales to zero, so the first request after idle is slower. To run it locally, see [docs/setup.md](docs/setup.md).
 
 ---
 
-## Overview
+## What it does
 
-TrailBlaze AI is a full-stack outdoor intelligence platform built for Colorado hikers. It addresses a fundamental limitation of existing trail apps: static databases that cannot account for today's conditions. TrailBlaze integrates live weather forecasts, real-time wildlife observations, crowdsourced condition reports, and an AI chat assistant into a single, unified experience backed by over 5,600 government-sourced Colorado trails.
+- **Chat assistant.** A four-node LangGraph graph (`ai/langgraph/`): router → FAISS retrieval → weather → answer synthesis with GPT-4o-mini at temperature 0. Retrieval returns the top 3 trails, with optional source/region filters (for Rocky Mountain National Park questions) or place-name filters (for example "near Boulder"). The API response lists the trails the answer drew on (`trails_referenced`), and the map highlights them. Chat supports English and Spanish answers and voice input.
+- **Trail map.** Leaflet with marker clustering, four base layers (Street, Topo, Satellite, USGS Topo) and optional overlays (hiking routes, terrain, crowd density). The "Fire Risk" and "Avalanche Zones" overlays don't show real fire or avalanche data yet; see [docs/design-review.md](docs/design-review.md), which also lists the known mobile layout problems.
+- **Trail detail panel.** Elevation profile, current weather and 4-day forecast, a weather-adjusted difficulty badge, a short AI-written preview, a TrailBlaze Score, crowd and best-day predictions, a seasonal heatmap, NPS alerts, sunrise/sunset times, recent wildlife sightings, reviews, condition reports, and nearby and similar trails.
+- **Planning tools.** Drive-time filter (OpenRouteService isochrones, with a radius fallback when no key is set), fitness-profile matching, saved trails, side-by-side comparison of up to 4 trails, an AI itinerary builder, and "Surprise me".
+- **GPX.** The backend exports a trail as a `.gpx` file (`GET /api/geometry/gpx`). In the main UI, "View Route" opens a route preview; the download button is on the separate `/gpx-preview?trail=<name>` page, which the main UI does not link to yet.
 
-The system is built around a **Retrieval-Augmented Generation (RAG)** pipeline orchestrated with **LangGraph**, a **FastAPI** backend with async MongoDB access, and a **Next.js** frontend with an interactive **Leaflet** map. It is containerized with Docker and deployed on **AWS ECS Fargate** (backend) and **Vercel** (frontend).
+The full feature list, API reference and pipeline details are in [docs/architecture.md](docs/architecture.md).
 
----
+## Data
 
-## Architecture Diagrams
+The FAISS index committed in `ai/index/` holds 5,714 trail documents embedded with OpenAI `text-embedding-3-small` (1,536 dimensions). Counts by source, read from `ai/index/index.pkl`:
 
-### Diagram A — RAG Application (Internal Flow)
-![RAG Application Flow](assets/Diagrams/Diagrams/RAG.drawio.png)
-
-> The RAG pipeline routes user queries through a LangGraph state machine: the LangGraph Router classifies intent, the Vector Retrieval Agent performs FAISS semantic search over 5,661 trail embeddings, the Weather Context Agent fetches live Open-Meteo data, and the Grounding and Citation Builder assembles a prompt for the LLM to produce a grounded, factual answer.
-
----
-
-### Diagram B — Platform Services (UI, API, Data, Deployment)
-![Platform Services](assets/Diagrams/Diagrams/Pipeline%20Service.jpg)
-
-> The platform services layer shows how the Next.js web app communicates with the FastAPI gateway, which routes requests to the chat/itinerary service and RAG invocation layer. The data engineering layer handles COTREX trail ingestion and ETL normalization into MongoDB. The delivery layer runs GitHub Actions CI/CD → Docker build → AWS deployment.
-
----
-
-### Diagram C — Integrated System Flow
-![Integrated System Flow](assets/Diagrams/Diagrams/Final-Integration.drawio.png)
-
-> The end-to-end integration view: user requests are parsed and validated, routed through the FastAPI bridge to the LangGraph orchestrator, which coordinates the Vector Retrieval Agent (FAISS + MongoDB), the Weather API, and the OpenAI LLM — returning a composed response back through the platform services layer to the user.
-
----
-
-## Core Features
-
-- **Conversational AI Chat** — Natural language queries answered by a 4-agent LangGraph pipeline (Router → Vector → Weather → Synthesizer) grounded strictly on retrieved trail data
-- **Interactive Trail Map** — 5,600+ Colorado trails rendered as clustered pins on a Leaflet map with 4 switchable base layers, route polylines, isochrone drive-time filtering, and a crowd density heatmap
-- **Live Weather Integration** — Real-time temperature, wind, snowfall, and 4-day forecast from Open-Meteo API at each trail's exact GPS coordinates, with weather-adjusted difficulty ratings
-- **Wildlife Alerts** — iNaturalist research-grade species observations within 3km of each trail, updated in real time with photos and observation dates
-- **TrailBlaze Score** — Custom multi-factor trail scoring based on distance, elevation, surface quality, weather safety, and review volume — surfaces quality over popularity
-- **Crowdsourced Condition Reports** — Structured condition types (Clear, Muddy, Snow, Icy, Downed Tree, Washed Out) with a live global feed
-- **Trail Detail Panel** — Elevation chart, AI narrative, crowd prediction, seasonal heatmap, NPS alerts, sunrise/sunset times, nearby trails, and similar trail recommendations — all loaded in parallel
-- **Surprise Me** — One-click random trail discovery with an AI-generated tagline
-- **Drive-Time Filter** — Isochrone polygon computed from any address, filtering the map to only reachable trails within a chosen drive duration
-- **GPX Export, Itinerary Builder, Trail Comparison** — Additional planning tools built into the frontend
-
----
-
-## Tech Stack
-
-| Layer | Technology |
+| Source | Trails |
 |---|---|
-| Frontend | Next.js 15, React 19, TailwindCSS 4, Leaflet + markercluster |
-| Backend | FastAPI, Python 3.11, Uvicorn, Pydantic v2, Motor |
-| Database | MongoDB Atlas |
-| AI / RAG | LangGraph, FAISS, OpenAI GPT-4o-mini, text-embedding-3-small, DistilBERT, HyDE, BM25 |
-| Weather | Open-Meteo API (free, no key) |
-| Wildlife | iNaturalist API (free, no key) |
-| Trail Data | COTREX ArcGIS (Colorado state), NPS API |
-| Geocoding | Nominatim / OpenStreetMap |
-| Routing | OpenRouteService (isochrone) |
-| Infrastructure | Docker, AWS ECR, AWS ECS Fargate, Vercel, GitHub Actions |
+| USFS (US Forest Service) | 3,242 |
+| COTREX (Colorado Trail Explorer, state data) | 1,272 |
+| OSM (OpenStreetMap) | 1,040 |
+| NPS (Rocky Mountain National Park) | 160 |
+| **Total** | **5,714** |
 
----
+This repository contains the COTREX ingestion pipeline. The USFS, NPS and OSM connectors that produced the other 4,389 records are not in this repository (TODO: verify where that code lives). Trail reviews in the dataset are synthetic, generated from templates by `data_engineering/scrapers/review_generator.py`. Details: [docs/data-pipeline.md](docs/data-pipeline.md).
 
-## External APIs
+## Architecture diagrams
 
-| API | Purpose | Key Required |
+These are the original design diagrams from Spring 2026. Each caption notes where the built system differs from the design.
+
+### Diagram A: RAG application
+![RAG application flow](docs/assets/Diagrams/RAG.drawio.png)
+
+Matches the code: LangGraph router, FAISS vector retrieval, weather agent, LLM answer. Differences: only OpenAI models are used (no Claude), and the API returns the answer, the referenced trails and a basic quality check, but no confidence score.
+
+### Diagram B: Platform services
+![Platform services](docs/assets/Diagrams/Pipeline%20Service.jpg)
+
+Differences: the web app is built on Leaflet (Mapbox is only an optional tile layer); there are no forum scrapers (reviews are synthetic); there is no auth service, only anonymous chat sessions; the backend runs on Google Cloud Run (it ran on AWS ECS Fargate until December 2026), not EC2 or Elastic Beanstalk; logging is Cloud Run logs, with no separate monitoring.
+
+### Diagram C: Integrated system flow
+![Integrated system flow](docs/assets/Diagrams/Final-Integration.drawio.png)
+
+Difference: only OpenAI models are used.
+
+## Tech stack
+
+| Layer | Technology | Where |
 |---|---|---|
-| Open-Meteo | Live weather + 4-day forecast per trail GPS | No |
-| iNaturalist | Wildlife observations within 3km of trail | No |
-| COTREX ArcGIS | Official Colorado trail geometry + trailheads | No |
-| OpenAI | GPT-4o-mini (chat, synthesis), text-embedding-3-small (FAISS index) | Yes |
-| NPS API | Live ranger alerts for national park trails | Yes (free) |
-| Nominatim | Address geocoding for drive-time filter | No |
-| OpenRouteService | Drive-time isochrone polygon computation | Optional |
+| Frontend | Next.js 15, React 19, Tailwind CSS 4, Leaflet + leaflet.markercluster | `frontend/nextjs-app/` |
+| Backend | FastAPI, Uvicorn, Pydantic, Motor (async MongoDB driver) | `backend/app/` |
+| Database | MongoDB Atlas | `backend/app/database.py` |
+| AI | LangGraph, LangChain, FAISS, OpenAI GPT-4o-mini and text-embedding-3-small | `ai/`, `backend/app/services/ai_service.py` |
+| Offline NLP | DistilBERT sentiment model (`distilbert-base-uncased-finetuned-sst-2-english`) for review themes | `data_engineering/pipeline/sentiment_analyzer.py` |
+| Live data | Open-Meteo, iNaturalist, NPS API, sunrise-sunset.org, OpenRouteService, Nominatim, COTREX ArcGIS (route geometry, cached in MongoDB) | see [architecture](docs/architecture.md#external-services) |
+| Deployment | Vercel (frontend). Backend: Docker image on Google Cloud Run (the AWS ECS pipeline was removed in December 2026) | `Dockerfile`, [docs/deployment.md](docs/deployment.md) |
 
----
+## Run locally
 
-## Project Structure
+Short version (details and troubleshooting in [docs/setup.md](docs/setup.md)):
 
-```
-TrailBlaze-AI/
-├── frontend/nextjs-app/        # Next.js 15 web application
-│   └── src/
-│       ├── app/                # Main page + layout
-│       ├── components/         # TrailMap, TrailDetail, ChatPanel, TrailCards
-│       └── lib/api.ts          # All backend API client functions
-├── backend/
-│   └── app/
-│       ├── routes/             # trails, chat, weather, reviews, conditions, geometry, ...
-│       └── services/           # scoring, crowd_predictor, wildlife_alerts, seasonal_analyzer
-├── ai/
-│   ├── langgraph/              # graph.py, agents.py, state.py
-│   └── rag/                    # retriever.py (FAISS vector search)
-├── data_engineering/           # Trail ingestion + ETL scripts
-├── assets/Diagrams/            # Architecture diagrams (PNG + XML)
-└── docs/                       # Project documentation
-```
-
----
-
-## Running Locally
-
-**Backend**
 ```bash
-cd backend
-pip install -r requirements.txt
-uvicorn app.main:app --reload --port 8000
+# create .env in the repo root (KEY=value lines; variables in docs/setup.md#3-environment-variables)
+python3.11 -m venv .venv && source .venv/bin/activate
+pip install -r ai/requirements.txt -r backend/requirements.txt
+(cd frontend/nextjs-app && npm ci)
+bash scripts/start.sh                   # backend :8000, frontend :3000
 ```
 
-**Frontend**
+## Tests
+
 ```bash
-cd frontend/nextjs-app
-npm install
-npm run dev
-# Visit http://localhost:3000
+docker compose up -d --wait     # local MongoDB; the tests never use MONGO_URI or Atlas
+pytest ai/tests backend/tests data_engineering/tests
 ```
 
-**AI Service**
-```bash
-cd ai
-cp .env.example .env   # Add OPENAI_API_KEY
-python -m langgraph.graph
+108 tests in 18 files (ai 21 in 5 files, backend 29 in 3, data_engineering 58 in 10). The backend tests need the local MongoDB with trail data loaded (see [docs/setup.md](docs/setup.md#9-run-the-tests)), and the chat end-to-end tests need a valid `OPENAI_API_KEY`. Result on 2026-12-22 with both: 108 passed. There is no CI yet.
+
+## Repository layout
+
+```
+ai/                   LangGraph agents, retriever, FAISS index files (ai/index/), quality checks, tests
+backend/              FastAPI app (app/), maintenance scripts (scripts/), tests, Postman collection
+data_engineering/     COTREX pipeline, USFS/OSM/NPS loaders (load_all.py), datasets, sentiment script, tests
+frontend/nextjs-app/  Next.js web app
+scripts/              start.sh, stop.sh, test_features.sh (start.sh writes git-ignored logs to logs/)
+docs/                 documentation; docs/assets/Diagrams/ holds the diagrams (images + draw.io XML)
 ```
 
-> MongoDB Atlas connection string and OpenAI API key must be set in environment variables before starting the backend.
+## Documentation
 
----
+- [docs/setup.md](docs/setup.md): install, configure, run, test, troubleshoot
+- [docs/architecture.md](docs/architecture.md): system design, AI pipeline, API reference, frontend features
+- [docs/data-pipeline.md](docs/data-pipeline.md): ingestion, cleaning, deduplication, enrichment, index build
+- [docs/deployment.md](docs/deployment.md): current deployment state (Vercel frontend, Cloud Run backend, Atlas M0)
+- [docs/agent-context.md](docs/agent-context.md): project context file for AI coding assistants
+- [docs/CHANGELOG-cleanup.md](docs/CHANGELOG-cleanup.md): December 2026 cleanup log
 
-## Deployment
+## Planned, not implemented
 
-The backend is containerized with Docker and deployed via **GitHub Actions → AWS ECR → AWS ECS Fargate**. The frontend is deployed to **Vercel** automatically on every push to `main`. Rolling deployments ensure zero downtime on updates.
+Earlier versions of these docs described the retrieval steps below as built. **They are not in the code.**
 
----
+- HyDE (embedding a generated hypothetical trail description instead of the raw query)
+- BM25 keyword search fused with FAISS results
+- Cross-encoder reranking of the fused results
 
-## Course Context
+## Course context
 
-Developed as part of the **Big Data Analytics** course (Spring 2026) with a focus on real-time data integration, scalable async architecture, user safety through weather-aware advisories, and production-grade cloud deployment.
+Developed for the Big Data Analytics course (Spring 2026), with a focus on real-time data integration, an async backend, weather-aware safety advice and cloud deployment.

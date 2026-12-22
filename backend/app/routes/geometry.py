@@ -1,27 +1,37 @@
 """
-Trail geometry endpoint — fetches polyline data from COTREX ArcGIS API on demand.
-Returns GeoJSON-style coordinates for rendering on the frontend map.
+Trail geometry endpoints: route paths, trailheads, elevation profile, GPX.
+
+Trails are addressed by stable `trail_id` (`ids=` / `id=`); the legacy `names=`
+parameter still works and is resolved to a trail_id first. Geometry is stored
+per trail_id in MongoDB and fetched on demand from the trail's own source
+(see backend/app/services/geometry_cache.py).
+
+Status codes: 404 when no route exists, 502 when the trail's source could not
+be reached (nothing is cached then, so a retry can work).
 """
 
 import logging
-import math
 from typing import List, Optional
+from xml.sax.saxutils import escape
 
-import httpx
-import requests
 from fastapi import APIRouter, HTTPException, Query
+from fastapi.responses import Response
 from pydantic import BaseModel
+
+from backend.app.database import get_db
+from backend.app.services.geometry_cache import (
+    GeometryUnavailable,
+    elevation_stats,
+    get_many,
+    total_length_mi,
+)
+from backend.app.services.trail_lookup import resolve_trail
 
 logger = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/geometry", tags=["geometry"])
 
-COTREX_URL = (
-    "https://services3.arcgis.com/0jWpHMuhmHsukKE3/arcgis/rest/services"
-    "/CPW_Trails_08222024/FeatureServer"
-)
-LAYER_TRAILS = 2
-LAYER_TRAILHEADS = 0
+MAX_NAMES = 5
 
 
 class ElevationPoint(BaseModel):
@@ -30,9 +40,11 @@ class ElevationPoint(BaseModel):
 
 
 class TrailGeometry(BaseModel):
+    trail_id: str
     name: str
-    feature_id: Optional[int] = None
-    coordinates: List[List[float]]  # [[lng, lat], ...]
+    source: Optional[str] = None
+    paths: List[List[List[float]]]  # one [[lng, lat], ...] per segment
+    coordinates: List[List[float]]  # all paths flattened, for old clients
     elevation_profile: List[ElevationPoint] = []
 
 
@@ -47,316 +59,134 @@ class GeometryResponse(BaseModel):
     trailheads: List[TrailheadPoint]
 
 
-def _fetch_trail_geometry(trail_name: str) -> Optional[TrailGeometry]:
-    """Fetch polyline geometry for a trail from COTREX."""
-    try:
-        params = {
-            "where": f"name = '{trail_name.replace(chr(39), chr(39)+chr(39))}'",
-            "outFields": "FID,name,feature_id",
-            "returnGeometry": "true",
-            "outSR": "4326",
-            "f": "json",
-            "resultRecordCount": 1,
-        }
-        resp = requests.get(
-            f"{COTREX_URL}/{LAYER_TRAILS}/query",
-            params=params,
-            timeout=10,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-        features = data.get("features", [])
-        if not features:
-            return None
-
-        feat = features[0]
-        attrs = feat.get("attributes", {})
-        geom = feat.get("geometry", {})
-        paths = geom.get("paths", [])
-
-        # Flatten all paths into one coordinate list
-        coords = []
-        for path in paths:
-            coords.extend(path)
-
-        if not coords:
-            return None
-
-        return TrailGeometry(
-            name=attrs.get("name", trail_name),
-            feature_id=attrs.get("feature_id"),
-            coordinates=coords,
-        )
-    except Exception as e:
-        logger.warning(f"Failed to fetch geometry for '{trail_name}': {e}")
-        return None
+def _raise_unexpected(results) -> None:
+    """Re-raise anything other than an upstream failure (e.g. a database error)."""
+    for r in results:
+        if isinstance(r, BaseException) and not isinstance(r, GeometryUnavailable):
+            raise r
 
 
-def _fetch_trailheads_near(trail_name: str) -> List[TrailheadPoint]:
-    """Fetch trailhead points matching a trail name from COTREX."""
-    try:
-        # Search trailheads with matching name
-        search = trail_name.replace("Trail", "").replace("Loop", "").strip()
-        params = {
-            "where": f"name LIKE '%{search.replace(chr(39), chr(39)+chr(39))}%'",
-            "outFields": "name,FID",
-            "returnGeometry": "true",
-            "outSR": "4326",
-            "f": "json",
-            "resultRecordCount": 5,
-        }
-        resp = requests.get(
-            f"{COTREX_URL}/{LAYER_TRAILHEADS}/query",
-            params=params,
-            timeout=10,
-        )
-        resp.raise_for_status()
-        data = resp.json()
-
-        points = []
-        for feat in data.get("features", []):
-            geom = feat.get("geometry", {})
-            if geom and "x" in geom and "y" in geom:
-                points.append(TrailheadPoint(
-                    name=feat["attributes"].get("name", "Trailhead"),
-                    longitude=geom["x"],
-                    latitude=geom["y"],
-                ))
-        return points
-    except Exception as e:
-        logger.warning(f"Failed to fetch trailheads for '{trail_name}': {e}")
-        return []
+async def _resolve_refs(refs: List[str]) -> List[dict]:
+    """Trail docs for ids or legacy names; unresolvable refs are skipped."""
+    db = get_db()
+    trails, seen = [], set()
+    for ref in refs:
+        t = await resolve_trail(db, ref, {"_id": 0, "trail_id": 1, "name": 1,
+                                          "source": 1, "manager": 1})
+        if t and t.get("trail_id") and t["trail_id"] not in seen:
+            seen.add(t["trail_id"])
+            trails.append(t)
+    return trails
 
 
-USGS_ELEV_URL = "https://epqs.nationalmap.gov/v1/json"
+async def _one(ref: Optional[str], names: Optional[str]) -> dict:
+    """Geometry for one trail (id or legacy name), or raise 400 / 404 / 502."""
+    value = (ref or names or "").strip()
+    if not value:
+        raise HTTPException(status_code=400, detail="No trail id or name provided")
+    trails = await _resolve_refs([value])
+    if not trails:
+        raise HTTPException(status_code=404, detail="Trail geometry not found")
+    (result,) = await get_many(get_db(), trails)
+    _raise_unexpected([result])
+    if isinstance(result, GeometryUnavailable):
+        logger.warning("Geometry unavailable for %r: %s", value, result)
+        raise HTTPException(status_code=502, detail="Route service unavailable, try again")
+    if not result or not result["paths"]:
+        raise HTTPException(status_code=404, detail="Trail geometry not found")
+    return result
 
 
-def _haversine_mi(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
-    """Haversine distance in miles."""
-    R = 3959.0
-    dlat = math.radians(lat2 - lat1)
-    dlng = math.radians(lng2 - lng1)
-    a = math.sin(dlat / 2) ** 2 + math.cos(math.radians(lat1)) * math.cos(math.radians(lat2)) * math.sin(dlng / 2) ** 2
-    return R * 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
-
-
-def _sample_points(coords: List[List[float]], n: int = 10) -> List[dict]:
-    """Sample n evenly-spaced points along a polyline. coords are [lng, lat]."""
-    if len(coords) < 2:
-        return []
-    # Build cumulative distance array
-    cum_dist = [0.0]
-    for i in range(1, len(coords)):
-        d = _haversine_mi(coords[i - 1][1], coords[i - 1][0], coords[i][1], coords[i][0])
-        cum_dist.append(cum_dist[-1] + d)
-    total = cum_dist[-1]
-    if total < 0.01:
-        return []
-    # Sample at even intervals
-    step = total / (n - 1) if n > 1 else total
-    samples = []
-    seg = 0
-    for i in range(n):
-        target = i * step
-        while seg < len(cum_dist) - 2 and cum_dist[seg + 1] < target:
-            seg += 1
-        seg_len = cum_dist[seg + 1] - cum_dist[seg]
-        if seg_len > 0:
-            frac = (target - cum_dist[seg]) / seg_len
-        else:
-            frac = 0
-        lat = coords[seg][1] + frac * (coords[seg + 1][1] - coords[seg][1])
-        lng = coords[seg][0] + frac * (coords[seg + 1][0] - coords[seg][0])
-        samples.append({"lat": lat, "lng": lng, "distance_mi": round(target, 2)})
-    return samples
-
-
-async def _fetch_elevation_profile(coords: List[List[float]]) -> List[ElevationPoint]:
-    """Fetch elevation for sampled points along a trail polyline using USGS API."""
-    samples = _sample_points(coords, 10)
-    if not samples:
-        return []
-    profile = []
-    try:
-        async with httpx.AsyncClient(timeout=5.0) as client:
-            for pt in samples:
-                try:
-                    r = await client.get(USGS_ELEV_URL, params={
-                        "x": pt["lng"], "y": pt["lat"],
-                        "wkid": 4326, "units": "Feet", "includeDate": "false",
-                    })
-                    data = r.json()
-                    elev = float(data.get("value", -1))
-                    if elev < -100:
-                        continue
-                    profile.append(ElevationPoint(
-                        distance_mi=pt["distance_mi"],
-                        elev_ft=round(elev, 0),
-                    ))
-                except Exception:
-                    continue
-    except Exception as e:
-        logger.warning(f"WARNING: USGS elevation API slow — skipping profile: {e}")
-        return []
-    return profile
+def _gpx_xml(trail_name: str, paths: List[List[List[float]]]) -> str:
+    segs = "\n".join(
+        "    <trkseg>\n"
+        + "\n".join(f'      <trkpt lat="{c[1]:.6f}" lon="{c[0]:.6f}"></trkpt>' for c in path)
+        + "\n    </trkseg>"
+        for path in paths
+    )
+    return f"""<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="TrailBlaze AI"
+     xmlns="http://www.topografix.com/GPX/1/1">
+  <trk>
+    <name>{escape(trail_name)}</name>
+{segs}
+  </trk>
+</gpx>"""
 
 
 @router.get("/gpx")
 async def get_gpx_export(
-    names: str = Query(..., description="Trail name for GPX export"),
+    id: Optional[str] = Query(None, description="Trail id for GPX export"),
+    names: Optional[str] = Query(None, description="Legacy: trail name"),
 ):
-    """Export trail geometry as GPX XML file for download."""
-    from fastapi.responses import Response
-
-    trail_name = names.strip()
-    if not trail_name:
-        raise HTTPException(status_code=400, detail="No trail name provided")
-
-    geom = _fetch_trail_geometry(trail_name)
-    if not geom or not geom.coordinates:
-        raise HTTPException(status_code=404, detail="Trail geometry not found")
-
-    # Build elevation profile for GPX
-    elev_profile = await _fetch_elevation_profile(geom.coordinates)
-    elev_map = {(ep.distance_mi): ep.elev_ft for ep in elev_profile}
-
-    # Build GPX XML
-    trkpts = []
-    for coord in geom.coordinates:
-        lng, lat = coord[0], coord[1]
-        ele_val = coord[2] if len(coord) > 2 else None
-        ele_xml = f"\n        <ele>{ele_val:.0f}</ele>" if ele_val else ""
-        trkpts.append(
-            f'      <trkpt lat="{lat:.6f}" lon="{lng:.6f}">{ele_xml}\n      </trkpt>'
-        )
-
-    gpx_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="TrailBlaze AI"
-     xmlns="http://www.topografix.com/GPX/1/1">
-  <trk>
-    <name>{trail_name}</name>
-    <trkseg>
-{chr(10).join(trkpts)}
-    </trkseg>
-  </trk>
-</gpx>"""
-
-    safe_name = trail_name.replace(" ", "_").replace("/", "-")
+    """Export trail geometry as a GPX file (one track segment per path)."""
+    geom = await _one(id, names)
+    safe_name = geom["name"].replace(" ", "_").replace("/", "-").replace('"', "")
     return Response(
-        content=gpx_xml,
+        content=_gpx_xml(geom["name"], geom["paths"]),
         media_type="application/gpx+xml",
-        headers={
-            "Content-Disposition": f'attachment; filename="{safe_name}.gpx"'
-        },
+        headers={"Content-Disposition": f'attachment; filename="{safe_name}.gpx"'},
     )
 
 
 @router.get("/gpx-data")
 async def get_gpx_data(
-    names: str = Query(..., description="Trail name for GPX data"),
+    id: Optional[str] = Query(None, description="Trail id for GPX data"),
+    names: Optional[str] = Query(None, description="Legacy: trail name"),
 ):
-    """Return GPX XML as a JSON string field for inline rendering."""
-    trail_name = names.strip()
-    if not trail_name:
-        raise HTTPException(status_code=400, detail="No trail name provided")
-
-    geom = _fetch_trail_geometry(trail_name)
-    if not geom or not geom.coordinates:
-        raise HTTPException(status_code=404, detail="Trail geometry not found")
-
-    elev_profile = await _fetch_elevation_profile(geom.coordinates)
-
-    # Build GPX XML
-    trkpts = []
-    for coord in geom.coordinates:
-        lng, lat = coord[0], coord[1]
-        ele_val = coord[2] if len(coord) > 2 else None
-        ele_xml = f"\n        <ele>{ele_val:.0f}</ele>" if ele_val else ""
-        trkpts.append(
-            f'      <trkpt lat="{lat:.6f}" lon="{lng:.6f}">{ele_xml}\n      </trkpt>'
-        )
-
-    gpx_xml = f"""<?xml version="1.0" encoding="UTF-8"?>
-<gpx version="1.1" creator="TrailBlaze AI"
-     xmlns="http://www.topografix.com/GPX/1/1">
-  <trk>
-    <name>{trail_name}</name>
-    <trkseg>
-{chr(10).join(trkpts)}
-    </trkseg>
-  </trk>
-</gpx>"""
-
-    # Compute stats from elevation profile
-    total_distance = 0.0
-    if geom.coordinates and len(geom.coordinates) >= 2:
-        for i in range(1, len(geom.coordinates)):
-            total_distance += _haversine_mi(
-                geom.coordinates[i - 1][1], geom.coordinates[i - 1][0],
-                geom.coordinates[i][1], geom.coordinates[i][0],
-            )
-
-    elevation_gain = 0.0
-    elevation_loss = 0.0
-    min_elev = None
-    max_elev = None
-    for i in range(1, len(elev_profile)):
-        diff = elev_profile[i].elev_ft - elev_profile[i - 1].elev_ft
-        if diff > 0:
-            elevation_gain += diff
-        else:
-            elevation_loss += abs(diff)
-    for ep in elev_profile:
-        if min_elev is None or ep.elev_ft < min_elev:
-            min_elev = ep.elev_ft
-        if max_elev is None or ep.elev_ft > max_elev:
-            max_elev = ep.elev_ft
-
+    """GPX XML plus distance and elevation stats, for the View Route modal."""
+    geom = await _one(id, names)
+    paths = geom["paths"]
+    profile = geom["elevation_profile"]
     return {
-        "gpx": gpx_xml,
+        "gpx": _gpx_xml(geom["name"], paths),
         "stats": {
-            "distance_mi": round(total_distance, 2),
-            "elevation_gain_ft": round(elevation_gain, 0),
-            "elevation_loss_ft": round(elevation_loss, 0),
-            "min_elevation_ft": round(min_elev, 0) if min_elev is not None else None,
-            "max_elevation_ft": round(max_elev, 0) if max_elev is not None else None,
-            "waypoint_count": len(geom.coordinates),
+            "distance_mi": round(total_length_mi(paths), 2),
+            **elevation_stats(profile),
+            "waypoint_count": sum(len(p) for p in paths),
         },
-        "elevation_profile": [
-            {"distance_mi": ep.distance_mi, "elev_ft": ep.elev_ft}
-            for ep in elev_profile
-        ],
+        "elevation_profile": profile,
     }
 
 
 @router.get("", response_model=GeometryResponse)
 async def get_trail_geometries(
-    names: str = Query(..., description="Comma-separated trail names"),
+    ids: Optional[str] = Query(None, description="Comma-separated trail ids"),
+    names: Optional[str] = Query(None, description="Legacy: comma-separated trail names"),
 ):
     """
-    Fetch trail polyline geometries and nearby trailhead points from COTREX.
-    Example: /api/geometry?names=Royal Arch Trail,Bear Lake Loop
+    Trail paths and nearby trailheads for up to 5 trails.
+    Example: /api/geometry?ids=cotrex:28996873,usfs:n-greyrock
+    (legacy: /api/geometry?names=Royal Arch Trail,Bear Lake Loop)
+
+    Trails without a route are left out. Returns 502 only when no route could
+    be returned because a source was unreachable.
     """
-    trail_names = [n.strip() for n in names.split(",") if n.strip()]
-    if not trail_names:
-        raise HTTPException(status_code=400, detail="No trail names provided")
+    raw = ids if ids is not None else names
+    refs = [n.strip() for n in (raw or "").split(",") if n.strip()][:MAX_NAMES]
+    if not refs:
+        raise HTTPException(status_code=400, detail="No trail ids or names provided")
 
-    trails = []
-    trailheads = []
-    seen_trailheads = set()
+    trail_docs = await _resolve_refs(refs)
+    results = await get_many(get_db(), trail_docs)
+    _raise_unexpected(results)
 
-    for name in trail_names[:5]:  # Limit to 5 trails per request
-        geom = _fetch_trail_geometry(name)
-        if geom:
-            # Fetch elevation profile for the first trail only (to keep response fast)
-            if len(trails) == 0 and geom.coordinates:
-                geom.elevation_profile = await _fetch_elevation_profile(geom.coordinates)
-            trails.append(geom)
+    trails, trailheads, seen = [], [], set()
+    failed = 0
+    for t, r in zip(trail_docs, results):
+        if isinstance(r, GeometryUnavailable):
+            logger.warning("Geometry unavailable for %r: %s", t["trail_id"], r)
+            failed += 1
+            continue
+        if not r or not r["paths"]:
+            continue
+        trails.append(TrailGeometry(**{k: v for k, v in r.items() if k != "trailheads"}))
+        for th in r["trailheads"]:
+            key = (th["latitude"], th["longitude"])
+            if key not in seen:
+                seen.add(key)
+                trailheads.append(TrailheadPoint(**th))
 
-        for th in _fetch_trailheads_near(name):
-            key = (th.latitude, th.longitude)
-            if key not in seen_trailheads:
-                seen_trailheads.add(key)
-                trailheads.append(th)
-
+    if failed and not trails:
+        raise HTTPException(status_code=502, detail="Route service unavailable, try again")
     return GeometryResponse(trails=trails, trailheads=trailheads)

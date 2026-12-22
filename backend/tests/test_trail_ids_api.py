@@ -1,0 +1,259 @@
+"""Trail-id aware readers (backend/app/services/trail_lookup.py and routes).
+
+Throwaway database on the local MongoDB; no network (weather calls are patched).
+"""
+
+import os
+import uuid
+
+import httpx
+import pytest
+import pytest_asyncio
+from httpx import ASGITransport, AsyncClient
+
+from backend.app.routes import conditions, photos, reviews, similar, trails
+from backend.app.services import trail_lookup as tl
+
+COT = "cotrex:100"
+USF = "usfs:n-columbine-trail"
+OSM = "osm:555"
+
+
+def _trail(tid, source, name="Columbine Trail", **kw):
+    return {"trail_id": tid, "source": source, "name": name, "difficulty": "easy",
+            "length_miles": 2.0, "manager": "Test", **kw}
+
+
+@pytest_asyncio.fixture
+async def db():
+    motor = pytest.importorskip("motor.motor_asyncio")
+    uri = os.environ.get("TEST_MONGO_URI", "mongodb://127.0.0.1:27017")
+    host = httpx.URL(uri.replace("mongodb://", "http://", 1)).host
+    if host not in ("127.0.0.1", "localhost"):
+        pytest.skip("TEST_MONGO_URI is not local")
+    client = motor.AsyncIOMotorClient(uri, serverSelectionTimeoutMS=1500)
+    try:
+        await client.admin.command("ping")
+    except Exception:
+        pytest.skip("no local MongoDB")
+    d = client[f"test_trail_ids_{uuid.uuid4().hex[:8]}"]
+    await d.trails.insert_many([
+        _trail(COT, "cotrex", cotrex_fid=100),
+        _trail(USF, "usfs"),
+        _trail(OSM, "osm", name="Columbine Trail"),
+        _trail("cotrex:7", "cotrex", name="Near Trail"),
+    ])
+    await d.trail_locations.insert_many([
+        {"trail_id": COT, "source": "cotrex", "name": "Columbine Trail", "lat": 39.0, "lng": -105.0},
+        {"trail_id": USF, "source": "usfs", "name": "Columbine Trail", "lat": 38.0, "lng": -106.0},
+        {"trail_id": "cotrex:7", "source": "cotrex", "name": "Near Trail", "lat": 39.01, "lng": -105.0},
+    ])
+    # legacy name centroid pointing somewhere else: must not be used
+    await d.trail_centroids.insert_one({"name": "Columbine Trail", "lat": 10.0, "lng": 10.0})
+    yield d
+    await client.drop_database(d.name)
+    client.close()
+
+
+@pytest_asyncio.fixture
+async def api(db, monkeypatch):
+    for mod in (trails, reviews, conditions, photos, similar):
+        monkeypatch.setattr(mod, "get_db", lambda: db)
+    from backend.app.main import app
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+        yield ac
+
+
+def test_is_trail_id():
+    assert tl.is_trail_id("cotrex:1") and tl.is_trail_id("usfs:n-x") and tl.is_trail_id("osm:r5")
+    assert tl.is_trail_id("nps:n-x")
+    assert not tl.is_trail_id("Columbine Trail") and not tl.is_trail_id("foo:bar") and not tl.is_trail_id("")
+
+
+@pytest.mark.asyncio
+async def test_resolve_by_id_name_and_priority(db):
+    assert (await tl.resolve_trail(db, USF))["source"] == "usfs"
+    assert (await tl.resolve_trail(db, "Columbine Trail"))["trail_id"] == COT  # cotrex first
+    assert (await tl.resolve_trail(db, "columbine trail"))["trail_id"] == COT  # case-insensitive
+    assert await tl.resolve_trail(db, "nope") is None
+    assert await tl.resolve_trail(db, "cotrex:999") is None
+    await db.trails.delete_one({"trail_id": COT})
+    assert (await tl.resolve_trail(db, "Columbine Trail"))["trail_id"] == USF  # usfs before osm
+
+
+@pytest.mark.asyncio
+async def test_priority_with_real_source_casing(db):
+    await db.trails.insert_many([
+        {"trail_id": "osm:1", "source": "OSM", "name": "Shared A"},
+        {"trail_id": "nps:n-a", "source": "NPS", "name": "Shared A"},
+        {"trail_id": "osm:2", "source": "OSM", "name": "Shared B"},
+        {"trail_id": "usfs:n-b", "source": "USFS", "name": "Shared B"},
+    ])
+    assert (await tl.resolve_trail(db, "Shared A"))["trail_id"] == "nps:n-a"
+    assert (await tl.resolve_trail(db, "Shared B"))["trail_id"] == "usfs:n-b"
+
+
+@pytest.mark.asyncio
+async def test_locations(db):
+    assert (await tl.location_for(db, USF))["lat"] == 38.0
+    assert await tl.location_for(db, OSM) is None
+    got = await tl.locations_for(db, [COT, USF, OSM])
+    assert set(got) == {COT, USF}
+
+
+@pytest.mark.asyncio
+async def test_featured_uses_trail_locations_per_trail(api):
+    body = (await api.get("/api/trails/featured")).json()
+    by_id = {t["trail_id"]: t for t in body["trails"]}
+    assert by_id[COT]["lat"] == 39.0 and by_id[COT]["source"] == "cotrex"
+    assert by_id[USF]["lat"] == 38.0 and by_id[USF]["lng"] == -106.0
+    assert by_id[USF]["source"] == "usfs"
+
+
+@pytest.mark.asyncio
+async def test_nearby_own_location_and_exclusion(api):
+    r = (await api.get("/api/trails/nearby", params={"lat": 38.0, "lng": -106.0, "radius_miles": 5})).json()
+    assert [t["trail_id"] for t in r] == [USF]
+    r = (await api.get("/api/trails/nearby", params={"lat": 39.0, "lng": -105.0, "radius_miles": 5})).json()
+    assert {t["trail_id"] for t in r} == {COT, "cotrex:7"}
+    r = (await api.get("/api/trails/nearby", params={
+        "lat": 39.0, "lng": -105.0, "radius_miles": 5, "exclude_trail_id": COT})).json()
+    assert [t["trail_id"] for t in r] == ["cotrex:7"]
+    r = (await api.get("/api/trails/nearby", params={
+        "lat": 39.0, "lng": -105.0, "radius_miles": 5, "exclude_name": "Near Trail"})).json()
+    assert [t["trail_id"] for t in r] == [COT]
+
+
+@pytest.mark.asyncio
+async def test_by_id_and_legacy_fid(api):
+    r = await api.get(f"/api/trails/by-id/{USF}")
+    assert r.status_code == 200 and r.json()["source"] == "usfs" and r.json()["trail_id"] == USF
+    assert r.json()["lat"] == 38.0 and r.json()["lng"] == -106.0
+    assert (await api.get(f"/api/trails/by-id/{OSM}")).json()["lat"] is None
+    assert (await api.get("/api/trails/by-id/usfs:missing")).status_code == 404
+    assert (await api.get("/api/trails/100")).json()["trail_id"] == COT
+
+
+class _Resp:
+    def __init__(self, data):
+        self._d = data
+
+    def raise_for_status(self):
+        pass
+
+    def json(self):
+        return self._d
+
+
+@pytest.fixture
+def weather(monkeypatch):
+    calls = []
+
+    def fake_get(url, params=None, timeout=None):
+        calls.append(params)
+        return _Resp({"daily": {
+            "time": ["2026-12-23", "2026-12-24"], "temperature_2m_max": [60, 50],
+            "precipitation_sum": [0, 0], "snowfall_sum": [0, 0], "wind_speed_10m_max": [5, 5]}})
+
+    monkeypatch.setattr(trails.requests, "get", fake_get)
+    return calls
+
+
+@pytest.mark.asyncio
+async def test_best_day_and_crowd_id_and_legacy_name(api, weather):
+    r = await api.get(f"/api/trails/best-day/{USF}")
+    assert r.status_code == 200 and r.json()["trail_id"] == USF
+    assert weather[-1]["latitude"] == 38.0
+    r = await api.get("/api/trails/best-day/Columbine Trail")
+    assert r.status_code == 200 and weather[-1]["latitude"] == 39.0  # not the 10.0 centroid
+    r = await api.get(f"/api/trails/crowd/{USF}")
+    assert r.status_code == 200 and r.json()["trail_id"] == USF and weather[-1]["latitude"] == 38.0
+    assert (await api.get("/api/trails/crowd/Columbine Trail")).status_code == 200
+    assert (await api.get("/api/trails/best-day/usfs:missing")).status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_seasonal_id_and_name(api, db, monkeypatch):
+    seen = []
+
+    async def fake(db_, trail_name, lat, lng, trail_id=None):
+        seen.append((trail_name, lat, trail_id))
+        return {"best_months": [6], "worst_months": [1], "monthly_scores": {"6": 90}}
+
+    monkeypatch.setattr(trails, "analyze_seasonal_scores", fake)
+    assert (await api.get(f"/api/trails/seasonal/{USF}")).status_code == 200
+    assert (await api.get("/api/trails/seasonal/Columbine Trail")).status_code == 200
+    assert seen == [("Columbine Trail", 38.0, USF), ("Columbine Trail", 39.0, COT)]
+    assert (await db.trails.find_one({"trail_id": USF}))["best_months"] == [6]
+    assert "best_months" not in await db.trails.find_one({"trail_id": OSM})
+
+
+@pytest.mark.asyncio
+async def test_reviews_by_id_include_legacy_and_post_stores_id(api, db):
+    await db.reviews.insert_many([
+        {"trail_name": "Columbine Trail", "trail_id": USF, "rating": 5, "reported_at": 3},
+        {"trail_name": "Columbine Trail", "trail_id": COT, "rating": 1, "reported_at": 2},
+        {"trail_name": "Columbine Trail", "rating": 4, "reported_at": 1},  # legacy name-only
+    ])
+    r = (await api.get(f"/api/reviews/{USF}")).json()
+    assert sorted(x["rating"] for x in r) == [4, 5]
+    r = (await api.get("/api/reviews/Columbine Trail")).json()  # name -> cotrex
+    assert sorted(x["rating"] for x in r) == [1, 4]
+    s = (await api.get(f"/api/reviews/{USF}/summary")).json()
+    assert s["total_reviews"] == 2
+
+    p = await api.post("/api/reviews", json={"trail_name": "Columbine Trail", "trail_id": USF, "rating": 3})
+    assert p.status_code == 200 and p.json()["trail_id"] == USF
+    saved = await db.reviews.find_one({"rating": 3})
+    assert saved["trail_id"] == USF and saved["trail_name"] == "Columbine Trail"
+    p = await api.post("/api/reviews", json={"trail_name": "Unknown Trail", "rating": 2})
+    assert "trail_id" not in p.json()
+
+
+@pytest.mark.asyncio
+async def test_conditions_by_id(api, db):
+    await db.conditions.insert_many([
+        {"trail_name": "Columbine Trail", "trail_id": USF, "condition": "Muddy", "reported_at": 2},
+        {"trail_name": "Columbine Trail", "trail_id": COT, "condition": "Snow", "reported_at": 1},
+        {"trail_name": "Columbine Trail", "condition": "Clear", "reported_at": 0},
+    ])
+    r = (await api.get(f"/api/conditions/{USF}")).json()
+    assert [x["condition"] for x in r] == ["Muddy", "Clear"]
+    p = await api.post("/api/conditions/report", json={"trail_name": "Columbine Trail", "trail_id": COT, "condition": "Icy"})
+    assert p.json()["trail_id"] == COT
+
+
+@pytest.mark.asyncio
+async def test_photos_by_id_and_legacy_name(api, db):
+    ph = {"title": "t", "url": "u", "thumb_url": "th", "description": "d"}
+    await db.trail_photos.insert_many([
+        {"trail_name": "Columbine Trail", "trail_id": USF, "photos": [ph]},
+        {"trail_name": "Old Trail", "photos": [ph, ph]},
+    ])
+    assert len((await api.get("/api/photos", params={"trail_id": USF})).json()["photos"]) == 1
+    assert (await api.get("/api/photos", params={"trail_id": COT})).json()["photos"] == []
+    assert len((await api.get("/api/photos", params={"name": "Old Trail"})).json()["photos"]) == 2
+    assert (await api.get("/api/photos")).status_code == 422
+
+
+@pytest.mark.asyncio
+async def test_surprise_and_search_carry_trail_id(api):
+    r = (await api.get("/api/trails/surprise")).json()
+    assert r["trail"]["trail_id"] and r["trail"]["source"]
+    r = (await api.get("/api/trails/search/Near")).json()
+    assert r["trails"][0]["trail_id"] == "cotrex:7"
+
+
+def test_models_and_chat_refs():
+    from backend.app.models.chat import TrailReference
+    from backend.app.models.itinerary import ItineraryTrail
+    from backend.app.services.ai_service import extract_trail_references
+
+    class D:
+        metadata = {"name": "X", "trail_id": USF, "source": "usfs"}
+
+    refs = extract_trail_references({"retrieved_docs": [D()]})
+    ref = TrailReference(**refs[0])
+    assert ref.trail_id == USF and ref.source == "usfs"
+    assert ItineraryTrail(name="X").trail_id is None
+    assert ItineraryTrail(name="X", trail_id=COT).trail_id == COT

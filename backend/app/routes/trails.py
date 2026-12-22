@@ -1,5 +1,6 @@
 """Trail and Trailhead API routes."""
 
+import re
 from typing import Optional, List
 import requests
 from fastapi import APIRouter, Query, HTTPException
@@ -15,11 +16,13 @@ from backend.app.models.trail import (
 from backend.app.services.scoring import calculate_trailblaze_score
 from backend.app.services.crowd_predictor import predict_crowd, parse_target_date
 from backend.app.services.seasonal_analyzer import analyze_seasonal_scores
+from backend.app.services.trail_lookup import is_trail_id, resolve_trail, location_for, locations_for
 
 router = APIRouter(prefix="/api/trails", tags=["trails"])
 
 
 class MapTrail(BaseModel):
+    trail_id: Optional[str] = None
     name: str
     difficulty: Optional[str] = None
     length_miles: Optional[float] = None
@@ -42,6 +45,11 @@ class MapTrail(BaseModel):
     trailblaze_score: Optional[float] = None
     wildlife_alert: Optional[bool] = None
     wildlife_alert_species: Optional[List[str]] = None
+
+
+class TrailByIdResponse(TrailResponse):
+    lat: Optional[float] = None
+    lng: Optional[float] = None
 
 
 class MapTrailsResponse(BaseModel):
@@ -74,7 +82,7 @@ async def get_featured_trails(
     limit: int = Query(10000, ge=1, le=10000),
     difficulty: Optional[str] = Query(None),
 ):
-    """Return ALL trails with coordinates from cached centroids."""
+    """Return ALL trails with coordinates from trail_locations."""
     from ai.services.geography import get_region_for_manager
 
     db = get_db()
@@ -87,13 +95,7 @@ async def get_featured_trails(
     cursor = db.trails.find(query, {"_id": 0}).limit(limit)
     raw = await cursor.to_list(length=limit)
 
-    # Batch-load cached COTREX centroids for all trail names
-    trail_names = [t.get("name", "") for t in raw if t.get("name")]
-    centroid_cursor = db.trail_centroids.find(
-        {"name": {"$in": trail_names}}, {"_id": 0}
-    )
-    centroid_list = await centroid_cursor.to_list(length=len(trail_names))
-    centroid_map = {c["name"]: (c["lat"], c["lng"]) for c in centroid_list}
+    locations = await locations_for(db, [t.get("trail_id") for t in raw])
 
     trails = []
     for t in raw:
@@ -105,16 +107,17 @@ async def get_featured_trails(
         ratings = [r.get("rating", 0) for r in reviews if isinstance(r, dict) and r.get("rating")]
         avg = sum(ratings) / len(ratings) if ratings else None
 
-        # Prefer COTREX centroid, fall back to manager region center
-        coords = centroid_map.get(name)
-        if coords:
-            lat, lng = coords
+        # Per-trail location first, then the manager region center
+        loc = locations.get(t.get("trail_id"))
+        if loc:
+            lat, lng = loc["lat"], loc["lng"]
         elif region:
             lat, lng = region[2], region[3]
         else:
             lat, lng = None, None
 
         trails.append(MapTrail(
+            trail_id=t.get("trail_id"),
             name=name,
             difficulty=t.get("difficulty"),
             length_miles=t.get("length_miles"),
@@ -235,17 +238,38 @@ def _build_best_day_reason(day: dict) -> str:
     return ", ".join(reasons)
 
 
-@router.get("/best-day/{trail_name}")
-async def get_best_day_for_trail(trail_name: str):
-    """Find the best hiking day in the next 7 days for a trail."""
-    db = get_db()
+async def _coords_for(db, trail: Optional[dict], ref: str) -> Optional[dict]:
+    """Location for a resolved trail: trail_locations, else legacy name centroid.
 
-    centroid = await db.trail_centroids.find_one({"name": trail_name}, {"_id": 0, "lat": 1, "lng": 1})
-    if not centroid:
-        centroid = await db.trail_centroids.find_one(
-            {"name": {"$regex": f"^{trail_name}$", "$options": "i"}},
+    The centroid fallback is only used when the trail has no trail_locations row.
+    """
+    tid = (trail or {}).get("trail_id")
+    loc = await location_for(db, tid)
+    if loc:
+        return loc
+    if trail is None and is_trail_id(ref):
+        return None
+    # Legacy name centroids are COTREX-only; never use them for another source's trail.
+    if trail is not None and (trail.get("source") or "cotrex") != "cotrex":
+        return None
+    name = (trail or {}).get("name") or ref
+    c = await db.trail_centroids.find_one({"name": name}, {"_id": 0, "lat": 1, "lng": 1})
+    if not c:
+        c = await db.trail_centroids.find_one(
+            {"name": {"$regex": f"^{re.escape(name)}$", "$options": "i"}},
             {"_id": 0, "lat": 1, "lng": 1},
         )
+    return c
+
+
+@router.get("/best-day/{trail_ref:path}")
+async def get_best_day_for_trail(trail_ref: str):
+    """Find the best hiking day in the next 7 days for a trail (trail_id or name)."""
+    db = get_db()
+
+    trail = await resolve_trail(db, trail_ref)
+    trail_name = (trail or {}).get("name") or trail_ref
+    centroid = await _coords_for(db, trail, trail_ref)
     if not centroid:
         raise HTTPException(status_code=404, detail="Trail coordinates not found")
 
@@ -298,6 +322,7 @@ async def get_best_day_for_trail(trail_name: str):
     reason = _build_best_day_reason(best)
 
     return {
+        "trail_id": (trail or {}).get("trail_id"),
         "trail_name": trail_name,
         "best_date": best["date"],
         "score": best["score"],
@@ -306,26 +331,17 @@ async def get_best_day_for_trail(trail_name: str):
     }
 
 
-@router.get("/crowd/{trail_name}")
-async def get_crowd_prediction(trail_name: str, date: Optional[str] = None):
+@router.get("/crowd/{trail_ref:path}")
+async def get_crowd_prediction(trail_ref: str, date: Optional[str] = None):
     """Predict trail crowd level for target date and next 7 days."""
     db = get_db()
+    trail_name = trail_ref
 
-    trail = await db.trails.find_one({"name": trail_name}, {"_id": 0})
-    if not trail:
-        trail = await db.trails.find_one(
-            {"name": {"$regex": f"^{trail_name}$", "$options": "i"}},
-            {"_id": 0},
-        )
+    trail = await resolve_trail(db, trail_ref)
     if not trail:
         raise HTTPException(status_code=404, detail="Trail not found")
 
-    centroid = await db.trail_centroids.find_one({"name": trail.get("name")}, {"_id": 0, "lat": 1, "lng": 1})
-    if not centroid:
-        centroid = await db.trail_centroids.find_one(
-            {"name": {"$regex": f"^{trail_name}$", "$options": "i"}},
-            {"_id": 0, "lat": 1, "lng": 1},
-        )
+    centroid = await _coords_for(db, trail, trail_ref)
     if not centroid:
         raise HTTPException(status_code=404, detail="Trail coordinates not found")
 
@@ -379,6 +395,7 @@ async def get_crowd_prediction(trail_name: str, date: Optional[str] = None):
         })
 
     return {
+        "trail_id": trail.get("trail_id"),
         "trail_name": trail.get("name", trail_name),
         "target_date": target_date_iso,
         "score": today_prediction["score"],
@@ -388,26 +405,17 @@ async def get_crowd_prediction(trail_name: str, date: Optional[str] = None):
     }
 
 
-@router.get("/seasonal/{trail_name}")
-async def get_seasonal_heatmap(trail_name: str):
+@router.get("/seasonal/{trail_ref:path}")
+async def get_seasonal_heatmap(trail_ref: str):
     """Return monthly trail quality scores from weather + review seasonality."""
     db = get_db()
+    trail_name = trail_ref
 
-    trail = await db.trails.find_one({"name": trail_name}, {"_id": 0, "name": 1})
-    if not trail:
-        trail = await db.trails.find_one(
-            {"name": {"$regex": f"^{trail_name}$", "$options": "i"}},
-            {"_id": 0, "name": 1},
-        )
+    trail = await resolve_trail(db, trail_ref, {"_id": 0, "name": 1, "trail_id": 1, "source": 1})
     if not trail:
         raise HTTPException(status_code=404, detail="Trail not found")
 
-    centroid = await db.trail_centroids.find_one({"name": trail.get("name")}, {"_id": 0, "lat": 1, "lng": 1})
-    if not centroid:
-        centroid = await db.trail_centroids.find_one(
-            {"name": {"$regex": f"^{trail_name}$", "$options": "i"}},
-            {"_id": 0, "lat": 1, "lng": 1},
-        )
+    centroid = await _coords_for(db, trail, trail_ref)
     if not centroid:
         raise HTTPException(status_code=404, detail="Trail coordinates not found")
 
@@ -417,12 +425,14 @@ async def get_seasonal_heatmap(trail_name: str):
             trail_name=trail.get("name", trail_name),
             lat=float(centroid["lat"]),
             lng=float(centroid["lng"]),
+            trail_id=trail.get("trail_id"),
         )
     except Exception as e:
         raise HTTPException(status_code=502, detail=f"Seasonal analysis failed: {e}")
 
+    match = {"trail_id": trail["trail_id"]} if trail.get("trail_id") else {"name": trail.get("name", trail_name)}
     await db.trails.update_one(
-        {"name": trail.get("name", trail_name)},
+        match,
         {"$set": {
             "best_months": seasonal["best_months"],
             "worst_months": seasonal["worst_months"],
@@ -431,6 +441,7 @@ async def get_seasonal_heatmap(trail_name: str):
     )
 
     return {
+        "trail_id": trail.get("trail_id"),
         "trail_name": trail.get("name", trail_name),
         **seasonal,
     }
@@ -443,25 +454,28 @@ async def get_nearby_trails(
     radius_miles: float = 5.0,
     limit: int = 5,
     exclude_name: Optional[str] = None,
+    exclude_trail_id: Optional[str] = None,
 ):
-    """Returns trails within radius_miles of lat/lng using trail_centroids collection."""
+    """Returns trails within radius_miles of lat/lng using the trail_locations collection."""
     from math import radians, sin, cos, sqrt, atan2
 
     deg_radius = radius_miles / 69.0
     db = get_db()
 
-    # Query centroids collection for nearby coordinates
-    centroid_query: dict = {
+    loc_query: dict = {
         "lat": {"$gte": lat - deg_radius, "$lte": lat + deg_radius},
         "lng": {"$gte": lng - deg_radius, "$lte": lng + deg_radius},
     }
+    if exclude_trail_id:
+        loc_query["trail_id"] = {"$ne": exclude_trail_id}
     if exclude_name:
-        centroid_query["name"] = {"$ne": exclude_name}
+        loc_query["name"] = {"$ne": exclude_name}
 
-    centroid_cursor = db.trail_centroids.find(centroid_query, {"_id": 0}).limit(limit * 5)
-    centroids = await centroid_cursor.to_list(length=limit * 5)
+    # Over-fetch: the bbox is a square and results are re-sorted by distance.
+    fetch = max(limit * 5, 50)
+    locs = await db.trail_locations.find(loc_query, {"_id": 0}).limit(fetch).to_list(length=fetch)
 
-    if not centroids:
+    if not locs:
         return []
 
     def haversine(lat1, lng1, lat2, lng2):
@@ -471,29 +485,24 @@ async def get_nearby_trails(
         a = sin(dlat / 2) ** 2 + cos(radians(lat1)) * cos(radians(lat2)) * sin(dlng / 2) ** 2
         return R * 2 * atan2(sqrt(a), sqrt(1 - a))
 
-    # Filter by actual haversine distance and sort
-    nearby_centroids = []
-    for c in centroids:
+    nearby = []
+    for c in locs:
         dist = haversine(lat, lng, c["lat"], c["lng"])
         if dist <= radius_miles:
-            nearby_centroids.append({"name": c["name"], "lat": c["lat"], "lng": c["lng"], "dist": round(dist, 1)})
-    nearby_centroids.sort(key=lambda x: x["dist"])
-    nearby_centroids = nearby_centroids[:limit]
+            nearby.append({"trail_id": c["trail_id"], "dist": round(dist, 1)})
+    nearby.sort(key=lambda x: x["dist"])
+    nearby = nearby[:limit]
 
-    if not nearby_centroids:
+    if not nearby:
         return []
 
-    # Fetch full trail docs for the nearby names
-    names = [c["name"] for c in nearby_centroids]
-    trail_cursor = db.trails.find({"name": {"$in": names}}, {"_id": 0})
-    trail_docs = await trail_cursor.to_list(length=len(names))
-    trail_docs = [_with_trailblaze_score(t) for t in trail_docs]
-    trail_map = {t["name"]: t for t in trail_docs}
+    ids = [c["trail_id"] for c in nearby]
+    trail_docs = await db.trails.find({"trail_id": {"$in": ids}}, {"_id": 0}).to_list(length=len(ids))
+    trail_map = {t["trail_id"]: _with_trailblaze_score(t) for t in trail_docs}
 
-    # Build response with distance field as plain dicts
     results = []
-    for c in nearby_centroids:
-        t = trail_map.get(c["name"])
+    for c in nearby:
+        t = trail_map.get(c["trail_id"])
         if t:
             resp = TrailResponse(**t).model_dump()
             resp["distance_from_here_miles"] = c["dist"]
@@ -573,6 +582,8 @@ async def surprise_trail(
 
     return {
         "trail": {
+            "trail_id": pick.get("trail_id"),
+            "source": pick.get("source"),
             "name": pick.get("name", "Unknown"),
             "difficulty": pick.get("difficulty"),
             "length_miles": pick.get("length_miles"),
@@ -585,6 +596,20 @@ async def surprise_trail(
         },
         "tagline": "Hidden gem picked just for you!",
     }
+
+
+@router.get("/by-id/{trail_id:path}", response_model=TrailByIdResponse)
+async def get_trail_by_id(trail_id: str):
+    """Get a single trail by its stable trail_id."""
+    db = get_db()
+    trail = await db.trails.find_one({"trail_id": trail_id}, {"_id": 0})
+    if not trail:
+        raise HTTPException(status_code=404, detail="Trail not found")
+    loc = await location_for(db, trail_id)
+    out = TrailResponse(**_with_trailblaze_score(trail)).model_dump()
+    out["lat"] = loc["lat"] if loc else None
+    out["lng"] = loc["lng"] if loc else None
+    return out
 
 
 @router.get("/{cotrex_fid}", response_model=TrailResponse)

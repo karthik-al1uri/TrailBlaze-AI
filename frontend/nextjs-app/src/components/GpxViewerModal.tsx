@@ -1,62 +1,89 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { X, Mountain, Ruler, TrendingUp, TrendingDown, MapPin, Loader2 } from "lucide-react";
 import L from "leaflet";
 import {
   fetchGpxData,
+  type TrailRefLike,
+  isNotFound,
   type GpxDataResponse,
   type GpxElevationPoint,
 } from "@/lib/api";
 
 interface GpxViewerModalProps {
-  trailName: string;
+  trail: TrailRefLike;
   onClose: () => void;
 }
 
-function parseGpxTrackPoints(gpxXml: string): [number, number][] {
-  const points: [number, number][] = [];
+/** One [lat, lng][] array per <trkseg>; a GPX with no segments is parsed as a single path. */
+function parseGpxSegments(gpxXml: string): [number, number][][] {
   const trkptRegex = /<trkpt\s+lat="([^"]+)"\s+lon="([^"]+)"/g;
-  let match;
-  while ((match = trkptRegex.exec(gpxXml)) !== null) {
-    const lat = parseFloat(match[1]);
-    const lng = parseFloat(match[2]);
-    if (!isNaN(lat) && !isNaN(lng)) {
-      points.push([lat, lng]);
+  const parsePoints = (xml: string): [number, number][] => {
+    const points: [number, number][] = [];
+    let match;
+    trkptRegex.lastIndex = 0;
+    while ((match = trkptRegex.exec(xml)) !== null) {
+      const lat = parseFloat(match[1]);
+      const lng = parseFloat(match[2]);
+      if (!isNaN(lat) && !isNaN(lng)) points.push([lat, lng]);
     }
+    return points;
+  };
+  const segs: [number, number][][] = [];
+  const segRegex = /<trkseg[^>]*>([\s\S]*?)<\/trkseg>/g;
+  let m;
+  while ((m = segRegex.exec(gpxXml)) !== null) {
+    const pts = parsePoints(m[1]);
+    if (pts.length) segs.push(pts);
   }
-  return points;
+  if (segs.length) return segs;
+  const all = parsePoints(gpxXml);
+  return all.length ? [all] : [];
 }
 
-export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalProps) {
+export default function GpxViewerModal({ trail, onClose }: GpxViewerModalProps) {
+  const trailName = trail.name;
+  const refKey = trail.trail_id ?? trail.name;
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const [data, setData] = useState<GpxDataResponse | null>(null);
   const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string; retryable: boolean } | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     setLoading(true);
     setError(null);
-    fetchGpxData(trailName).then((result) => {
-      if (cancelled) return;
-      if (!result) {
-        setError("Failed to load GPX data for this trail.");
-      } else {
-        setData(result);
-      }
-      setLoading(false);
-    });
+    fetchGpxData(trail)
+      .then((result) => {
+        if (!cancelled) setData(result);
+      })
+      .catch((err) => {
+        if (cancelled) return;
+        setError(
+          isNotFound(err)
+            ? { message: "No mapped route is available for this trail yet.", retryable: false }
+            : { message: "Couldn't load the route. The route service may be busy.", retryable: true }
+        );
+      })
+      .finally(() => {
+        if (!cancelled) setLoading(false);
+      });
     return () => { cancelled = true; };
-  }, [trailName]);
+  }, [refKey, attempt]);
 
   useEffect(() => {
     if (!data || !mapContainer.current) return;
     if (mapRef.current) return;
 
-    const points = parseGpxTrackPoints(data.gpx);
-    if (points.length === 0) return;
+    const segments = parseGpxSegments(data.gpx)
+      .map((seg) => seg.filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b)))
+      .filter((seg) => seg.length >= 2);
+    if (segments.length === 0) return;
+    const points = segments.reduce((a, b) => (b.length > a.length ? b : a));
 
     const m = L.map(mapContainer.current, {
       zoomControl: true,
@@ -68,21 +95,31 @@ export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalPro
       maxZoom: 17,
     }).addTo(m);
 
-    const polyline = L.polyline(points, {
-      color: "#10b981",
-      weight: 4,
-      opacity: 0.9,
-      lineCap: "round",
-      lineJoin: "round",
-    }).addTo(m);
+    // Give the map a view before adding vector layers (Leaflet clips them to the view).
+    const bounds = L.latLngBounds(segments.flat());
+    if (bounds.isValid()) {
+      m.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+    } else {
+      m.setView(points[0], 13);
+    }
 
-    L.polyline(points, {
-      color: "white",
-      weight: 8,
-      opacity: 0.4,
-    }).addTo(m);
+    const group = L.featureGroup().addTo(m);
+    segments.forEach((seg) => {
+      L.polyline(seg, {
+        color: "white",
+        weight: 8,
+        opacity: 0.4,
+      }).addTo(m);
+      L.polyline(seg, {
+        color: "#10b981",
+        weight: 4,
+        opacity: 0.9,
+        lineCap: "round",
+        lineJoin: "round",
+      }).addTo(group);
+    });
 
-    // Start marker
+    // Start marker (longest segment)
     L.circleMarker(points[0], {
       radius: 7,
       color: "#10b981",
@@ -106,7 +143,6 @@ export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalPro
         .addTo(m);
     }
 
-    m.fitBounds(polyline.getBounds(), { padding: [30, 30], maxZoom: 15 });
     mapRef.current = m;
 
     return () => {
@@ -127,8 +163,15 @@ export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalPro
   const stats = data?.stats;
   const profile = data?.elevation_profile ?? [];
 
-  return (
-    <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+  // Rendered on document.body: inside the detail panel the modal was stacked
+  // under the main map (audit H2), hiding its loading and error states.
+  return createPortal(
+    <div
+      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`Route for ${trailName}`}
+    >
       <div className="relative bg-gray-900 rounded-2xl shadow-2xl w-full max-w-2xl max-h-[90vh] overflow-y-auto flex flex-col">
         {/* Header */}
         <div className="sticky top-0 z-10 bg-gray-900 border-b border-gray-700 px-5 py-3.5 flex items-center justify-between rounded-t-2xl">
@@ -155,8 +198,18 @@ export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalPro
           )}
 
           {error && (
-            <div className="text-center py-16">
-              <p className="text-sm text-red-400">{error}</p>
+            <div className="text-center py-16" role="alert">
+              <p className={`text-sm ${error.retryable ? "text-red-400" : "text-gray-400"}`}>
+                {error.message}
+              </p>
+              {error.retryable && (
+                <button
+                  onClick={() => setAttempt((a) => a + 1)}
+                  className="mt-3 px-3 py-1.5 rounded-lg bg-gray-700 hover:bg-gray-600 text-sm text-white transition-colors"
+                >
+                  Try again
+                </button>
+              )}
             </div>
           )}
 
@@ -221,7 +274,8 @@ export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalPro
           )}
         </div>
       </div>
-    </div>
+    </div>,
+    document.body
   );
 }
 

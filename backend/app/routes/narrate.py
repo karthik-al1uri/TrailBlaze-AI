@@ -10,17 +10,9 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
-# Load .env from multiple likely locations
-_this_dir = Path(__file__).resolve().parent
-for _candidate in [
-    _this_dir / ".." / ".." / ".." / "ai" / ".env",
-    _this_dir / ".." / ".." / ".." / ".env",
-    Path.cwd() / "ai" / ".env",
-]:
-    _resolved = _candidate.resolve()
-    if _resolved.is_file():
-        load_dotenv(_resolved, override=True)
-        break
+# Load the repository-root .env. Never override variables that are already set
+# (for example a local MONGO_URI used by tests and local runs).
+load_dotenv(Path(__file__).resolve().parents[3] / ".env")
 
 logger = logging.getLogger(__name__)
 

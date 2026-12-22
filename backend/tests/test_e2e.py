@@ -1,7 +1,13 @@
 """
 End-to-end acceptance tests for Task 6.
 Verifies the full pipeline: user query → LangGraph → FAISS (MongoDB trails) → grounded AI response.
+
+By default the LLM, query embeddings and weather are faked (see backend/conftest.py),
+so these run offline against the seeded database. `test_e2e_live_openai_chat` is
+marked `live` and uses the real OpenAI pipeline.
 """
+
+import os
 
 import pytest
 import pytest_asyncio
@@ -9,15 +15,16 @@ from httpx import AsyncClient, ASGITransport
 
 from backend.app.main import app
 from backend.app.database import connect_db, close_db
-from backend.app.services.ai_service import initialize_ai, _compiled_graph
+from backend.app.services.ai_service import initialize_ai
 
 
 @pytest_asyncio.fixture
 async def client():
     """Create an async test client with DB + AI service initialized."""
     await connect_db()
-    if _compiled_graph is None:
-        await initialize_ai()
+    # Always re-initialize: the offline fixture swaps in fake embeddings/LLM per
+    # test, and live tests must not reuse a FAISS index loaded with fakes.
+    await initialize_ai()
     transport = ASGITransport(app=app)
     async with AsyncClient(transport=transport, base_url="http://test") as ac:
         yield ac
@@ -98,14 +105,29 @@ async def test_e2e_chat_history_persisted(client):
 
 @pytest.mark.asyncio
 async def test_e2e_trail_data_from_mongodb(client):
-    """Verify trails API returns real data from MongoDB Atlas."""
+    """Verify the trails API returns data from MongoDB."""
     resp = await client.get("/api/trails?page_size=3")
     assert resp.status_code == 200
     data = resp.json()
 
-    assert data["total"] > 1000  # We loaded 1272 trails
+    assert data["total"] >= 30  # the CI seed has 31; the full dataset has thousands
     assert len(data["trails"]) == 3
     # Each trail should have a name and source
     for trail in data["trails"]:
         assert trail["name"]
-        assert trail["source"] == "cotrex"
+        assert trail["source"] in ("cotrex", "USFS", "OSM", "NPS")
+
+
+@pytest.mark.live
+@pytest.mark.asyncio
+async def test_e2e_live_openai_chat(client):
+    """Real OpenAI router, embeddings and synthesizer, real Open-Meteo."""
+    if not os.environ.get("OPENAI_API_KEY"):
+        pytest.skip("OPENAI_API_KEY not set")
+    resp = await client.post("/api/chat", json={"query": "Find an easy hike near Boulder"})
+    assert resp.status_code == 200
+    data = resp.json()
+    assert data["route"] in ("trail", "both")
+    assert len(data["answer"]) > 50
+    assert len(data["trails_referenced"]) >= 1
+    assert data["quality_check"]["overall_passed"] is True

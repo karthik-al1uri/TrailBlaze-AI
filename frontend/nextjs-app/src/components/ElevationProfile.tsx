@@ -13,8 +13,13 @@ interface ElevationProfileProps {
 }
 
 export default function ElevationProfile({ data, trailName }: ElevationProfileProps) {
+  // Return before any hook runs: the chart component below always calls the
+  // same hooks, so going from no data to loaded data is safe.
   if (!data || data.length < 2) return null;
+  return <ElevationChart data={data} trailName={trailName} />;
+}
 
+function ElevationChart({ data }: ElevationProfileProps) {
   const { minElev, maxElev, gainFt, pathD, areaD, xTicks, yTicks } = useMemo(() => {
     const elevs = data.map((d) => d.elev_ft);
     const minE = Math.min(...elevs);

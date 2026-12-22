@@ -21,6 +21,7 @@ class WinterActivities(BaseModel):
 
 class TrailResponse(BaseModel):
     """Trail record returned by the API."""
+    trail_id: Optional[str] = None
     cotrex_fid: Optional[int] = None
     feature_id: Optional[Any] = None
     name: str
