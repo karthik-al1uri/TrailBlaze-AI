@@ -6,31 +6,46 @@ import { X, Mountain, Ruler, TrendingUp, TrendingDown, MapPin, Loader2 } from "l
 import L from "leaflet";
 import {
   fetchGpxData,
+  type TrailRefLike,
   isNotFound,
   type GpxDataResponse,
   type GpxElevationPoint,
 } from "@/lib/api";
 
 interface GpxViewerModalProps {
-  trailName: string;
+  trail: TrailRefLike;
   onClose: () => void;
 }
 
-function parseGpxTrackPoints(gpxXml: string): [number, number][] {
-  const points: [number, number][] = [];
+/** One [lat, lng][] array per <trkseg>; a GPX with no segments is parsed as a single path. */
+function parseGpxSegments(gpxXml: string): [number, number][][] {
   const trkptRegex = /<trkpt\s+lat="([^"]+)"\s+lon="([^"]+)"/g;
-  let match;
-  while ((match = trkptRegex.exec(gpxXml)) !== null) {
-    const lat = parseFloat(match[1]);
-    const lng = parseFloat(match[2]);
-    if (!isNaN(lat) && !isNaN(lng)) {
-      points.push([lat, lng]);
+  const parsePoints = (xml: string): [number, number][] => {
+    const points: [number, number][] = [];
+    let match;
+    trkptRegex.lastIndex = 0;
+    while ((match = trkptRegex.exec(xml)) !== null) {
+      const lat = parseFloat(match[1]);
+      const lng = parseFloat(match[2]);
+      if (!isNaN(lat) && !isNaN(lng)) points.push([lat, lng]);
     }
+    return points;
+  };
+  const segs: [number, number][][] = [];
+  const segRegex = /<trkseg[^>]*>([\s\S]*?)<\/trkseg>/g;
+  let m;
+  while ((m = segRegex.exec(gpxXml)) !== null) {
+    const pts = parsePoints(m[1]);
+    if (pts.length) segs.push(pts);
   }
-  return points;
+  if (segs.length) return segs;
+  const all = parsePoints(gpxXml);
+  return all.length ? [all] : [];
 }
 
-export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalProps) {
+export default function GpxViewerModal({ trail, onClose }: GpxViewerModalProps) {
+  const trailName = trail.name;
+  const refKey = trail.trail_id ?? trail.name;
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
   const [data, setData] = useState<GpxDataResponse | null>(null);
@@ -42,7 +57,7 @@ export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalPro
     let cancelled = false;
     setLoading(true);
     setError(null);
-    fetchGpxData(trailName)
+    fetchGpxData(trail)
       .then((result) => {
         if (!cancelled) setData(result);
       })
@@ -58,14 +73,17 @@ export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalPro
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [trailName, attempt]);
+  }, [refKey, attempt]);
 
   useEffect(() => {
     if (!data || !mapContainer.current) return;
     if (mapRef.current) return;
 
-    const points = parseGpxTrackPoints(data.gpx);
-    if (points.length === 0) return;
+    const segments = parseGpxSegments(data.gpx)
+      .map((seg) => seg.filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b)))
+      .filter((seg) => seg.length >= 2);
+    if (segments.length === 0) return;
+    const points = segments.reduce((a, b) => (b.length > a.length ? b : a));
 
     const m = L.map(mapContainer.current, {
       zoomControl: true,
@@ -77,21 +95,31 @@ export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalPro
       maxZoom: 17,
     }).addTo(m);
 
-    const polyline = L.polyline(points, {
-      color: "#10b981",
-      weight: 4,
-      opacity: 0.9,
-      lineCap: "round",
-      lineJoin: "round",
-    }).addTo(m);
+    // Give the map a view before adding vector layers (Leaflet clips them to the view).
+    const bounds = L.latLngBounds(segments.flat());
+    if (bounds.isValid()) {
+      m.fitBounds(bounds, { padding: [30, 30], maxZoom: 15 });
+    } else {
+      m.setView(points[0], 13);
+    }
 
-    L.polyline(points, {
-      color: "white",
-      weight: 8,
-      opacity: 0.4,
-    }).addTo(m);
+    const group = L.featureGroup().addTo(m);
+    segments.forEach((seg) => {
+      L.polyline(seg, {
+        color: "white",
+        weight: 8,
+        opacity: 0.4,
+      }).addTo(m);
+      L.polyline(seg, {
+        color: "#10b981",
+        weight: 4,
+        opacity: 0.9,
+        lineCap: "round",
+        lineJoin: "round",
+      }).addTo(group);
+    });
 
-    // Start marker
+    // Start marker (longest segment)
     L.circleMarker(points[0], {
       radius: 7,
       color: "#10b981",
@@ -115,7 +143,6 @@ export default function GpxViewerModal({ trailName, onClose }: GpxViewerModalPro
         .addTo(m);
     }
 
-    m.fitBounds(polyline.getBounds(), { padding: [30, 30], maxZoom: 15 });
     mapRef.current = m;
 
     return () => {

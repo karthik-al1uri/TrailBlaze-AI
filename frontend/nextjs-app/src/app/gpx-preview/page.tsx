@@ -3,6 +3,7 @@
 import { useSearchParams } from "next/navigation";
 import { useEffect, useState, Suspense } from "react";
 import dynamic from "next/dynamic";
+import { looksLikeTrailId } from "@/lib/api";
 
 const RouteMap = dynamic(() => import("@/components/RouteMap"), {
   ssr: false,
@@ -16,6 +17,8 @@ interface ElevPoint {
 interface TrailGeometry {
   name: string;
   feature_id: number;
+  trail_id?: string;
+  paths?: [number, number][][];
   coordinates: [number, number][];
   elevation_profile: ElevPoint[];
 }
@@ -31,7 +34,8 @@ function GPXPreviewContent() {
       setLoading(false);
       return;
     }
-    fetch(`/api/geometry?names=${encodeURIComponent(trailName)}`)
+    const q = looksLikeTrailId(trailName) ? "ids" : "names";
+    fetch(`/api/geometry?${q}=${encodeURIComponent(trailName)}`)
       .then((r) => r.json())
       .then((d) => {
         const trails = d.trails || [];
@@ -43,7 +47,7 @@ function GPXPreviewContent() {
 
   const handleDownload = () => {
     window.open(
-      `/api/geometry/gpx?names=${encodeURIComponent(trailName)}`,
+      `/api/geometry/gpx?${looksLikeTrailId(trailName) ? "id" : "names"}=${encodeURIComponent(trailName)}`,
       "_blank"
     );
   };
@@ -70,7 +74,7 @@ function GPXPreviewContent() {
           </button>
         </div>
 
-        <h1 className="text-2xl font-bold mb-2">{trailName}</h1>
+        <h1 className="text-2xl font-bold mb-2">{geometry?.name || trailName}</h1>
         <p className="text-gray-400 text-sm mb-6">
           Route Preview &mdash; GPX Format
         </p>
