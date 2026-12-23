@@ -1,0 +1,75 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1354" height="840" viewBox="0 0 1354 840" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" role="img" aria-label="system-overview">
+<defs><marker id="h" viewBox="0 0 9 7" refX="9" refY="3.5" markerWidth="9" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L9,3.5 L0,7 z" fill="#000"/></marker></defs>
+<rect x="0" y="0" width="1354" height="840" fill="#fff"/>
+<rect x="40" y="30" width="1274" height="280" fill="none" stroke="#000" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="52" y="58" font-size="20" font-weight="700">Part A: Offline data pipeline</text>
+<rect x="64" y="78" width="210" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="169.0" y="108.0" font-size="18" font-weight="700" text-anchor="middle">Source loaders</text>
+<text x="169.0" y="126.0" font-size="13" text-anchor="middle" fill="#222">COTREX, USFS,</text>
+<text x="169.0" y="144.0" font-size="13" text-anchor="middle" fill="#222">OpenStreetMap, NPS</text>
+<rect x="318" y="78" width="210" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="423.0" y="108.0" font-size="18" font-weight="700" text-anchor="middle">Normalize</text>
+<text x="423.0" y="126.0" font-size="13" text-anchor="middle" fill="#222">deduplicate,</text>
+<text x="423.0" y="144.0" font-size="13" text-anchor="middle" fill="#222">stable trail IDs</text>
+<rect x="572" y="78" width="210" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="677.0" y="108.0" font-size="18" font-weight="700" text-anchor="middle">MongoDB</text>
+<text x="677.0" y="126.0" font-size="13" text-anchor="middle" fill="#222">trails, routes,</text>
+<text x="677.0" y="144.0" font-size="13" text-anchor="middle" fill="#222">geometry, locations</text>
+<rect x="826" y="78" width="210" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="931.0" y="108.0" font-size="18" font-weight="700" text-anchor="middle">Embeddings</text>
+<text x="931.0" y="126.0" font-size="13" text-anchor="middle" fill="#222">one vector per trail</text>
+<text x="931.0" y="144.0" font-size="13" text-anchor="middle" fill="#222">text-embedding-3-small</text>
+<rect x="1080" y="78" width="210" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="1185.0" y="108.0" font-size="18" font-weight="700" text-anchor="middle">FAISS index</text>
+<text x="1185.0" y="126.0" font-size="13" text-anchor="middle" fill="#222">vector search</text>
+<text x="1185.0" y="144.0" font-size="13" text-anchor="middle" fill="#222">over all trails</text>
+<path d="M274,120 L318,120" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<path d="M528,120 L572,120" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<path d="M782,120 L826,120" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<path d="M1036,120 L1080,120" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<rect x="318" y="202" width="210" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="423.0" y="232.0" font-size="18" font-weight="700" text-anchor="middle">Offline extras</text>
+<text x="423.0" y="250.0" font-size="13" text-anchor="middle" fill="#222">wildlife alerts, photos</text>
+<text x="423.0" y="268.0" font-size="13" text-anchor="middle" fill="#222">computed ahead of time</text>
+<path d="M528,244 L612,244 L612,162" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<text x="620" y="210" font-size="13" text-anchor="start" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">stored</text>
+<rect x="40" y="430" width="1274" height="346" fill="none" stroke="#000" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="52" y="458" font-size="20" font-weight="700">Part B: Request time</text>
+<rect x="64" y="478" width="210" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="169.0" y="508.0" font-size="18" font-weight="700" text-anchor="middle">Browser app</text>
+<text x="169.0" y="526.0" font-size="13" text-anchor="middle" fill="#222">Next.js, map,</text>
+<text x="169.0" y="544.0" font-size="13" text-anchor="middle" fill="#222">search and Ask AI</text>
+<rect x="318" y="478" width="210" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="423.0" y="508.0" font-size="18" font-weight="700" text-anchor="middle">API</text>
+<text x="423.0" y="526.0" font-size="13" text-anchor="middle" fill="#222">FastAPI, sign-in check,</text>
+<text x="423.0" y="544.0" font-size="13" text-anchor="middle" fill="#222">rate limits</text>
+<rect x="572" y="478" width="210" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="677.0" y="508.0" font-size="18" font-weight="700" text-anchor="middle">AI pipeline</text>
+<text x="677.0" y="526.0" font-size="13" text-anchor="middle" fill="#222">LangGraph: route,</text>
+<text x="677.0" y="544.0" font-size="13" text-anchor="middle" fill="#222">retrieve, answer</text>
+<rect x="826" y="478" width="210" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="931.0" y="508.0" font-size="18" font-weight="700" text-anchor="middle">Answer</text>
+<text x="931.0" y="526.0" font-size="13" text-anchor="middle" fill="#222">grounded in trail data</text>
+<text x="931.0" y="544.0" font-size="13" text-anchor="middle" fill="#222">shown in the app</text>
+<path d="M274,520 L318,520" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<path d="M528,520 L572,520" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<path d="M782,520 L826,520" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<rect x="304" y="600" width="746" height="152" fill="none" stroke="#000" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="316" y="628" font-size="20" font-weight="700">Live data</text>
+<rect x="318" y="644" width="210" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="423.0" y="683.0" font-size="18" font-weight="700" text-anchor="middle">Weather</text>
+<text x="423.0" y="701.0" font-size="13" text-anchor="middle" fill="#222">current forecasts</text>
+<rect x="572" y="644" width="210" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="677.0" y="683.0" font-size="18" font-weight="700" text-anchor="middle">NPS alerts</text>
+<text x="677.0" y="701.0" font-size="13" text-anchor="middle" fill="#222">park alerts</text>
+<rect x="826" y="644" width="210" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="931.0" y="683.0" font-size="18" font-weight="700" text-anchor="middle">Isochrones</text>
+<text x="931.0" y="701.0" font-size="13" text-anchor="middle" fill="#222">drive-time areas</text>
+<path d="M423,562 L423,600" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<text x="431" y="592" font-size="13" text-anchor="start" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">live requests</text>
+<path d="M677,162 L677,350 L423,350 L423,478" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<text x="550.0" y="343" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">trail data</text>
+<path d="M1185,162 L1185,395 L737,395 L737,478" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<text x="961.0" y="388" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">index</text>
+<text x="40" y="818" font-size="20" font-family="'Times New Roman', Times, Georgia, serif">Figure 1: System overview. Part A builds the trail data and the search index ahead of time; Part B answers each request.</text>
+</svg>

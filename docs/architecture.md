@@ -32,6 +32,8 @@ Example questions it is designed for:
 
 ## System overview
 
+![Figure 1: System overview](assets/diagrams/system-overview.svg)
+
 ```
 ┌──────────────────────────────────────────────────────────────────┐
 │                         USER (browser)                           │
@@ -64,6 +66,8 @@ Example questions it is designed for:
 ```
 
 ### Accounts and authorization
+
+![Figure 3: Accounts and access](assets/diagrams/accounts-and-access.svg)
 
 Accounts use Firebase Auth with Google sign-in only (popup). The Firebase project is configured in the browser by the public `NEXT_PUBLIC_FIREBASE_*` values; the backend only knows `FIREBASE_PROJECT_ID`.
 
@@ -99,6 +103,8 @@ If the AI stack is not ready (it failed to start, or has not finished loading wi
 ---
 
 ## AI pipeline (RAG)
+
+![Figure 2: Question pipeline](assets/diagrams/rag-pipeline.svg)
 
 ### What RAG means here
 
@@ -567,8 +573,8 @@ Generated from `git ls-files` plus the Stage 3 frontend work (December 2026). `_
 │   ├── conftest.py, trail_ids.py
 │   └── load_all.py             runs the USFS/OSM/NPS loaders (local MongoDB only by default)
 ├── docs/                       architecture, setup, data-pipeline, deployment
-│   └── assets/                 screenshot-desktop.jpg; diagrams/ (rag-application.png,
-│                               platform-services.jpg, integrated-system.png; src/ draw.io sources)
+│   └── assets/                 screenshot-desktop.jpg; diagrams/ (system-overview, rag-pipeline,
+│                               accounts-and-access as .svg/.png; src/ generator script)
 ├── frontend/nextjs-app/
 │   ├── src/app/                page.tsx, layout.tsx, globals.css (design tokens)
 │   ├── src/features/           shell, explore, saved, ask, me, trail, map, feedback

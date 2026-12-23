@@ -1,0 +1,67 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1528" height="560" viewBox="0 0 1528 560" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" role="img" aria-label="rag-pipeline">
+<defs><marker id="h" viewBox="0 0 9 7" refX="9" refY="3.5" markerWidth="9" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L9,3.5 L0,7 z" fill="#000"/></marker></defs>
+<rect x="0" y="0" width="1528" height="560" fill="#fff"/>
+<rect x="40" y="30" width="1448" height="156" fill="none" stroke="#000" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="52" y="58" font-size="20" font-weight="700">Part A: Guards before the graph</text>
+<rect x="64" y="78" width="200" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="164.0" y="108.0" font-size="18" font-weight="700" text-anchor="middle">AI access gate</text>
+<text x="164.0" y="126.0" font-size="13" text-anchor="middle" fill="#222">AI access must be</text>
+<text x="164.0" y="144.0" font-size="13" text-anchor="middle" fill="#222">enabled for the user</text>
+<rect x="364" y="78" width="200" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="464.0" y="108.0" font-size="18" font-weight="700" text-anchor="middle">Rate limits</text>
+<text x="464.0" y="126.0" font-size="13" text-anchor="middle" fill="#222">per IP, per minute</text>
+<text x="464.0" y="144.0" font-size="13" text-anchor="middle" fill="#222">and day; global cap</text>
+<rect x="664" y="78" width="200" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="764.0" y="108.0" font-size="18" font-weight="700" text-anchor="middle">Daily quota</text>
+<text x="764.0" y="126.0" font-size="13" text-anchor="middle" fill="#222">per user, default 30</text>
+<text x="764.0" y="144.0" font-size="13" text-anchor="middle" fill="#222">questions a day</text>
+<rect x="964" y="78" width="200" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="1064.0" y="108.0" font-size="18" font-weight="700" text-anchor="middle">Unavailable</text>
+<text x="1064.0" y="126.0" font-size="13" text-anchor="middle" fill="#222">honest 503 reply,</text>
+<text x="1064.0" y="144.0" font-size="13" text-anchor="middle" fill="#222">never a made-up answer</text>
+<path d="M264,120 L364,120" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<path d="M564,120 L664,120" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<path d="M864,120 L964,120" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<text x="314.0" y="112" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">passed</text>
+<text x="614.0" y="94" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">within</text>
+<text x="614.0" y="112" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">limits</text>
+<text x="914.0" y="94" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">AI not</text>
+<text x="914.0" y="112" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">ready</text>
+<rect x="40" y="260" width="1448" height="230" fill="none" stroke="#000" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="52" y="288" font-size="20" font-weight="700">Part B: The graph</text>
+<rect x="64" y="340" width="200" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="164.0" y="370.0" font-size="18" font-weight="700" text-anchor="middle">Router</text>
+<text x="164.0" y="388.0" font-size="13" text-anchor="middle" fill="#222">picks trail, weather,</text>
+<text x="164.0" y="406.0" font-size="13" text-anchor="middle" fill="#222">park or both</text>
+<rect x="364" y="340" width="200" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="464.0" y="370.0" font-size="18" font-weight="700" text-anchor="middle">Retrieval</text>
+<text x="464.0" y="388.0" font-size="13" text-anchor="middle" fill="#222">FAISS, place-aware,</text>
+<text x="464.0" y="406.0" font-size="13" text-anchor="middle" fill="#222">25 mile radius</text>
+<rect x="664" y="340" width="200" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="764.0" y="370.0" font-size="18" font-weight="700" text-anchor="middle">Weather agent</text>
+<text x="764.0" y="388.0" font-size="13" text-anchor="middle" fill="#222">live forecast</text>
+<text x="764.0" y="406.0" font-size="13" text-anchor="middle" fill="#222">for the area</text>
+<rect x="964" y="340" width="200" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="1064.0" y="370.0" font-size="18" font-weight="700" text-anchor="middle">Answer synthesis</text>
+<text x="1064.0" y="388.0" font-size="13" text-anchor="middle" fill="#222">gpt-4o-mini writes</text>
+<text x="1064.0" y="406.0" font-size="13" text-anchor="middle" fill="#222">the grounded answer</text>
+<rect x="1264" y="340" width="200" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="1364.0" y="370.0" font-size="18" font-weight="700" text-anchor="middle">Quality checks</text>
+<text x="1364.0" y="388.0" font-size="13" text-anchor="middle" fill="#222">run after the graph</text>
+<text x="1364.0" y="406.0" font-size="13" text-anchor="middle" fill="#222">in the chat route</text>
+<path d="M264,382 L364,382" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<path d="M564,382 L664,382" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<path d="M864,382 L964,382" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<path d="M1164,382 L1264,382" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<text x="314.0" y="356" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">trail, park</text>
+<text x="314.0" y="374" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">or both</text>
+<text x="614.0" y="356" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">combined</text>
+<text x="614.0" y="374" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">or park</text>
+<path d="M764,162 L764,225 L240,225 L240,340" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<text x="502.0" y="218" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">allowed</text>
+<path d="M164,424 L164,458 L764,458 L764,424" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<text x="464.0" y="451" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">weather only</text>
+<path d="M464,340 L464,314 L1064,314 L1064,340" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<text x="764.0" y="307" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">trail only</text>
+<text x="40" y="530" font-size="20" font-family="'Times New Roman', Times, Georgia, serif">Figure 2: Question pipeline. Guards run first; the graph routes each question through retrieval, weather and answer synthesis.</text>
+</svg>
