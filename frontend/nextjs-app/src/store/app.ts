@@ -38,6 +38,10 @@ export const DEFAULT_FITNESS: FitnessProfile = {
 
 export interface ChatMessage {
   role: "user" | "assistant";
+  /** The backend message_id of an assistant answer (needed to rate it). */
+  id?: string;
+  /** The thumb the user gave this answer, once it was saved. */
+  rating?: "up" | "down";
   content: string;
   trails?: TrailReference[];
   weatherContext?: string;
@@ -196,6 +200,9 @@ interface AppState {
 
   addChatMessage: (m: ChatMessage) => void;
   setChatSession: (id: string) => void;
+  rateChatMessage: (id: string, rating: "up" | "down") => void;
+  /** Start a fresh conversation (after sign-out or a different account). */
+  resetChat: () => void;
   setChatLoading: (loading: boolean, waking?: boolean) => void;
   setChatNotice: (notice: ChatNotice | null) => void;
   setHighlighted: (trails: TrailReference[], weather?: string) => void;
@@ -379,6 +386,10 @@ export const useAppStore = create<AppState>()((set, get) => ({
 
   addChatMessage: (m) => set((s) => ({ chatMessages: [...s.chatMessages, m] })),
   setChatSession: (id) => set({ chatSessionId: id }),
+  rateChatMessage: (id, rating) =>
+    set((s) => ({ chatMessages: s.chatMessages.map((m) => (m.id === id ? { ...m, rating } : m)) })),
+  resetChat: () =>
+    set({ chatMessages: [CHAT_GREETING], chatSessionId: undefined, chatLoading: false, chatWaking: false, chatNotice: null }),
   setChatLoading: (chatLoading, chatWaking = false) => set({ chatLoading, chatWaking }),
   setChatNotice: (chatNotice) => set({ chatNotice }),
   setHighlighted: (highlightedTrails, weatherContext) =>

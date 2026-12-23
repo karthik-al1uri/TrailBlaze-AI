@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "./fixtures";
 import { MESA, detailTab, expectNoSeriousA11y, isMobile, openTrail, raiseSheet, waitForList } from "./helpers";
-import { mockAll } from "./mocks";
+import { mockAll, signedOut } from "./mocks";
 import AxeBuilder from "@axe-core/playwright";
 
 /** Stricter than the sweep: 0 violations of any impact inside the open dialog (the page behind it is covered by the sweep). */
@@ -131,6 +131,7 @@ test.describe("a11y sweep @ci", () => {
   });
 
   test("Sign-in sheet", async ({ page }) => {
+    await signedOut(page);
     await page.goto("/?tab=me");
     await page.getByTestId("me-signin").click();
     await expect(page.getByRole("dialog", { name: "Sign in" })).toBeVisible();

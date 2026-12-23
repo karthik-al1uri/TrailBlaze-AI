@@ -27,6 +27,7 @@ import { useOnline } from "@/lib/network";
 import { timeAgo } from "@/lib/time";
 import { formatDay, monthLabel } from "./format";
 import { Section } from "./Section";
+import { useAuth } from "@/lib/auth";
 import { useSessionApi } from "./sessionCache";
 
 const CONDITIONS: { label: string; icon: LucideIcon }[] = [
@@ -55,9 +56,14 @@ function ReportsSection({ trail }: { trail: MapTrail }) {
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
   const online = useOnline();
+  const auth = useAuth();
 
   async function submit(condition: string) {
     if (sending || !online) return;
+    if (auth.status !== "signed-in") {
+      auth.signIn();
+      return;
+    }
     setSending(condition);
     setError(null);
     const res = await submitTrailCondition(trail, condition);
@@ -97,6 +103,9 @@ function ReportsSection({ trail }: { trail: MapTrail }) {
 
       <div className="space-y-2" data-testid="condition-form">
         <h3 className="text-base font-semibold text-text">Report conditions</h3>
+        {auth.status === "signed-out" && (
+          <p className="text-sm text-muted">Sign in with Google to report conditions.</p>
+        )}
         <div className="grid grid-cols-3 gap-2">
           {CONDITIONS.map(({ label, icon: Icon }) => (
             <button

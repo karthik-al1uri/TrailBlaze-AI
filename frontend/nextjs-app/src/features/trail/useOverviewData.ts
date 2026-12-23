@@ -55,7 +55,7 @@ export function useNarrative(trail: MapTrail, enabled: boolean) {
       const cur = w && w.status !== "error" ? w.data?.current : undefined;
       if (cur) summary = `${Math.round(cur.temp_f)}°F, ${cur.weather_desc}, wind ${Math.round(cur.wind_mph)}mph`;
     }
-    const res = await fetchNarrative(trail.name, summary, MONTHS[new Date().getMonth()]);
+    const res = await fetchNarrative(trail.name, summary, MONTHS[new Date().getMonth()], trail.trail_id);
     if (res.status === "error") return res;
     const text = (res.data?.narrative ?? "").trim();
     if (!text || isPlaceholderNarrative(text)) return apiError("unavailable", "");

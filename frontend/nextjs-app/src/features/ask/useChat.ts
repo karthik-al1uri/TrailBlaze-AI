@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback } from "react";
+import { noteAiBlocked, noteAiCall } from "@/lib/auth";
 import { isWarmupPending, sendChat, warmupAssistant } from "@/lib/api";
 import { useAppStore } from "@/store/app";
 
@@ -23,6 +24,11 @@ export function useChatSend() {
       const result = await sendChat(query, useAppStore.getState().chatSessionId, language);
       const st = useAppStore.getState();
       if (result.status === "error") {
+        if (result.kind === "forbidden" && result.reason === "ai_not_enabled") {
+          noteAiBlocked("ai_not_enabled");
+          return;
+        }
+        if (result.kind === "rate_limited" && result.reason === "user_quota") noteAiBlocked("user_quota");
         // A failure is a system notice with Retry, never an assistant answer. Only a rate limit
         // carries the server's own words; everything else is fixed copy (apiFetch).
         st.setChatNotice({
@@ -36,8 +42,10 @@ export function useChatSend() {
       }
       const res = result.data;
       if (res.session_id) st.setChatSession(res.session_id);
+      noteAiCall();
       st.addChatMessage({
         role: "assistant",
+        id: res.message_id,
         content: res.answer,
         trails: res.trails_referenced,
         weatherContext: res.weather_context || undefined,
