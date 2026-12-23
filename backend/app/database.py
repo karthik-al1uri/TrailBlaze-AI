@@ -38,3 +38,5 @@ async def ensure_indexes():
     await get_db().client_errors.create_index(
         "created_at", expireAfterSeconds=CLIENT_ERRORS_TTL_SECONDS,
         name="client_errors_ttl")
+    # No TTL: the owner reads feedback and deletes it by hand.
+    await get_db().feedback.create_index("created_at", name="feedback_created_at")

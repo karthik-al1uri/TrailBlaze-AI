@@ -417,6 +417,73 @@
    "trail_name": "Hanging Lake Trail"
   }
  ],
+ "trail_geometry": [
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6345
+    },
+    {
+     "distance_mi": 0.14,
+     "elev_ft": 6415
+    },
+    {
+     "distance_mi": 0.28,
+     "elev_ft": 6485
+    },
+    {
+     "distance_mi": 0.42,
+     "elev_ft": 6555
+    },
+    {
+     "distance_mi": 0.56,
+     "elev_ft": 6625
+    },
+    {
+     "distance_mi": 0.7,
+     "elev_ft": 6695
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 0.7,
+   "name": "Mesa Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -104.781,
+      38.884
+     ],
+     [
+      -104.7802,
+      38.8844
+     ],
+     [
+      -104.7794,
+      38.8848
+     ],
+     [
+      -104.7786,
+      38.8853
+     ],
+     [
+      -104.7778,
+      38.8857
+     ],
+     [
+      -104.777,
+      38.8861
+     ]
+    ]
+   ],
+   "source": "cotrex",
+   "trail_id": "cotrex:28996873",
+   "trailheads": []
+  }
+ ],
  "trail_locations": [
   {
    "lat": 39.035773,

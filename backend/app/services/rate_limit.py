@@ -172,41 +172,56 @@ async def refund_quota(request: Request) -> None:
         logger.warning("rate_limit refund failed: %s", type(exc).__name__)
 
 
-def client_errors_rate_limit():
-    """Dependency for POST /api/client-errors: its own counters, never the LLM total.
+def _own_group_rate_limit(group: str, minute_name: str, day_name: str,
+                          minute_msg: str, day_msg: str):
+    """Dependency for a non-LLM route with its own counters, never the LLM total.
 
-    Minute counts live in the shared in-memory map under group "client_errors";
-    day counts in their own Mongo document `client_errors:YYYY-MM-DD`.
+    Minute counts live in the shared in-memory map under `group`; day counts
+    in their own Mongo document `<group>:YYYY-MM-DD`.
     """
     async def dependency(request: Request) -> None:
         if not settings.RATE_LIMIT_ENABLED:
             return
         key, via = client_key(request)
         now = datetime.now(timezone.utc)
-        retry = await _check_minute(
-            "client_errors", key, settings.CLIENT_ERRORS_PER_MINUTE)
+        retry = await _check_minute(group, key, getattr(settings, minute_name))
         if retry is not None:
-            raise _reject("minute", "client_errors", key, via,
-                          "Too many error reports. Please slow down.", retry)
+            raise _reject("minute", group, key, via, minute_msg, retry)
         try:
+            doc_id = f"{group}:{now:%Y-%m-%d}"
             field = f"ips.{key}"
             doc = await get_db()[COLLECTION].find_one_and_update(
-                {"_id": f"client_errors:{now:%Y-%m-%d}"},
+                {"_id": doc_id},
                 {"$inc": {field: 1}, "$set": {"updated_at": now}},
                 upsert=True, return_document=True)
-            over = doc.get("ips", {}).get(key, 0) > settings.CLIENT_ERRORS_PER_DAY
+            over = doc.get("ips", {}).get(key, 0) > getattr(settings, day_name)
             if over:
                 await get_db()[COLLECTION].update_one(
-                    {"_id": f"client_errors:{now:%Y-%m-%d}"}, {"$inc": {field: -1}})
+                    {"_id": doc_id}, {"$inc": {field: -1}})
         except Exception as exc:  # fail open
-            logger.warning("client_errors daily check failed, allowing: %s",
-                           type(exc).__name__)
+            logger.warning("%s daily check failed, allowing: %s",
+                           group, type(exc).__name__)
             return
         if over:
-            raise _reject("day", "client_errors", key, via,
-                          "Too many error reports today.", _seconds_to_midnight(now))
+            raise _reject("day", group, key, via, day_msg, _seconds_to_midnight(now))
 
     return dependency
+
+
+def client_errors_rate_limit():
+    """Dependency for POST /api/client-errors (group "client_errors")."""
+    return _own_group_rate_limit(
+        "client_errors", "CLIENT_ERRORS_PER_MINUTE", "CLIENT_ERRORS_PER_DAY",
+        "Too many error reports. Please slow down.",
+        "Too many error reports today.")
+
+
+def feedback_rate_limit():
+    """Dependency for POST /api/feedback (group "feedback")."""
+    return _own_group_rate_limit(
+        "feedback", "FEEDBACK_PER_MINUTE", "FEEDBACK_PER_DAY",
+        "You're sending reports too quickly. Please wait a minute and try again.",
+        "You've reached today's limit for reports. Thank you, please try again tomorrow.")
 
 
 def llm_rate_limit(group: str = "assistant"):

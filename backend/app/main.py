@@ -38,6 +38,7 @@ from backend.app.routes.nps import router as nps_router
 from backend.app.routes.sun import router as sun_router
 from backend.app.routes.similar import router as similar_router
 from backend.app.routes.client_errors import router as client_errors_router
+from backend.app.routes.feedback import router as feedback_router
 
 
 @asynccontextmanager
@@ -100,3 +101,4 @@ app.include_router(nps_router)
 app.include_router(sun_router)
 app.include_router(similar_router)
 app.include_router(client_errors_router)
+app.include_router(feedback_router)

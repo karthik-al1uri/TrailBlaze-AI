@@ -56,6 +56,7 @@ def seed(uri: str, db_name: str) -> dict:
         db.trail_locations.create_index("trail_id")
         db.reviews.create_index("trail_id")
         db.conditions.create_index("trail_id")
+        db.trail_geometry.create_index("trail_id", unique=True)
         return counts
     finally:
         client.close()
