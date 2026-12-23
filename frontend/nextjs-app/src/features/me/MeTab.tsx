@@ -6,7 +6,6 @@ import { useState } from "react";
 import { Button, Card, Skeleton } from "@/components/ui";
 import ReportProblem from "@/features/feedback/ReportProblem";
 import AppVersion from "@/features/shell/AppVersion";
-import { useIsDesktop } from "@/features/shell/useMediaQuery";
 import AccountCard from "./AccountCard";
 import ThemeControl from "./ThemeControl";
 
@@ -16,7 +15,6 @@ const FitnessPanel = dynamic(() => import("./FitnessPanel"), {
 });
 
 export default function MeTab() {
-  const isDesktop = useIsDesktop();
   const [reporting, setReporting] = useState(false);
   return (
     <div className="h-full space-y-3 overflow-y-auto px-3 pb-4">
@@ -42,17 +40,21 @@ export default function MeTab() {
         </Button>
       </Card>
 
-      <p className="px-1 text-sm">
-        <Link href="/privacy" className="font-semibold text-accent underline">
-          Privacy notice
-        </Link>
-      </p>
-      <p className="px-1 text-sm text-muted">
-        Trail data from COTREX, the US Forest Service, OpenStreetMap and the National Park Service. Map tiles
-        from OpenStreetMap, OpenTopoMap, Esri, USGS and Waymarked Trails.
-      </p>
-      {/* On desktop the version sits in the panel footer. */}
-      {!isDesktop && <AppVersion className="px-1" />}
+      <Card>
+        <h3 className="mb-2 text-base font-semibold text-text">About</h3>
+        <AppVersion />
+        <h4 className="mt-3 text-sm font-semibold text-text">Credits</h4>
+        <p data-testid="about-credits" className="mt-1 text-sm text-muted">
+          Trail data from COTREX (Colorado Parks and Wildlife), the US Forest Service (USFS), the National Park
+          Service (NPS) and © OpenStreetMap contributors (ODbL). Map tiles from OpenStreetMap, OpenTopoMap, Esri,
+          USGS and Waymarked Trails.
+        </p>
+        <p className="mt-3 text-sm">
+          <Link href="/privacy" className="font-semibold text-accent underline">
+            Privacy notice
+          </Link>
+        </p>
+      </Card>
       <ReportProblem open={reporting} onClose={() => setReporting(false)} />
     </div>
   );

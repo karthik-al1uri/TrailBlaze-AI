@@ -189,7 +189,7 @@ test.describe("trail detail: Overview", () => {
     await expect(page.getByTestId("save-trail").last()).toBeVisible();
     await expect(page.getByTestId("share-trail")).toBeVisible();
     await expect(d.getByText("Easy", { exact: true }).first()).toBeVisible();
-    await expect(d.getByText("COTREX")).toBeVisible();
+    await expect(d.getByText("COTREX")).toHaveCount(0); // sources are never shown per trail
     for (const t of ["overview", "route", "conditions", "reviews"] as const) await expect(tab(page, t)).toBeVisible();
     await expect(tab(page, "overview")).toHaveAttribute("aria-selected", "true");
     await expect(d.getByRole("heading", { level: 3, name: "AI summary" })).toBeVisible();

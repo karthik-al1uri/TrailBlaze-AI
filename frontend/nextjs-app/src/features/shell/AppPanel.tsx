@@ -6,7 +6,6 @@ import { useIsClient } from "@/components/ui/useIsClient";
 import ExploreTab from "@/features/explore/ExploreTab";
 import DetailPanel from "@/features/trail/DetailPanel";
 import { useAppStore, type AppTab } from "@/store/app";
-import AppVersion from "./AppVersion";
 import { TAB_ITEMS, TAB_LABEL } from "./tabs";
 import { useNavigateTab } from "./useNavigateTab";
 
@@ -69,11 +68,6 @@ export default function AppPanel({ isDesktop }: { isDesktop: boolean }) {
           </div>
           <DetailPanel />
         </div>
-        {showDesktopChrome && (
-          <footer className="shrink-0 border-t border-border px-4 py-1.5 max-md:hidden">
-            <AppVersion />
-          </footer>
-        )}
       </div>
     </Sheet>
   );
