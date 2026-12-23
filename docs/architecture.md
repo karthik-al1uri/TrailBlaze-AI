@@ -39,14 +39,16 @@ Example questions it is designed for:
                                │  Next.js rewrite: /api/* → $NEXT_PUBLIC_API_BASE_URL/api/*
 ┌──────────────────────────────▼───────────────────────────────────┐
 │ FRONTEND  Next.js 15 (frontend/nextjs-app/)                      │
-│  features/ (shell, explore, saved, ask, me, trail, map)          │
+│  features/ (shell, explore, saved, ask, me, trail, map, admin)   │
+│  lib/firebaseClient.ts: Google sign-in (Firebase Auth) ──────────┼──► Firebase Auth
 │  TrailMap · ChatPanel · components/ui · store/app.ts (zustand)   │
 │  lib/api.ts (all backend calls) · iNaturalist + Nominatim direct │
 └──────────────────────────────┬───────────────────────────────────┘
                                │ HTTP (fetch)
 ┌──────────────────────────────▼───────────────────────────────────┐
 │ BACKEND  FastAPI, port 8000 (backend/app/)                       │
-│  18 route modules, 42 API operations                             │
+│  20 route modules (incl. me, admin); verifies ID tokens          │
+│  (services/auth.py) against Google's public certificates         │
 │  services/: ai_service · scoring · crowd_predictor ·             │
 │             seasonal_analyzer · wildlife_alerts                  │
 └───────┬──────────────────────────┬───────────────────────┬───────┘
@@ -60,6 +62,26 @@ Example questions it is designed for:
                       │ 5,714 vectors          │   │ OpenAI                │
                       └────────────────────────┘   └───────────────────────┘
 ```
+
+### Accounts and authorization
+
+Accounts use Firebase Auth with Google sign-in only (popup). The Firebase project is configured in the browser by the public `NEXT_PUBLIC_FIREBASE_*` values; the backend only knows `FIREBASE_PROJECT_ID`.
+
+1. The browser signs in with Google through Firebase (`lib/firebaseClient.ts`) and gets a Firebase ID token.
+2. `lib/api.ts` sends it as `Authorization: Bearer <token>` on `/api/*` requests, through the same rewrite proxy as every other call.
+3. `backend/app/services/auth.py` verifies the token signature against Google's public certificates (cached; no service account or extra IAM is needed), and checks the audience and issuer against `FIREBASE_PROJECT_ID`.
+4. `require_user` upserts the `users` document (email, name, photo, `last_seen_at`; new users start with `ai_enabled: false`) and returns the user. A missing or invalid token gives 401.
+
+Three dependencies gate routes:
+
+| Dependency | Rule | Used by |
+|---|---|---|
+| none | open to everyone | trails, search, details, weather, geometry, feedback ("Report a problem"), client errors, review and condition reads (a signed-in caller also sees which review is theirs), narrate, similar |
+| `require_user` | signed in | `POST/PUT/DELETE /api/reviews`, `POST /api/reviews/{id}/report`, `POST /api/conditions/report`, `/api/sessions` routes, itinerary save, list, get and delete, `POST /api/chat/feedback`, `/api/me` routes |
+| `require_ai_user` | signed in and `ai_enabled` (403 `ai_not_enabled` otherwise) | `POST /api/chat`, `POST /api/itineraries/generate` |
+| `require_admin` | verified email in `ADMIN_EMAILS` (403 otherwise) | every `/api/admin/*` route |
+
+The two AI routes also pass the per-IP limiter and global daily cap, then a per-user daily quota (`USER_AI_DAILY_QUOTA`, default 30 per UTC day, stored in `user_quota` and refunded when the assistant was unavailable and no LLM call was made). Saved trails stay in the browser and need no account.
 
 The frontend proxies `/api/*` to the backend through the rewrite in `frontend/nextjs-app/next.config.ts`, which targets `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000`). `src/lib/api.ts` sends every request to a relative `/api/...` path (`BASE = ""`), so all backend calls go through that rewrite. Two calls go straight from the browser to third parties: iNaturalist (wildlife) and Nominatim (drive-time geocoding, `geocodeAddress()` in `lib/api.ts`).
 
@@ -202,17 +224,18 @@ Configuration (`backend/app/config.py`) reads environment variables and loads th
 ### Chat and sessions
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/api/chat` | body `{query (1 to 1000 chars), session_id?, language? ("en"/"es")}`. See [request flow](#request-flow-ai-chat). 503 `assistant_unavailable` when the AI is down; 429 when rate limited. |
-| POST | `/api/sessions` | creates a session (UUID). |
-| GET | `/api/sessions/{session_id}` | session record. |
-| GET | `/api/sessions/{session_id}/history` | chat history. |
+| POST | `/api/chat` | needs AI access. Body `{query (1 to 1000 chars), session_id?, language? ("en"/"es")}`. See [request flow](#request-flow-ai-chat). 401 not signed in, 403 `ai_not_enabled`, 503 `assistant_unavailable` when the AI is down, 429 when rate limited or the user's daily quota is used. |
+| POST | `/api/chat/feedback` | signed in. Thumbs up or down on one assistant message: `{message_id, session_id, rating ("up"/"down"), reason? (wrong_trail, wrong_facts, not_helpful, unsafe, other; kept for "down"), comment? (max 300 chars)}`. One rating per user per message, stored in `ai_feedback`. Rate limited (group `feedback`). |
+| POST | `/api/sessions` | signed in. Creates a session (UUID) owned by the user. |
+| GET | `/api/sessions/{session_id}` | signed in; session record. |
+| GET | `/api/sessions/{session_id}/history` | signed in; chat history. |
 
 ### Itineraries (`routes/itineraries.py`)
 | Method | Path | Notes |
 |---|---|---|
-| GET / POST | `/api/itineraries` | list / save itineraries. |
-| GET / DELETE | `/api/itineraries/{itinerary_id}` | get / delete one. |
-| POST | `/api/itineraries/generate` | body `{days (default 3), difficulty, region, interests}`. Calls the OpenAI chat completions API directly (`max_tokens=600`, `temperature=0.5`). Returns `{itinerary, days}`; 503 `assistant_unavailable` when the AI is down. Not part of the LangGraph graph. |
+| GET / POST | `/api/itineraries` | signed in; list / save itineraries. |
+| GET / DELETE | `/api/itineraries/{itinerary_id}` | signed in; get / delete one. |
+| POST | `/api/itineraries/generate` | needs AI access and counts against the user's daily quota. Body `{days (default 3), difficulty, region, interests}`. Calls the OpenAI chat completions API directly (`max_tokens=600`, `temperature=0.5`). Returns `{itinerary, days}`; 503 `assistant_unavailable` when the AI is down. Not part of the LangGraph graph. |
 
 ### Geometry and GPX (`routes/geometry.py`)
 | Method | Path | Notes |
@@ -226,19 +249,46 @@ Configuration (`backend/app/config.py`) reads environment variables and loads th
 |---|---|---|
 | GET | `/api/photos` | `name`, `location`. Reads cached photos from the `trail_photos` collection (filled by the Unsplash cache script). Returns an empty list if none are cached. |
 | GET | `/api/weather` | `lat`, `lng`, `location`. Open-Meteo current conditions and 4-day forecast. Returns `{location, current, forecast, safety_notes, hiking_advisory}`. |
-| POST | `/api/conditions/report` | body `{trail_name, condition, note}`. `condition` must be one of Clear, Muddy, Snow, Icy, Downed Tree, Washed Out. |
+| POST | `/api/conditions/report` | signed in. Body `{trail_name, condition, note}`. `condition` must be one of Clear, Muddy, Snow, Icy, Downed Tree, Washed Out. |
 | GET | `/api/conditions/recent` | latest reports across all trails. `limit` (default 15). `reported_at` is UTC with a `Z` suffix. |
 | GET | `/api/conditions/{trail_ref}` | reports for one trail. `limit` (default 5). |
-| POST | `/api/reviews` | body `{trail_name, rating (1 to 5), title, body, hike_date, difficulty_felt}`; `difficulty_felt` is checked against a fixed list. |
-| GET | `/api/reviews/{trail_ref}` | `limit` (default 10, max 50), `sort` (`newest` default, else oldest first). |
-| GET | `/api/reviews/{trail_ref}/summary` | average rating, totals, breakdowns, and the trail's `sentiment_summary` if one was stored. Answers 200 with zero totals for a trail without reviews. |
+| POST | `/api/reviews` | signed in. Body `{trail_name, trail_id?, rating (1 to 5), title (max 80), body (max 1000), hike_date (past or today, YYYY-MM-DD), difficulty_felt, condition_tags?, accuracy?}`. `difficulty_felt` is checked against a fixed list; `condition_tags` are from dry, muddy, snow, icy, wet_crossings, downed_trees, overgrown, crowded, bugs; `accuracy` is `{length, difficulty, conditions}` with each one of accurate, inaccurate, not_sure. 404 for an unknown trail; 409 `review_exists` if the user already reviewed that trail (one review per user per trail). |
+| PUT | `/api/reviews/{review_id}` | signed in; edit your own review (same body fields). |
+| DELETE | `/api/reviews/{review_id}` | signed in; delete your own review (204). |
+| POST | `/api/reviews/{review_id}/report` | signed in. Optional `{reason}`; counts once per user (`report_count`); 400 `own_review` for your own review. |
+| GET | `/api/reviews/{trail_ref}` | `limit` (default 10, max 50), `sort` (`newest` default, else oldest first). Public: hidden reviews, and sample and pre-account reviews (unless `SHOW_SAMPLE_REVIEWS=true`), are left out; reviews carry no author name (the app shows "Verified hiker"). |
+| GET | `/api/reviews/{trail_ref}/summary` | average rating, totals, breakdowns, accuracy counts, and the trail's `sentiment_summary` if one was stored. Same visibility rules as the list. Answers 200 with zero totals for a trail without reviews. |
+| GET | `/api/me` | signed in. `{uid, name, email, photo_url, ai_enabled, is_admin, ai_access (none, pending, approved or denied), ai_quota {limit, used, resets_at}}`. |
+| POST | `/api/me/ai-access-request` | signed in. Optional `{note (max 300)}`; creates or resets the user's `ai_access_requests` entry to `pending` (`approved` is returned if already enabled). Rate limited (group `feedback`). |
+| DELETE | `/api/me` | signed in. Deletes the user's account data (user document, sessions and chat history, AI feedback, reviews, condition reports, itineraries, access request, quota rows) and returns 204; anonymous AI usage rows are kept without the uid. |
 | GET | `/api/isochrone/` | `lat`, `lng`, `duration_minutes` (default 60). OpenRouteService `driving-car` isochrone when `ORS_API_KEY` is set; otherwise, or on error, a 32-point circle with `approximate: true` and a message. The frontend calls `/api/isochrone` without the trailing slash. |
 | GET | `/api/nps/alerts` | `park_code` (default `romo`). NPS alerts API (`limit=10`). Returns `{alerts: [{title, description, category, url}], park_code}`, or an `error` if `NPS_API_KEY` is not set. Not cached. |
 | GET | `/api/sun` | `lat`, `lng`. sunrise-sunset.org. Returns `sunrise, sunset, solar_noon, day_length, golden_hour_start`. |
 | POST | `/api/client-errors` | the frontend's error log: `{kind (js_error, unhandled_rejection, render_error, api_error), message, stack?, page, trail_id?, viewport, app_version, api_path?, status?}`. Returns **204**. Stores only those fields plus `created_at` (no IP, user agent or cookies); the page is stored without its query string except `trail` and `tab`; documents expire after 30 days. Rate limited (group `client_errors`). |
 | POST | `/api/feedback` | "Report a problem": `{message (1 to 1000 chars), page?, trail_id?, viewport?, app_version?}`. Returns **201** `{"ok": true}`. Stores those fields plus `created_at` and `status: "new"`; no IP, user agent or email, no TTL (read and delete by hand in the `feedback` collection). Rate limited (group `feedback`); 429 carries `Retry-After`. |
 
-`{trail_ref}` accepts a stable `trail_id` or, for older links, a trail name. The AI routes (`chat`, `itineraries/generate`: group `assistant`; `narrate`, `similar`: group `auto`) are rate limited per IP and per day, plus a global daily cap; see [deployment.md](deployment.md#rate-limits).
+### Admin API (`routes/admin.py`)
+
+Every route under `/api/admin` requires a verified Google email listed in `ADMIN_EMAILS` (403 `admin_only` otherwise). The `/admin` page in the frontend is a client of these routes.
+
+| Method | Path | Notes |
+|---|---|---|
+| GET | `/api/admin/overview` | counts and recent usage for the Overview section. |
+| GET | `/api/admin/access-requests` | `status` (`pending` default, or `all`), `limit`. |
+| POST | `/api/admin/access-requests/{uid}` | body `{decision: "approve" or "deny"}`; approving sets `ai_enabled` on the user. |
+| GET | `/api/admin/users` | `limit` (default 500). |
+| PATCH | `/api/admin/users/{uid}` | body `{ai_enabled: bool}`; turns AI access on or off. |
+| GET | `/api/admin/questions` | `days` (default 30), `limit`. Most frequent questions, and recent thumbs-down answers. |
+| GET | `/api/admin/reviews` | `filter` (`all`, `reported` or `hidden`), `limit`. Also returns accuracy counts. |
+| POST | `/api/admin/reviews/{review_id}/hide` | body `{hidden: bool}`. |
+| GET | `/api/admin/client-errors` | `limit` (default 100). |
+| GET | `/api/admin/feedback` | `limit` (default 100). "Report a problem" messages. |
+| GET | `/api/admin/top-trails` | `days` (default 30), `limit`. Most opened trails, from `trail_views`. |
+| GET | `/api/admin/export` | JSON backup download of `users`, `reviews`, `ai_feedback` and `ai_access_requests`. Contains names and emails (not anonymized). |
+
+The frontend adds the `/admin` page (sections Overview, Access requests, Users, Questions, Reviews, Client errors, Feedback, Top trails, Export backup) and the `/privacy` page.
+
+`{trail_ref}` accepts a stable `trail_id` or, for older links, a trail name. The AI routes (`chat`, `itineraries/generate`: group `assistant`, which also need sign-in, AI access and the per-user quota; `narrate`, `similar`: group `auto`) are rate limited per IP and per day, plus a global daily cap; see [deployment.md](deployment.md#rate-limits).
 
 Interactive API docs (OpenAPI) are served by FastAPI at `/docs` on a running backend.
 
@@ -290,7 +340,7 @@ src/store/app.ts    the zustand store
 - **Overview:** route thumbnail, distance, elevation gain, estimated time, surface, dogs, manager, TrailBlaze Score, the AI summary (`POST /api/trails/narrate`), weather and 4-day forecast, and, only after "Show similar and nearby trails" is pressed, Similar trails (`/api/trails/similar`), Nearby trails and Photos.
 - **Route:** distance, elevation gain and time computed from the route, the elevation profile (dashed lines mark gaps between segments), **Download GPX** (`GET /api/geometry/gpx`) and **Show on map**.
 - **Conditions:** recent reports and a report form (disabled when offline), best day this week, expected crowds, best months, daylight, park alerts (NPS trails only) and wildlife nearby (iNaturalist, from the browser).
-- **Reviews:** rating summary, latest reviews and a write-a-review form.
+- **Reviews:** rating summary, accuracy counts, latest reviews (shown as "Verified hiker") and a write-a-review form for signed-in users (rating, condition tags, accuracy checks). Your own review can be edited or deleted, and others' reviews can be reported.
 
 Opening a trail makes 4 detail requests: `GET /api/trails/by-id/{id}` (only when opened from a link), `GET /api/geometry`, `GET /api/weather` and `POST /api/trails/narrate`. The Conditions and Reviews tabs load when opened; the three lazy sections load on request. (The old panel made about 15 requests on open.) An unknown id shows "We couldn't find that" instead of an empty panel.
 
@@ -317,8 +367,8 @@ Opening a trail makes 4 detail requests: `GET /api/trails/by-id/{id}` (only when
 3. The referenced trails appear as chips under the answer and are highlighted on the map (`highlightedTrails` in the store); a chip opens the trail.
 
 ### C. Submitting a review
-1. The "Write a review" form (Reviews tab) collects rating, title, body, hike date and difficulty felt.
-2. `submitReview()` → `POST /api/reviews`, which validates the rating (1 to 5) and `difficulty_felt`, then inserts into `reviews` with a UTC timestamp.
+1. A signed-in user opens the "Write a review" form (Reviews tab): rating, title, body, hike date, difficulty felt, condition tags and the accuracy checks. Signed-out visitors are asked to sign in first.
+2. `submitReview()` → `POST /api/reviews` (with the Bearer token), which validates the fields, rejects a second review of the same trail by the same user, then inserts into `reviews` with the user's `uid` and a UTC timestamp.
 3. On success the form resets and the reviews and summary are fetched again.
 
 ### D. Surprise me
@@ -350,13 +400,19 @@ Database name from `MONGO_DB_NAME` (default `trailblaze`). Collections used in c
 | `trail_geometry` | the data load (origin `load`) and `services/geometry_cache.py` (on-demand fetch, elevation, trailheads), keyed by `trail_id` | `/api/geometry` and its GPX endpoints |
 | `trailheads` | `mongo_loader.py` | trailhead routes |
 | `trail_photos` | `backend/scripts/cache_trail_photos.py` | `/api/photos` |
-| `reviews` | `/api/reviews`, `backend/scripts/seed_reviews.py` | review routes, seasonal analyzer |
+| `reviews` | `/api/reviews`, `backend/scripts/seed_reviews.py` (sample reviews, no `uid`). Real reviews add `uid`, `condition_tags`, `accuracy`, `report_count`, `reported_by`, `hidden`, `is_sample`, `updated_at` | review routes, admin routes, seasonal analyzer |
 | `conditions` | `/api/conditions/report`, `backend/scripts/seed_conditions.py` | condition routes |
 | `client_errors` | `POST /api/client-errors` (30-day TTL) | read by the owner in MongoDB |
 | `feedback` | `POST /api/feedback` (no TTL) | read by the owner in MongoDB |
 | `rate_limits` | the AI rate limiter (one document per UTC day) | the rate limiter |
 | `sessions`, `chat_history` | chat and session routes | chat and session routes |
 | `itineraries` | itinerary routes | itinerary routes |
+| `users` | `services/auth.py` on each authenticated request (`_id` is the Firebase uid: email, name, photo URL, `email_verified`, `created_at`, `last_seen_at`, `ai_enabled`) | `/api/me`, admin routes |
+| `user_quota` | the per-user AI quota (one document per user per UTC day) | `/api/me`, the quota check |
+| `ai_usage` | AI routes (usage and cost rows; the uid is removed when the user deletes their account) | admin overview |
+| `ai_feedback` | `POST /api/chat/feedback` | admin questions, backup export |
+| `ai_access_requests` | `POST /api/me/ai-access-request`, admin decisions (`_id` is the uid; `status` pending, approved or denied) | `/api/me`, admin routes, backup export |
+| `trail_views` | `POST /api/trails/narrate` (one count per trail per UTC day, for real trails only) | admin top trails |
 
 Document counts noted in earlier docs (TODO: verify against the production database; it was not reachable during the cleanup): `trails` 5,661 (earlier docs; local MongoDB is 5,714 on 2026-12-22); `trail_photos` 4,977; storage about 4 MB on an Atlas M0 (512 MB) cluster; 92 trails without coordinates (locally 11 on 2026-12-23). The `trail_centroids` count of 19,103 was reproduced on 2026-12-19 by running `cache_trail_centroids.py` against COTREX into a local database.
 
@@ -369,6 +425,7 @@ Trail fields returned by the API (`backend/app/models/trail.py`): `cotrex_fid, f
 | Service | Used for | Called from | Key |
 |---|---|---|---|
 | OpenAI | GPT-4o-mini (router, synthesizer, narrator, itineraries); `text-embedding-3-small` (index and queries) | `ai/langgraph/agents.py`, `ai_service.py`, `routes/narrate.py`, `routes/itineraries.py`, `ai/rag/rebuild_index.py` | `OPENAI_API_KEY` |
+| Firebase Auth (Google) | sign-in popup (browser); ID tokens verified with Google's public certificates (backend) | `src/lib/firebaseClient.ts`, `services/auth.py` | public `NEXT_PUBLIC_FIREBASE_*` web config; `FIREBASE_PROJECT_ID` (no secret) |
 | MongoDB Atlas | primary database | `backend/app/database.py`, scripts | `MONGO_URI` |
 | Open-Meteo forecast | current weather, forecasts, best day, crowd | `routes/weather.py`, `routes/trails.py`, `ai/services/weather.py`, `ai/langgraph/agents.py` | none |
 | Open-Meteo archive | last year's daily weather for the seasonal heatmap | `services/seasonal_analyzer.py` | none |
@@ -402,7 +459,7 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 | Pydantic | Validates request and response shapes at runtime: rating range (1 to 5), required fields, allowed values (condition types, `difficulty_felt`). |
 | Uvicorn | ASGI server. The Docker image runs a single process (no `--workers`). |
 | Motor | Async MongoDB driver (see below). |
-| MongoDB Atlas | Trails, locations, geometry, photos, reviews, conditions, sessions, chat history, itineraries, client errors, feedback. |
+| MongoDB Atlas | Trails, locations, geometry, photos, reviews, conditions, sessions, chat history, itineraries, client errors, feedback, users, AI quota, usage and feedback, access requests, trail views. |
 | FAISS | In-process similarity search over 5,714 vectors of 1,536 dimensions. |
 | LangGraph | The router → vector → weather → synthesizer state machine over a typed shared state. |
 | OpenAI | GPT-4o-mini for routing, answers, trail previews and itineraries; `text-embedding-3-small` for the index and queries. |
@@ -435,7 +492,7 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 
 **Why Docker?** A container image runs the same in development and production. Until December 2026 it ran on AWS ECS Fargate; that pipeline was removed and a Google Cloud Run setup is being prepared (see [deployment.md](deployment.md)).
 
-**No authentication.** Out of scope for the course project. Fitness profiles and saved trails live in `localStorage`; chat sessions are anonymous UUIDs.
+**Accounts.** Google sign-in only, through Firebase Auth, with ID tokens verified by the backend (see [Accounts and authorization](#accounts-and-authorization)). Accounts are optional for browsing; they gate writing (reviews, condition reports) and the AI features. Fitness profiles and saved trails still live in `localStorage`; chat sessions belong to the signed-in user.
 
 ---
 
@@ -452,7 +509,7 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 ## Known limitations
 
 - The FAISS index has coordinates for 5,144 of 5,714 documents (570 empty: the name's centroid belongs to another source), but retrieval does not use them. The weather agent reads the first retrieved document's `lat`/`lng`, or falls back to a place name in the question or a central-Colorado default. "Trails near Leadville" still returns USFS trails 48-126 mi away (no Leadville alias).
-- Reviews in the dataset are synthetic (`review_generator.py`, `seed_reviews.py`); condition reports can also be seeded (`seed_conditions.py`).
+- Seeded reviews are synthetic (`review_generator.py`, `seed_reviews.py`) and hidden by default (`SHOW_SAMPLE_REVIEWS`); condition reports can also be seeded (`seed_conditions.py`).
 - Route geometry is stored per trail (`trail_geometry`); a trail with no stored route is fetched once from its own source, and NPS or OSM trails without a stored route have no route. The Route tab says so.
 - The distance in the Overview tab comes from the trail record and the Route tab sums the stored route, so the two can differ: for 341 of 5,351 trails with both values (272 of 1,180 COTREX trails) the route is more than 1.5 times or under two thirds of the recorded length (counted on the local database on 2026-12-23). Likely root cause: a COTREX record is one segment while the stored route is every segment with that name (TODO: verify); the data fix is Stage 4.5. Until then the UI labels the two honestly ("Listed length" on the Overview, "Mapped route" on the Route tab, each with an estimated time computed from its own distance) and the Route tab adds a note when they differ by more than 25%.
 - 11 OSM trails have no position and no region, so `/api/trails/featured` omits them (5,703 of 5,714).

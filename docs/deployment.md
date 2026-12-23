@@ -4,7 +4,7 @@ Target: backend on Google Cloud Run, database on MongoDB Atlas (M0), frontend on
 
 **Which code is live.** The production backend is Cloud Run revision `trailblaze-api-00004-tl6` (Stage 2.6). It predates the Stage 3 redesign: until the post-merge backend deploy (an owner step), production still has the canned chat fallback instead of the 503 `assistant_unavailable` response, no `POST /api/feedback` or `POST /api/client-errors` (the new frontend's error log and "Report a problem" fail quietly against it), and `/api/trails/featured` omits unrated trails (TODO: verify against the live service after the deploy). Preview deployments of the new frontend against revision 00004 therefore show those parts in their old form. Everything in this file below describes revision 00004 unless it says Stage 3.
 
-**State on 2026-12-22:** the app is live. Frontend: https://trailblaze-ai-theta.vercel.app (new Vercel project `trailblaze-ai`). Backend: https://trailblaze-api-901026873073.us-central1.run.app (Cloud Run service `trailblaze-api`). The old AWS ECS backend is gone (its files are in git history: `git show 26a7b29^:.github/workflows/deploy-ecs.yml`). The AWS resources and `AWS_*` GitHub secrets were not touched; shutting them down is a manual step (TODO: verify their state). The old Vercel project behind https://trail-blaze-ai.vercel.app is in another Vercel team and was not touched. It is still connected to this GitHub repo (it posts PR preview checks and builds production from `main`), and it still serves the old frontend; disconnecting or deleting it is an owner step.
+**State on 2026-12-22:** the app is live. Frontend: https://trailblaze-ai-theta.vercel.app (new Vercel project `trailblaze-ai`). Backend: https://trailblaze-api-901026873073.us-central1.run.app (Cloud Run service `trailblaze-api`). The old AWS ECS backend is gone (its files are in git history: `git show 26a7b29^:.github/workflows/deploy-ecs.yml`). The `AWS_*` GitHub secrets were deleted on 2026-12-22; shutting down any remaining AWS resources is a manual step (TODO: verify their state). The old Vercel project behind https://trail-blaze-ai.vercel.app is in another Vercel team; its GitHub access to this repo was removed on 2026-12-23, so it no longer builds from this repo, but it still serves an old frontend build until it is deleted (owner step).
 
 ## Live deployment (2026-12-22)
 
@@ -130,7 +130,7 @@ Run the binding loop after the secrets exist (next step). To grant on the whole 
 
 ### Create the secrets
 
-Backend variables read in code (`backend/app/config.py`, `backend/app/routes/nps.py`): `MONGO_URI`, `MONGO_DB_NAME`, `OPENAI_API_KEY`, `OPENAI_CHAT_MODEL`, `OPENAI_EMBEDDING_MODEL`, `ORS_API_KEY`, `NPS_API_KEY`, `CORS_ORIGINS`, `DEBUG`, plus the rate-limit settings `RATE_LIMIT_ENABLED`, `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`, `RATE_LIMIT_AUTO_PER_MINUTE`, `RATE_LIMIT_AUTO_PER_DAY`, `LLM_DAILY_CAP`, `CLIENT_ERRORS_PER_MINUTE`, `CLIENT_ERRORS_PER_DAY`, `FEEDBACK_PER_MINUTE`, `FEEDBACK_PER_DAY` (the last four are Stage 3, not on revision 00004; see "Rate limits" in section 4).
+Backend variables read in code (`backend/app/config.py`, `backend/app/routes/nps.py`): `MONGO_URI`, `MONGO_DB_NAME`, `OPENAI_API_KEY`, `OPENAI_CHAT_MODEL`, `OPENAI_EMBEDDING_MODEL`, `ORS_API_KEY`, `NPS_API_KEY`, `CORS_ORIGINS`, `DEBUG`, plus the rate-limit settings `RATE_LIMIT_ENABLED`, `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`, `RATE_LIMIT_AUTO_PER_MINUTE`, `RATE_LIMIT_AUTO_PER_DAY`, `LLM_DAILY_CAP`, `CLIENT_ERRORS_PER_MINUTE`, `CLIENT_ERRORS_PER_DAY`, `FEEDBACK_PER_MINUTE`, `FEEDBACK_PER_DAY` (the last four are Stage 3, not on revision 00004; see "Rate limits" in section 4). Accounts add `FIREBASE_PROJECT_ID`, `ADMIN_EMAILS`, `USER_AI_DAILY_QUOTA` and `SHOW_SAMPLE_REVIEWS` (see "Accounts" in section 4). None of them is a secret, so they are plain env vars, not Secret Manager entries.
 
 - Secret Manager: `MONGO_URI` (the Atlas connection string), `OPENAI_API_KEY`, `ORS_API_KEY`, `NPS_API_KEY`.
 - Plain environment variables: `MONGO_DB_NAME=trailblaze`, `CORS_ORIGINS=<Vercel URL(s)>`. `OPENAI_CHAT_MODEL` (default `gpt-4o-mini`), `OPENAI_EMBEDDING_MODEL` (default `text-embedding-3-small`) and `DEBUG` (default `false`) can stay at their defaults. Do not change the embedding model: the committed index uses 1536-dim `text-embedding-3-small` vectors.
@@ -216,7 +216,7 @@ Why these values:
 - `--min-instances 0`: scale to zero costs nothing idle, but the first request after idle pays a cold start (about 1.5 s to a healthy `/health` locally; about 3 s uvicorn startup on Cloud Run; end to end 24.3 s and 21.5 s on revision 00002; after Stage 2.5 see the Live deployment table). `--min-instances 1` removes it and costs money continuously; owner decision.
 - `--max-instances 2`: caps cost and Atlas M0 connections.
 - `--timeout 60`: chat answers take around 8 s; 60 s leaves room for slow OpenAI calls.
-- `--allow-unauthenticated`: the Vercel rewrite calls the service without a Google identity token, so it must be public. Abuse protection is the rate limits below; there is no auth.
+- `--allow-unauthenticated`: the Vercel rewrite calls the service without a Google identity token, so it must be public. Abuse protection is the rate limits below plus sign-in for the AI routes (the backend checks the Firebase ID token itself; Cloud Run IAM is not involved).
 - The `:latest` secret version is resolved when the revision starts; see section 7 for updating secrets.
 
 Verify (the service URL is printed by the deploy, or fetch it):
@@ -229,10 +229,30 @@ curl -s -i "$URL/health"
 # 200 "starting" (index.state "loading"): the AI stack is still warming up, see below
 # 503 "degraded": MongoDB is unreachable (Atlas network access, wrong MONGO_URI) or the AI init failed
 
-curl -s -X POST "$URL/api/chat" \
-  -H 'Content-Type: application/json' \
-  -d '{"query":"Easy hikes near Leadville","language":"en"}'
+curl -s -i "$URL/api/trails/featured"
+# POST /api/chat now needs a Firebase ID token for a user with AI access (401 without a token, 403 ai_not_enabled
+# without access), so test it from the signed-in app rather than with curl.
 ```
+
+### Accounts
+
+Sign-in is Firebase Auth (Google provider only). The backend verifies each Firebase ID token against Google's public certificates, so it needs no service account, secret or extra IAM role for this. Add these environment variables to the Cloud Run service (they create a new revision):
+
+| Variable | Value |
+|---|---|
+| `FIREBASE_PROJECT_ID` | the Firebase project id (the token audience and issuer are checked against it; the code has a default, set it explicitly) |
+| `ADMIN_EMAILS` | comma-separated Google emails allowed into `/admin`, for example `you@example.com` (the token's email must be verified) |
+| `USER_AI_DAILY_QUOTA` | optional; AI requests per user per UTC day (default 30) |
+| `SHOW_SAMPLE_REVIEWS` | leave unset in production (default `false` hides seeded sample reviews) |
+
+```bash
+gcloud run services update "$SERVICE" --region "$REGION" \
+  --update-env-vars "FIREBASE_PROJECT_ID=your-firebase-project-id,ADMIN_EMAILS=you@example.com"
+```
+
+(TODO: verify this exact command; use the `^@^` delimiter form from above if `ADMIN_EMAILS` holds more than one address, because it contains a comma.)
+
+Per-user quota: the `user_quota` collection holds one document per user per UTC day. It is checked after the per-IP limits below and the global cap, so all three apply to `POST /api/chat` and `POST /api/itineraries/generate`. A user over quota gets 429 with `limit: "user"`; the quota resets at midnight UTC.
 
 ### `/health` states
 
@@ -268,6 +288,7 @@ Code: `backend/app/services/rate_limit.py`. Two per-IP buckets plus a global dai
 | `RATE_LIMIT_PER_MINUTE` / `RATE_LIMIT_PER_DAY` | 10 / 100 | 10 / 100 |
 | `RATE_LIMIT_AUTO_PER_MINUTE` / `RATE_LIMIT_AUTO_PER_DAY` | 30 / 300 | 30 / 300 |
 | `LLM_DAILY_CAP` | 1000 | 1000 |
+| `USER_AI_DAILY_QUOTA` | 30 (per user, per UTC day) | not set on revision 00004 |
 | `CLIENT_ERRORS_PER_MINUTE` / `CLIENT_ERRORS_PER_DAY` | 20 / 200 | not on revision 00004 |
 | `FEEDBACK_PER_MINUTE` / `FEEDBACK_PER_DAY` | 5 / 20 | not on revision 00004 |
 
@@ -437,7 +458,7 @@ Notes:
 - `NEXT_PUBLIC_API_BASE_URL` is the Cloud Run URL, no trailing slash. `frontend/nextjs-app/next.config.ts` rewrites `/api/:path*` to `${NEXT_PUBLIC_API_BASE_URL}/api/:path*`; without it the rewrite falls back to `http://localhost:8000`. It is read at build time, so **redeploy** after changing it.
 - The first deploy failed with "No Output Directory named public": a project created by the CLI has no framework preset. Fix: `frontend/nextjs-app/vercel.json` with `{"framework": "nextjs"}` (committed). The build then took 51 s.
 - `vercel link` writes `.vercel/` (in the root `.gitignore`) and pulls a `.env.local` with a short-lived `VERCEL_OIDC_TOKEN` (covered by `.env.*` in `.gitignore`). CLI deploys do not need it; delete it.
-- The frontend reads no other environment variable at build time except the optional `NEXT_PUBLIC_APP_VERSION` (shown in the Me tab). The Mapbox layer and `NEXT_PUBLIC_MAPBOX_TOKEN` were removed in Stage 3.
+- The frontend reads no other environment variable at build time except the `NEXT_PUBLIC_FIREBASE_*` values (below) and the optional `NEXT_PUBLIC_APP_VERSION` (shown in the Me tab). The Mapbox layer and `NEXT_PUBLIC_MAPBOX_TOKEN` were removed in Stage 3.
 - Production URL: https://trailblaze-ai-theta.vercel.app. Alias: https://trailblaze-ai-karthiks-projects-01d89a9d.vercel.app.
 
 Set the backend `CORS_ORIGINS` to the Vercel domains, comma-separated. The deployed frontend calls the backend through the Vercel rewrite (server-side), so CORS is only needed for direct browser calls to the Cloud Run URL, but set it anyway:
@@ -448,6 +469,17 @@ gcloud run services update "$SERVICE" --region "$REGION" \
 ```
 
 The `^@^` prefix changes the list delimiter to `@` so the comma inside the value is not split. Check: `curl -s https://trailblaze-ai-theta.vercel.app/api/trails/featured` should return JSON, not 502.
+
+**Firebase sign-in on Vercel.** Set the four public web config values for both Production and Preview (they are not secrets, but they are build-time values, so redeploy after changing them):
+
+```bash
+for NAME in NEXT_PUBLIC_FIREBASE_API_KEY NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN NEXT_PUBLIC_FIREBASE_PROJECT_ID NEXT_PUBLIC_FIREBASE_APP_ID; do
+  vercel env add "$NAME" production --scope "$SCOPE"
+  vercel env add "$NAME" preview --scope "$SCOPE"
+done
+```
+
+(TODO: verify the exact `vercel env add` prompts for Preview.) In the Firebase console, Authentication > Settings > Authorized domains must include every domain that shows the sign-in popup: the production domain, `localhost`, and each Vercel preview URL (previews get a new URL per deploy and are added individually). A domain that is not listed fails at sign-in. Never set `NEXT_PUBLIC_E2E_AUTH` on Vercel: the test-only sign-in hook is compiled in only by `npm run build:e2e` and normal builds never contain it.
 
 All variables are also listed in [setup.md](setup.md#3-environment-variables).
 
@@ -487,7 +519,24 @@ gcloud run deploy "$SERVICE" --region "$REGION" --image "$IMAGE"
 
 Other settings (env vars, secrets, service account, scaling) are kept from the previous revision.
 
-## 8. Known limits
+## 8. Backups
+
+MongoDB Atlas Free (M0) clusters have no automatic backups. Atlas offers an optional paid daily-snapshot add-on for Free clusters that is in private preview (see [Atlas free cluster backup](https://www.mongodb.com/docs/atlas/backup/cloud-backup/free-cluster-backup/)); it is not enabled here. Treat the user data as the only data that cannot be rebuilt, and back it up by hand.
+
+Reference data (`trails`, `trail_locations`, `trail_geometry`, `trail_centroids`, `trailheads`) is restorable from the pipeline or from a local dump, as described in section 5 and in [data-pipeline.md](data-pipeline.md). User data is not: `users`, `reviews`, `ai_feedback`, `ai_access_requests` (and `conditions`, `itineraries`, `feedback`).
+
+Weekly manual steps:
+
+1. Sign in to `/admin` as an admin, open **Export backup** and download the JSON. It contains `users`, `reviews`, `ai_feedback` and `ai_access_requests`, with names and emails. Store it privately (an encrypted disk or a private drive) and never commit it.
+2. Optional, from a trusted machine with `mongodump` installed, a full dump of the app database:
+
+```bash
+mongodump --uri "$ATLAS_URI" --db trailblaze --out backups/$(date +%Y-%m-%d)
+```
+
+`ATLAS_URI` is the Atlas connection string (it holds a password: read it from your secret store, do not paste it into shared logs). Free clusters cannot dump the `admin` database, so dump only `trailblaze` as above. `backups/` is in `.gitignore`; keep it that way.
+
+## 9. Known limits
 
 - Resolved in Stage 2.6: USFS ids (trail-number ids; old `usfs:n-<slug>` ids resolve through `legacy_trail_ids`) and the OSM backfill. 11 of 1,040 OSM trails still have no coordinates.
 - GREYROCK (`usfs:946`) has manager "Rio Grande NF" although its route is near Fort Collins (TODO: verify; likely source data). 190 reviews and 18 conditions have no `trail_id` (name matches no trail).
@@ -497,7 +546,7 @@ Other settings (env vars, secrets, service account, scaling) are kept from the p
 - A new Cloud Run service got a service-level max of 3 even with `--max-instances 2`; fix in section 4.
 - Python dependencies in `requirements-deploy.txt` are pinned with `==` (top-level packages only; transitive dependencies still resolve at build time).
 - The image is 771 MB on disk (175 MB content size, about 178 MiB compressed in Artifact Registry), mostly Python packages and the FAISS index. Cold start before Stage 2.5: 24.3 s and 21.5 s; after the lazy AI stack: 7.2 s (measured 2026-12-22 21:16 UTC, revision 00003) (5.9 s from "Starting new instance" to "Started server process", then 0.8 s app startup; the trail list answered 0.32 s later). A smaller image could cut it further; `--min-instances 1` removes it but costs money.
-- No authentication on the public API. Rate limits exist (see "Rate limits") but per-IP limits are best-effort for callers that hit the Cloud Run URL directly (forgeable IP headers); the global daily cap (`LLM_DAILY_CAP`) is the hard bound on OpenAI spend. A Vercel-set secret header would harden this; it needs a new secret.
+- The Cloud Run service is public. Only the AI routes, reviews, condition reports and account routes require a Firebase sign-in (the AI routes also need approved AI access and a per-user daily quota); other reads are open. Rate limits exist (see "Rate limits") but per-IP limits are best-effort for callers that hit the Cloud Run URL directly (forgeable IP headers); the global daily cap (`LLM_DAILY_CAP`) is the hard bound on OpenAI spend. A Vercel-set secret header would harden this; it needs a new secret.
 - Per-minute limits are in memory per instance (max 2), so best-effort.
 - A failed AI init stays failed until the instance restarts.
 - Fixed in Stage 3: opening a trail calls `/api/trails/narrate` once (the old `TrailDetail` fired it twice). Revision 00004 is called by the old frontend that still did; the new frontend sends one narrate request per open (measured 2026-12-23: 1).
