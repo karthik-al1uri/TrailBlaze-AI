@@ -70,6 +70,27 @@ test.describe("@shots screenshots", () => {
       await expect(page.getByTestId("detail-panel")).toHaveCount(0);
     }
 
+    // Explore states: raised sheet, Unrated filter, scrolled (virtualized) list, the collapsed extras opened.
+    if (isMobile) {
+      await page.getByTestId("sheet-handle").click();
+      await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "full");
+    }
+    await page.waitForTimeout(500);
+    await shot("07", "explore-full");
+    await page.getByTestId("filter-chip-unrated").click();
+    await page.waitForTimeout(600);
+    await shot("08", "explore-unrated");
+    await page.getByTestId("filter-chip-unrated").click();
+    await page.locator("#results").evaluate((el) => {
+      el.scrollTop = 8000;
+    });
+    await page.waitForTimeout(600);
+    await shot("09", "explore-scrolled");
+    await page.getByTestId("explore-more").locator("summary").click();
+    await page.waitForTimeout(1500);
+    await shot("10", "explore-more");
+    await page.getByTestId("explore-more").locator("summary").click();
+
     await page.getByTestId("tab-saved").click();
     await expect(page.getByRole("heading", { name: "Saved", level: 2 })).toBeVisible();
     await page.waitForTimeout(500);

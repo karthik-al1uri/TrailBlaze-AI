@@ -26,5 +26,8 @@ export const COPY = {
   assistantWaking: "Waking up the assistant…",
   routeNotFound: "This trail has no mapped route yet.",
   routeFailed: "Couldn't load the route. Please try again.",
+  geocodeFailed: "Couldn't look up that place. Check your connection and try again.",
+  geocodeNotFound: "Location not found. Try a more specific address.",
+  driveFailed: "Couldn't work out that drive-time area. Please try again.",
   itineraryFailed: "Couldn't build the itinerary. Please try again.",
 } as const;

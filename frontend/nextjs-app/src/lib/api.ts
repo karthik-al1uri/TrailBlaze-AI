@@ -3,6 +3,7 @@
  * Every fetcher resolves to an ApiResult (see apiFetch.ts) and never throws.
  */
 import { apiFetch, apiError, mapResult, type ApiResult } from "./apiFetch";
+import { COPY } from "./copy";
 
 /** A trail identifier source: anything with an optional stable trail_id and a name. */
 export interface TrailRefLike {
@@ -245,6 +246,29 @@ export async function fetchIsochrone(
   return apiFetch<IsochroneResponse>(`${BASE}/api/isochrone?${params}`, { timeoutMs: 30000 });
 }
 
+export interface GeocodeHit {
+  lat: number;
+  lng: number;
+}
+
+/**
+ * Look up a town or address (OpenStreetMap Nominatim). `empty` means no match;
+ * a failure is an `error` result with user-facing copy, never a silent null.
+ */
+export async function geocodeAddress(address: string): Promise<ApiResult<GeocodeHit | null>> {
+  const params = new URLSearchParams({ q: address, format: "json", limit: "1" });
+  const r = await apiFetch<Array<{ lat: string; lon: string }>>(
+    `https://nominatim.openstreetmap.org/search?${params}`,
+    { timeoutMs: 15000 },
+  );
+  if (r.status === "error") return apiError(r.kind, COPY.geocodeFailed);
+  const hit = Array.isArray(r.data) ? r.data[0] : undefined;
+  const lat = hit ? parseFloat(hit.lat) : NaN;
+  const lng = hit ? parseFloat(hit.lon) : NaN;
+  if (!Number.isFinite(lat) || !Number.isFinite(lng)) return { status: "empty", data: null };
+  return { status: "ok", data: { lat, lng } };
+}
+
 export interface MapTrail {
   trail_id?: string;
   resolved_from?: string; // set by /by-id when the requested id was a legacy alias
@@ -254,6 +278,7 @@ export interface MapTrail {
   length_miles?: number;
   elevation_gain_ft?: number;
   manager?: string;
+  region?: string;
   location?: string;
   nearby_city?: string;
   lat?: number;

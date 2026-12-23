@@ -6,12 +6,12 @@ import { useApi } from "@/lib/apiFetch";
 import { useAppStore } from "@/store/app";
 
 /**
- * Mount once in the shell. Loads /featured for the current difficulty filter
- * and mirrors the result into the store so the map and the panel share it.
+ * Mount once in the shell. Loads every trail once (all difficulties, including
+ * Unrated) and mirrors it into the store. Filtering is client-side, so the list
+ * and the map share one pipeline.
  */
 export function useTrailsLoader(): void {
-  const difficulty = useAppStore((s) => s.difficulty);
-  const featured = useApi(`featured:${difficulty ?? ""}`, () => fetchFeaturedTrails(10000, difficulty));
+  const featured = useApi("featured", () => fetchFeaturedTrails(10000));
   const { state, data, error, retry } = featured;
 
   useEffect(() => {

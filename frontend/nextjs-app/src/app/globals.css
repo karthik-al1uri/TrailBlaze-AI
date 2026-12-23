@@ -223,10 +223,16 @@ html, body {
 
 /* Trail tooltip */
 .trail-tooltip {
+  background: var(--color-surface) !important;
+  color: var(--color-text) !important;
   border: none !important;
   border-radius: 8px !important;
   box-shadow: 0 4px 12px rgba(0,0,0,0.15) !important;
   padding: 6px 10px !important;
+}
+
+.leaflet-tooltip-top.trail-tooltip::before {
+  border-top-color: var(--color-surface) !important;
 }
 
 /* Marker cluster overrides */

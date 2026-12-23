@@ -17,24 +17,33 @@ export default function SavedTab() {
   const selectTrail = useAppStore((s) => s.selectTrail);
   const toggleCompare = useAppStore((s) => s.toggleCompare);
   const removeCompare = useAppStore((s) => s.removeCompare);
+  const clearCompare = useAppStore((s) => s.clearCompare);
   const { toggle } = useFavorites();
   const [showCompare, setShowCompare] = useState(false);
   const selectedRef = selected ? trailRef(selected) : null;
+  // Trails added to compare from their detail page may not be saved: list them too, so the selection can be managed.
+  const savedRefs = new Set(saved.map(trailRef));
+  const rows = [...saved, ...compare.filter((c) => !savedRefs.has(trailRef(c)))];
   const full = compare.length >= MAX_COMPARE;
   const ready = compare.length >= 2;
 
   return (
     <div className="h-full overflow-y-auto">
       <h2 className="px-4 pb-1 pt-3 text-lg font-semibold text-text">Saved</h2>
-      {loaded && saved.length === 0 && (
+      {loaded && rows.length === 0 && (
         <EmptyState icon={<Heart />} title="No saved trails yet" text="Tap ♡ on a trail to keep it here." />
       )}
-      {saved.length > 0 && (
+      {rows.length > 0 && (
         <>
-          <div className="flex items-center justify-between gap-2 px-4">
+          <div className="flex flex-wrap items-center justify-between gap-2 px-4">
             <p className="text-sm text-muted">
               {full ? `You can compare up to ${MAX_COMPARE} trails.` : "Select 2 or 3 trails to compare."}
             </p>
+            {compare.length > 0 && (
+              <Button variant="ghost" size="sm" onClick={clearCompare} data-testid="saved-compare-clear" className="shrink-0">
+                Clear selection
+              </Button>
+            )}
             <Button
               variant="secondary"
               size="sm"
@@ -47,7 +56,7 @@ export default function SavedTab() {
             </Button>
           </div>
           <ul className="space-y-2 px-3 py-2" data-testid="saved-list">
-            {saved.map((t) => {
+            {rows.map((t) => {
               const ref = trailRef(t);
               const checked = compare.some((c) => trailRef(c) === ref);
               return (
@@ -66,7 +75,7 @@ export default function SavedTab() {
                   <TrailCard
                     className="min-w-0 flex-1"
                     trail={t}
-                    saved
+                    saved={savedRefs.has(ref)}
                     selected={selectedRef === ref}
                     onSelect={selectTrail}
                     onToggleSave={toggle}

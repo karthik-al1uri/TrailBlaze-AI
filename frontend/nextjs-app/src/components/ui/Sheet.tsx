@@ -159,7 +159,7 @@ export function Sheet({ snap, onSnapChange, label, children, className, "data-te
         }}
         className={cn(
           "min-h-0 flex-1 md:touch-auto md:overflow-y-auto",
-          scrollable ? "overflow-y-auto" : "touch-none overflow-hidden",
+          scrollable ? "overflow-y-auto" : "touch-pan-x overflow-hidden",
         )}
       >
         {children}

@@ -12,7 +12,6 @@ const bodyLoading = () => <p role="status" className="p-4 text-sm text-muted">Lo
 const SavedTab = dynamic(() => import("@/features/saved/SavedTab"), { ssr: false, loading: bodyLoading });
 const AskTab = dynamic(() => import("@/features/ask/AskTab"), { ssr: false, loading: bodyLoading });
 const MeTab = dynamic(() => import("@/features/me/MeTab"), { ssr: false, loading: bodyLoading });
-const ClusterDrawer = dynamic(() => import("@/components/ClusterDrawer"), { ssr: false });
 
 /**
  * The one panel: a left panel on desktop, a bottom sheet on mobile. The same tab
@@ -24,9 +23,6 @@ export default function AppPanel({ isDesktop }: { isDesktop: boolean }) {
   const sheetSnap = useAppStore((s) => s.sheetSnap);
   const setSheetSnap = useAppStore((s) => s.setSheetSnap);
   const hasDetail = useAppStore((s) => !!s.selectedTrail || !!s.detailPending);
-  const drawerTrails = useAppStore((s) => s.drawerTrails);
-  const closeDrawer = useAppStore((s) => s.closeDrawer);
-  const selectTrail = useAppStore((s) => s.selectTrail);
   const navigate = useNavigateTab();
 
   const body: Record<AppTab, React.ReactNode> = {
@@ -65,16 +61,6 @@ export default function AppPanel({ isDesktop }: { isDesktop: boolean }) {
           <div inert={hasDetail} className="h-full">
             {body[activeTab]}
           </div>
-          {drawerTrails && !hasDetail && (
-            <ClusterDrawer
-              trails={drawerTrails}
-              onTrailSelect={(t) => {
-                selectTrail(t);
-                closeDrawer();
-              }}
-              onClose={closeDrawer}
-            />
-          )}
           <DetailPanel />
         </div>
       </div>

@@ -1,6 +1,7 @@
 import { create } from "zustand";
 import { trailRef, type IsochroneResponse, type MapTrail, type TrailReference } from "@/lib/api";
 import type { SheetSnap } from "@/components/ui/Sheet";
+import type { DifficultyKey, LengthBucket, SortKey } from "@/features/explore/filters";
 
 export type AppTab = "explore" | "saved" | "ask" | "me";
 export const APP_TABS: AppTab[] = ["explore", "saved", "ask", "me"];
@@ -56,6 +57,9 @@ export interface DriveState {
   loading: boolean;
   error: string | null;
   approximate: boolean;
+  /** What the applied polygon was made from (for the "Within 60 min of Denver" chip). */
+  place: string;
+  appliedMinutes: number;
 }
 
 export const REGION_BOUNDS: Record<string, [[number, number], [number, number]]> = {
@@ -96,14 +100,14 @@ interface AppState {
   trails: MapTrail[];
   trailsLoad: TrailsLoad;
   retryTrails: (() => void) | null;
-  /** List-only override while a region is selected. */
-  regionTrails: MapTrail[] | null;
-  clusterTrails: MapTrail[] | null;
-  /** Small cluster (5 or fewer): shown in the drawer inside the panel. */
-  drawerTrails: MapTrail[] | null;
+  /** trailRefs of the trails in a clicked map cluster ("In this area"). */
+  area: string[] | null;
   mapBounds: [[number, number], [number, number]] | null;
 
-  difficulty: string | undefined;
+  difficulties: DifficultyKey[];
+  lengths: LengthBucket[];
+  sort: SortKey;
+  /** Debounced search text (the input debounces 200 ms before writing it). */
   search: string;
   region: string | null;
 
@@ -135,13 +139,14 @@ interface AppState {
 
   setTrails: (trails: MapTrail[]) => void;
   setTrailsLoad: (load: TrailsLoad, retry?: (() => void) | null) => void;
-  setRegionTrails: (trails: MapTrail[] | null) => void;
   setMapBounds: (b: [[number, number], [number, number]] | null) => void;
-  openCluster: (trails: MapTrail[]) => void;
-  clearCluster: () => void;
-  closeDrawer: () => void;
+  /** Filter Explore to the trails of a map cluster and show them. */
+  openArea: (trails: MapTrail[]) => void;
+  clearArea: () => void;
 
-  setDifficulty: (d: string | undefined) => void;
+  toggleDifficulty: (d: DifficultyKey) => void;
+  toggleLength: (l: LengthBucket) => void;
+  setSort: (s: SortKey) => void;
   setSearch: (s: string) => void;
   setRegion: (r: string | null) => void;
   clearFilters: () => void;
@@ -164,6 +169,7 @@ interface AppState {
 
   toggleCompare: (trail: MapTrail) => boolean;
   removeCompare: (ref: string) => void;
+  clearCompare: () => void;
 }
 
 const INITIAL_DRIVE: DriveState = {
@@ -173,6 +179,8 @@ const INITIAL_DRIVE: DriveState = {
   loading: false,
   error: null,
   approximate: false,
+  place: "",
+  appliedMinutes: 60,
 };
 
 export const useAppStore = create<AppState>()((set, get) => ({
@@ -186,12 +194,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
   trails: [],
   trailsLoad: { state: "loading" },
   retryTrails: null,
-  regionTrails: null,
-  clusterTrails: null,
-  drawerTrails: null,
+  area: null,
   mapBounds: null,
 
-  difficulty: undefined,
+  difficulties: [],
+  lengths: [],
+  sort: "score",
   search: "",
   region: null,
 
@@ -243,24 +251,36 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setTrails: (trails) => set({ trails }),
   setTrailsLoad: (load, retry) =>
     set((s) => ({ trailsLoad: load, retryTrails: retry === undefined ? s.retryTrails : retry })),
-  setRegionTrails: (regionTrails) => set({ regionTrails }),
   setMapBounds: (mapBounds) => set({ mapBounds }),
-  openCluster: (trails) =>
+  openArea: (trails) =>
     set({
-      clusterTrails: trails.length <= 5 ? null : trails,
-      drawerTrails: trails.length <= 5 ? trails : null,
+      area: trails.map(trailRef),
       selectedTrail: null,
+      detailPending: null,
       activeTab: "explore",
       sheetSnap: "half",
     }),
-  clearCluster: () => set({ clusterTrails: null }),
-  closeDrawer: () => set({ drawerTrails: null }),
+  clearArea: () => set({ area: null }),
 
-  // A new difficulty reloads the list, so a region override no longer applies.
-  setDifficulty: (difficulty) => set({ difficulty, clusterTrails: null, regionTrails: null, region: null }),
-  setSearch: (search) => set({ search, clusterTrails: null }),
+  toggleDifficulty: (d) =>
+    set((s) => ({ difficulties: s.difficulties.includes(d) ? s.difficulties.filter((x) => x !== d) : [...s.difficulties, d] })),
+  toggleLength: (l) =>
+    set((s) => ({ lengths: s.lengths.includes(l) ? s.lengths.filter((x) => x !== l) : [...s.lengths, l] })),
+  setSort: (sort) => set({ sort }),
+  setSearch: (search) => set({ search }),
   setRegion: (region) => set({ region }),
-  clearFilters: () => set({ difficulty: undefined, search: "", region: null, regionTrails: null, clusterTrails: null, drawerTrails: null }),
+  /** Reset every filter that can leave the list empty (not the sort order). */
+  clearFilters: () => {
+    set((s) => ({
+      difficulties: [],
+      lengths: [],
+      search: "",
+      region: null,
+      area: null,
+      drive: { ...INITIAL_DRIVE, minutes: s.drive.minutes },
+    }));
+    if (get().fitnessFilterOn) get().updateFitness({ _filterOn: false });
+  },
 
   setFavorites: (favorites) => set({ favorites }),
   loadFavorites: () => {
@@ -308,7 +328,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setChatSession: (id) => set({ chatSessionId: id }),
   setChatLoading: (chatLoading, chatWaking = false) => set({ chatLoading, chatWaking }),
   setHighlighted: (highlightedTrails, weatherContext) =>
-    set({ highlightedTrails, weatherContext, selectedTrail: null, clusterTrails: null }),
+    set({ highlightedTrails, weatherContext, selectedTrail: null, area: null }),
 
   toggleCompare: (trail) => {
     const ref = trailRef(trail);
@@ -319,4 +339,5 @@ export const useAppStore = create<AppState>()((set, get) => ({
     return true;
   },
   removeCompare: (ref) => set((s) => ({ compareTrails: s.compareTrails.filter((t) => trailRef(t) !== ref) })),
+  clearCompare: () => set({ compareTrails: [] }),
 }));

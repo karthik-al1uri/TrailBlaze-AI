@@ -77,15 +77,17 @@ export function TrailCard({
           {/* Stretched button: the whole card is one click target. */}
           <button
             type="button"
+            title={trail.name}
             onClick={() => onSelect?.(trail)}
             aria-current={selected || undefined}
-            className="text-left after:absolute after:inset-0 after:rounded-lg after:content-['']"
+            // Padding grows the button to a 44px target; the negative margin keeps the card compact.
+            className="-my-2.5 block w-full truncate py-2.5 text-left after:absolute after:inset-0 after:rounded-lg after:content-['']"
           >
             {trail.name}
           </button>
         </h3>
-        <div className="mt-0.5 flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1">
-          <DifficultyBadge difficulty={trail.difficulty} />
+        <div className="mt-0.5 flex min-w-0 items-center gap-2">
+          <span className="shrink-0"><DifficultyBadge difficulty={trail.difficulty} /></span>
           {meta && <p className="min-w-0 truncate text-sm text-muted">{meta}</p>}
         </div>
         {flag && <p className="mt-0.5 text-xs font-semibold text-warning">{flag}</p>}

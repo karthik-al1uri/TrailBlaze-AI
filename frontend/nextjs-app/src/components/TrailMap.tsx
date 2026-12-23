@@ -11,73 +11,105 @@ import {
   type MapTrail,
 } from "@/lib/api";
 import { COPY } from "@/lib/copy";
+import { difficultyKey } from "@/features/explore/filters";
 
 const CO_CENTER: [number, number] = [39.55, -105.78];
 const CO_ZOOM = 7;
 
-function getDiffColor(d?: string) {
-  switch (d) {
-    case "easy": return "#22c55e";
-    case "moderate": return "#f59e0b";
-    case "hard": return "#ef4444";
-    default: return "#6b7280";
+/** CSS variable for a difficulty (design tokens: Easy = success, Moderate = warning, Hard = danger, Unrated = muted). */
+function difficultyVar(d?: string): string {
+  switch (difficultyKey(d)) {
+    case "easy": return "--color-success";
+    case "moderate": return "--color-warning";
+    case "hard": return "--color-danger";
+    default: return "--color-muted";
   }
 }
 
-const PIN_COLOR = "#059669";   // emerald-600
-const PIN_BORDER = "#047857"; // emerald-700
+const DIFFICULTY_LABEL: Record<string, string> = { easy: "Easy", moderate: "Moderate", hard: "Hard", unrated: "Unrated" };
 
-function createTrailIcon() {
-  return L.divIcon({
-    html: `
-      <svg width="24" height="32" viewBox="0 0 24 32" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,0.3))">
-        <path d="M12 0C5.4 0 0 5.4 0 12c0 9 12 20 12 20s12-11 12-20C24 5.4 18.6 0 12 0z"
-              fill="${PIN_COLOR}" stroke="${PIN_BORDER}" stroke-width="1"/>
-        <circle cx="12" cy="11" r="4.5" fill="white" opacity="0.9"/>
-      </svg>
-    `,
-    className: "custom-trail-icon",
-    iconSize: [24, 32],
-    iconAnchor: [12, 32],
-    popupAnchor: [0, -32],
-  });
+/** Current value of a token, for Leaflet options that cannot take var(). Falls back to the light value. */
+function token(name: string, fallback: string): string {
+  if (typeof document === "undefined") return fallback;
+  return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
+function getDiffColor(d?: string) {
+  return token(difficultyVar(d), "#4f5852");
+}
+
+function esc(value: string | undefined | null): string {
+  return (value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+}
+
+/** Marker icons, one per difficulty. The fill is a CSS variable so it follows the theme. */
+const TRAIL_ICONS: Record<string, L.DivIcon> = Object.fromEntries(
+  (["easy", "moderate", "hard", "unrated"] as const).map((k) => [
+    k,
+    L.divIcon({
+      html: `
+      <svg width="24" height="32" viewBox="0 0 24 32" aria-hidden="true" focusable="false" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,0.3))">
+        <path d="M12 0C5.4 0 0 5.4 0 12c0 9 12 20 12 20s12-11 12-20C24 5.4 18.6 0 12 0z"
+              style="fill:var(${difficultyVar(k)});stroke:var(--color-surface)" stroke-width="1.5"/>
+        <circle cx="12" cy="11" r="4.5" style="fill:var(--color-surface)"/>
+      </svg>`,
+      className: "custom-trail-icon",
+      iconSize: [24, 32],
+      iconAnchor: [12, 32],
+      popupAnchor: [0, -32],
+    }),
+  ]),
+);
+
 function makeSelectedIcon() {
+  // Larger than the difficulty pins, accent fill, a thick surface ring and a halo: never mistaken for a Hard/Moderate pin.
   return L.divIcon({
     className: "",
-    iconSize: [32, 42],
-    iconAnchor: [16, 42],
-    popupAnchor: [0, -44],
-    html: `<div style="filter:drop-shadow(0 3px 6px rgba(0,0,0,0.4));cursor:pointer;animation:bounce 0.3s ease-out;">
-      <svg width="32" height="42" viewBox="0 0 32 42">
-        <path d="M16 0C7.2 0 0 7.2 0 16c0 12 16 26 16 26s16-14 16-26C32 7.2 24.8 0 16 0z"
-              fill="#0d9488" stroke="white" stroke-width="2.5"/>
-        <circle cx="16" cy="14" r="6" fill="white" opacity="0.95"/>
-        <circle cx="16" cy="14" r="2.5" fill="#0d9488"/>
+    iconSize: [44, 58],
+    iconAnchor: [22, 58],
+    popupAnchor: [0, -58],
+    html: `<div style="filter:drop-shadow(0 3px 6px rgba(0,0,0,0.45));cursor:pointer;animation:bounce 0.3s ease-out;">
+      <svg width="44" height="58" viewBox="0 0 44 58" aria-hidden="true" focusable="false">
+        <ellipse cx="22" cy="54" rx="12" ry="3.5" style="fill:var(--color-accent);opacity:0.35"/>
+        <path d="M22 1C10.4 1 1 10.4 1 22c0 16 21 32 21 32s21-16 21-32C43 10.4 33.6 1 22 1z"
+              style="fill:var(--color-accent);stroke:var(--color-surface)" stroke-width="3.5"/>
+        <circle cx="22" cy="21" r="8.5" style="fill:var(--color-on-accent)"/>
+        <circle cx="22" cy="21" r="3.5" style="fill:var(--color-accent)"/>
       </svg>
     </div>`,
   });
 }
 
+type NamedDivIconCtor = new (options: L.DivIconOptions & { label: string }) => L.DivIcon;
+
+/** A DivIcon whose element carries an accessible name ("12 trails"), so the cluster button is not unnamed. */
+const NamedDivIcon = (L.DivIcon as unknown as { extend(props: object): NamedDivIconCtor }).extend({
+  createIcon(this: L.DivIcon & { options: { label?: string } }, oldIcon?: HTMLElement) {
+    const el = L.DivIcon.prototype.createIcon.call(this, oldIcon);
+    if (this.options.label) {
+      el.setAttribute("aria-label", this.options.label);
+      el.title = this.options.label;
+    }
+    return el;
+  },
+});
+
 function makeClusterIcon(cluster: L.MarkerCluster) {
   const total = cluster.getChildCount();
-  const size = total < 10 ? 34 : total < 50 ? 40 : 48;
+  const size = total < 10 ? 36 : total < 100 ? 42 : total < 1000 ? 48 : 56;
   const half = size / 2;
-  const fontSize = total < 100 ? 12 : 10;
+  const label = `${total.toLocaleString()} ${total === 1 ? "trail" : "trails"}`;
 
-  return L.divIcon({
+  return new NamedDivIcon({
+    label,
     html: `
-      <div style="cursor:pointer;transition:transform 0.15s ease;"
-           onmouseover="this.style.transform='scale(1.1)'"
-           onmouseout="this.style.transform='scale(1)'">
-        <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}"
+      <div style="cursor:pointer;">
+        <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true" focusable="false"
              style="filter:drop-shadow(0 1px 3px rgba(0,0,0,0.25))">
-          <circle cx="${half}" cy="${half}" r="${half - 1}" fill="#059669" opacity="0.9"/>
-          <circle cx="${half}" cy="${half}" r="${half - 3}" fill="none" stroke="white" stroke-width="1.5" opacity="0.6"/>
-          <text x="${half}" y="${half}" text-anchor="middle"
-            dominant-baseline="central"
-            fill="white" font-weight="700" font-size="${fontSize}"
+          <circle cx="${half}" cy="${half}" r="${half - 1}" style="fill:var(--color-accent)"/>
+          <circle cx="${half}" cy="${half}" r="${half - 3}" fill="none" style="stroke:var(--color-on-accent)" stroke-width="1.5" opacity="0.6"/>
+          <text x="${half}" y="${half}" text-anchor="middle" dominant-baseline="central"
+            style="fill:var(--color-on-accent)" font-weight="600" font-size="12"
             font-family="-apple-system,BlinkMacSystemFont,sans-serif">${total}</text>
         </svg>
       </div>
@@ -88,24 +120,44 @@ function makeClusterIcon(cluster: L.MarkerCluster) {
   });
 }
 
+function tooltipHtml(trail: MapTrail): string {
+  const key = difficultyKey(trail.difficulty);
+  return `<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;min-width:120px;">
+      <div style="font-size:14px;font-weight:600;margin-bottom:2px;">${esc(trail.name)}</div>
+      <div style="font-size:12px;display:flex;gap:6px;flex-wrap:wrap;">
+        ${trail.nearby_city ? `<span style="color:var(--color-muted)">${esc(trail.nearby_city)}</span>` : ""}
+        <span style="color:var(${difficultyVar(trail.difficulty)});font-weight:600;">${DIFFICULTY_LABEL[key]}</span>
+        ${trail.length_miles ? `<span style="color:var(--color-muted)">${esc(String(trail.length_miles))} mi</span>` : ""}
+      </div>
+      ${trail.wildlife_alert ? `<div style="font-size:12px;color:var(--color-danger);margin-top:4px;font-weight:600;">Recent wildlife alert${trail.wildlife_alert_species?.length ? `: ${esc(trail.wildlife_alert_species.join(", "))}` : ""}</div>` : ""}
+    </div>`;
+}
+
 interface TrailMapProps {
-  featuredTrails?: MapTrail[];
+  /** The filtered list: exactly the trails drawn as points. */
+  trails?: MapTrail[];
+  loadingTrails?: boolean;
   selectedTrail?: MapTrail | null;
   highlightedTrails?: TrailReference[];
   onTrailClick?: (trail: MapTrail) => void;
-  onClusterClick?: (trails: MapTrail[]) => void;
+  /** A cluster was clicked at the map's max zoom (it cannot split further). */
+  onAreaSelect?: (trails: MapTrail[]) => void;
   mapBounds?: [[number, number], [number, number]] | null;
   isochronePolygon?: { type: string; coordinates: number[][][] } | null;
+  /** The polygon is a distance circle, not a real drive-time area. */
+  approximateArea?: boolean;
 }
 
 export default function TrailMap({
-  featuredTrails = [],
+  trails = [],
+  loadingTrails = false,
   selectedTrail = null,
   highlightedTrails = [],
   onTrailClick,
-  onClusterClick,
+  onAreaSelect,
   mapBounds = null,
   isochronePolygon = null,
+  approximateArea = false,
 }: TrailMapProps) {
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -113,8 +165,15 @@ export default function TrailMap({
   const routeLayersRef = useRef<L.Layer[]>([]);
   const selectedPinRef = useRef<L.Marker | null>(null);
   const trailByMarkerRef = useRef<Map<L.Marker, MapTrail>>(new Map());
+  /** One marker per trail object, reused across filter changes. */
+  const markerCacheRef = useRef<WeakMap<MapTrail, L.Marker>>(new WeakMap());
+  const heatRef = useRef<L.LayerGroup | null>(null);
+  const handlersRef = useRef({ onTrailClick, onAreaSelect });
   const layerControlRef = useRef<L.Control.Layers | null>(null);
   const isoLayerRef = useRef<L.GeoJSON | null>(null);
+  useEffect(() => {
+    handlersRef.current = { onTrailClick, onAreaSelect };
+  });
   const [loading, setLoading] = useState(false);
   const [routeNotice, setRouteNotice] = useState<string | null>(null);
   const [mapAttribution, setMapAttribution] = useState("© OpenTopoMap contributors");
@@ -254,11 +313,11 @@ export default function TrailMap({
 
     const layer = L.geoJSON(geoJsonData, {
       style: {
-        color: "#2563eb",
+        color: token("--color-accent", "#2d6a4f"),
         weight: 2,
-        opacity: 0.6,
-        fillColor: "#3b82f6",
-        fillOpacity: 0.15,
+        opacity: 0.8,
+        fillColor: token("--color-accent", "#2d6a4f"),
+        fillOpacity: 0.12,
       },
     }).addTo(m);
 
@@ -266,122 +325,103 @@ export default function TrailMap({
     m.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 11 });
   }, [isochronePolygon]);
 
-  // Build cluster group with ALL trails
+  // The one clustered layer. Created once; filter changes swap its markers.
   useEffect(() => {
     const m = mapRef.current;
-    if (!m) return;
-
-    if (clusterRef.current) {
-      m.removeLayer(clusterRef.current);
-      clusterRef.current = null;
-    }
-    trailByMarkerRef.current.clear();
-    if (featuredTrails.length === 0) return;
-
+    if (!m || clusterRef.current) return;
     const cluster = L.markerClusterGroup({
       maxClusterRadius: 60,
-      spiderfyOnMaxZoom: true,
+      // Clusters persist to the map's max zoom; clicking one there filters Explore to those trails.
+      spiderfyOnMaxZoom: false,
       showCoverageOnHover: false,
       zoomToBoundsOnClick: true,
-      disableClusteringAtZoom: 14,
       animate: true,
       animateAddingMarkers: false,
       chunkedLoading: true,
-      spiderfyDistanceMultiplier: 2.5,
       iconCreateFunction: (c) => makeClusterIcon(c),
     });
-
-    // When a cluster is clicked, show drawer for small clusters (≤5), otherwise zoom
-    cluster.on("clusterclick", (e: L.LeafletEvent & { layer: L.MarkerCluster; originalEvent?: Event }) => {
-      const childMarkers = e.layer.getAllChildMarkers();
-      const seen = new Set<string>();
-      const clusterTrails: MapTrail[] = [];
-      childMarkers.forEach((marker: L.Marker) => {
+    const onCluster = (e: L.LeafletEvent & { layer: L.MarkerCluster; originalEvent?: KeyboardEvent }) => {
+      if (e.type === "clusterkeypress" && e.originalEvent?.keyCode !== 13) return;
+      if (m.getZoom() < m.getMaxZoom()) return; // the default zooms in
+      const seen = new Set<MapTrail>();
+      e.layer.getAllChildMarkers().forEach((marker: L.Marker) => {
         const t = trailByMarkerRef.current.get(marker);
-        if (t && !seen.has(t.trail_id ?? t.name)) {
-          seen.add(t.trail_id ?? t.name);
-          clusterTrails.push(t);
-        }
+        if (t) seen.add(t);
       });
-      if (childMarkers.length <= 5 && clusterTrails.length > 0) {
-        e.originalEvent?.stopPropagation();
-        onClusterClick?.(clusterTrails);
-      } else if (clusterTrails.length > 0 && onClusterClick) {
-        onClusterClick(clusterTrails);
-      }
-    });
-
-    featuredTrails.forEach((trail) => {
-      if (!trail.lat || !trail.lng) return;
-      const color = getDiffColor(trail.difficulty);
-      const marker = L.marker([trail.lat, trail.lng], {
-        icon: createTrailIcon(),
-        trailData: trail,
-      } as L.MarkerOptions);
-
-      // Store trail reference for cluster click
-      trailByMarkerRef.current.set(marker, trail);
-
-      // Hover tooltip
-      const diffLabel = trail.difficulty ? trail.difficulty.charAt(0).toUpperCase() + trail.difficulty.slice(1) : "";
-      marker.bindTooltip(
-        `<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;min-width:120px;">
-          <div style="font-size:12px;font-weight:600;color:#1e293b;margin-bottom:2px;">${trail.name}</div>
-          <div style="font-size:10px;color:#64748b;display:flex;gap:6px;flex-wrap:wrap;">
-            ${trail.nearby_city ? `<span>${trail.nearby_city}</span>` : ""}
-            ${diffLabel ? `<span style="color:${color};font-weight:600;">${diffLabel}</span>` : ""}
-            ${trail.length_miles ? `<span>${trail.length_miles} mi</span>` : ""}
-          </div>
-          ${trail.wildlife_alert ? `<div style="font-size:10px;color:#b91c1c;margin-top:4px;font-weight:600;">⚠️ Recent wildlife alert${trail.wildlife_alert_species?.length ? `: ${trail.wildlife_alert_species.join(", ")}` : ""}</div>` : ""}
-        </div>`,
-        {
-          direction: "top",
-          offset: [0, -34],
-          className: "trail-tooltip",
-          sticky: false,
-        }
-      );
-
-      marker.on("click", () => onTrailClick?.(trail));
-      cluster.addLayer(marker);
-    });
-
+      if (seen.size > 0) handlersRef.current.onAreaSelect?.([...seen]);
+    };
+    cluster.on("clusterclick clusterkeypress", onCluster as L.LeafletEventHandlerFn);
     m.addLayer(cluster);
     clusterRef.current = cluster;
+    layerControlRef.current?.addOverlay(cluster, "Trail Pins");
+    return () => {
+      // The map itself is removed by its own cleanup; just forget the layers (strict mode re-runs effects).
+      clusterRef.current = null;
+      heatRef.current = null;
+    };
+  }, []);
 
-    // Add Trail Pins overlay to layer control
-    if (layerControlRef.current) {
-      layerControlRef.current.addOverlay(cluster, "Trail Pins");
+  // Fill it from the filtered list.
+  useEffect(() => {
+    const m = mapRef.current;
+    const cluster = clusterRef.current;
+    if (!m || !cluster) return;
+
+    cluster.clearLayers();
+    trailByMarkerRef.current.clear();
+    const markers: L.Marker[] = [];
+    for (const trail of trails) {
+      if (!trail.lat || !trail.lng) continue;
+      let marker = markerCacheRef.current.get(trail);
+      if (!marker) {
+        const key = difficultyKey(trail.difficulty);
+        const name = `${trail.name}, ${DIFFICULTY_LABEL[key]}`;
+        marker = L.marker([trail.lat, trail.lng], {
+          icon: TRAIL_ICONS[key],
+          title: name,
+          alt: name,
+          keyboard: true,
+        });
+        const mk = marker;
+        // divIcons have no alt text, so the name goes on the element as well.
+        mk.on("add", () => mk.getElement()?.setAttribute("aria-label", name));
+        mk.bindTooltip(() => tooltipHtml(trail), { direction: "top", offset: [0, -34], className: "trail-tooltip", sticky: false });
+        mk.on("click", () => handlersRef.current.onTrailClick?.(trail));
+        markerCacheRef.current.set(trail, mk);
+      }
+      trailByMarkerRef.current.set(marker, trail);
+      markers.push(marker);
     }
+    cluster.addLayers(markers);
 
-    // Crowd density heatmap — canvas circles sized by review_count
-    const heatTrails = featuredTrails.filter((t) => t.lat && t.lng && (t.review_count ?? 0) > 0);
+    // Estimated crowds overlay (canvas circles sized by review_count)
+    const lc = layerControlRef.current;
+    const wasOn = heatRef.current ? m.hasLayer(heatRef.current) : false;
+    if (heatRef.current) {
+      lc?.removeLayer(heatRef.current);
+      m.removeLayer(heatRef.current);
+      heatRef.current = null;
+    }
+    const heatTrails = trails.filter((t) => t.lat && t.lng && (t.review_count ?? 0) > 0);
     if (heatTrails.length > 0) {
       const maxReviews = Math.max(...heatTrails.map((t) => t.review_count ?? 1), 1);
-      const heatGroup = L.layerGroup(
+      const heat = L.layerGroup(
         heatTrails.map((t) => {
           const r = Math.max(6, Math.round(((t.review_count ?? 1) / maxReviews) * 28));
           return L.circleMarker([t.lat!, t.lng!], {
             radius: r,
             color: "transparent",
-            fillColor: "#f59e0b",
+            fillColor: token("--color-warning", "#875600"),
             fillOpacity: 0.25,
             interactive: false,
           });
         })
       );
-      if (layerControlRef.current) {
-        layerControlRef.current.addOverlay(heatGroup, "🔥 Crowd Density");
-      }
+      heatRef.current = heat;
+      lc?.addOverlay(heat, "Crowd Density");
+      if (wasOn) m.addLayer(heat);
     }
-
-    return () => {
-      // Remove overlay from layer control on cleanup
-      if (layerControlRef.current && clusterRef.current) {
-        layerControlRef.current.removeLayer(clusterRef.current);
-      }
-    };
-  }, [featuredTrails, onTrailClick, onClusterClick]);
+  }, [trails]);
 
   // Highlight selected trail with special pin
   useEffect(() => {
@@ -562,8 +602,18 @@ export default function TrailMap({
             </button>
           </div>
         )}
+        {approximateArea && (
+          <div
+            data-testid="map-approximate"
+            className="rounded-sm bg-warning-subtle px-3 py-1.5 text-xs font-semibold text-warning shadow-1"
+          >
+            Approximate area
+          </div>
+        )}
         <div className="rounded-sm bg-surface px-3 py-1.5 shadow-1">
-          <span className="text-xs text-muted">{featuredTrails.length.toLocaleString()} trails on map</span>
+          <span role="status" data-testid="map-count" className="text-xs text-muted">
+            {loadingTrails && trails.length === 0 ? COPY.trailListLoading : `${trails.length.toLocaleString()} trails on map`}
+          </span>
         </div>
       </div>
     </div>

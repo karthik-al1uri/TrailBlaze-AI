@@ -8,7 +8,6 @@ export function useNavigateTab() {
   return useCallback((tab: AppTab) => {
     const s = useAppStore.getState();
     if (s.selectedTrail || s.detailPending) s.closeTrail();
-    s.closeDrawer();
     s.setActiveTab(tab);
   }, []);
 }

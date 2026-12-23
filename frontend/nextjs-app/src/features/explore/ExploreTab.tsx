@@ -1,31 +1,20 @@
 "use client";
 
-import { useMemo, useState } from "react";
-import { Search, Car, Dices } from "lucide-react";
+import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useVirtualizer } from "@tanstack/react-virtual";
+import { Search, Car, Dices, X } from "lucide-react";
 import ConditionsFeed from "@/components/ConditionsFeed";
 import { Button, Chip, EmptyState, ErrorState, LoadingStatus, Skeleton, TrailCard } from "@/components/ui";
-import {
-  fetchSurpriseTrail,
-  fetchTrailById,
-  fetchTrailsByRegion,
-  looksLikeTrailId,
-  trailRef,
-  type MapTrail,
-} from "@/lib/api";
+import { fetchSurpriseTrail, fetchTrailById, looksLikeTrailId, trailRef } from "@/lib/api";
 import { dataOr } from "@/lib/apiFetch";
 import { COPY } from "@/lib/copy";
 import { COLORADO_BOUNDS, REGION_BOUNDS, useAppStore } from "@/store/app";
-import { matchesFitnessProfile } from "@/features/me/fitness";
 import { useFavorites } from "@/features/saved/useFavorites";
-import { useDriveFiltered, useDriveTime } from "./useDriveTime";
+import { useIsDesktop } from "@/features/shell/useMediaQuery";
+import { DIFFICULTY_OPTIONS, LENGTH_OPTIONS, SORT_OPTIONS, type SortKey } from "./filters";
+import { useDriveTime } from "./useDriveTime";
+import { useExploreTrails } from "./useExploreTrails";
 
-const PAGE = 100;
-const DIFFICULTIES: Array<{ label: string; value: string | undefined }> = [
-  { label: "All", value: undefined },
-  { label: "Easy", value: "easy" },
-  { label: "Moderate", value: "moderate" },
-  { label: "Hard", value: "hard" },
-];
 const DRIVE_OPTIONS = [
   { label: "30 min", value: 30 },
   { label: "1 hr", value: 60 },
@@ -33,46 +22,107 @@ const DRIVE_OPTIONS = [
   { label: "2 hr", value: 120 },
 ];
 const FIELD = "h-11 w-full rounded-sm border border-border-strong bg-surface px-3 text-base text-text placeholder:text-muted";
+/** Row height before it is measured: a 72px card plus 8px gap. */
+const ROW_ESTIMATE = 80;
+const OVERSCAN = 6;
+
+/** Scroll position of the results, kept across tab switches (the detail slide-over keeps the list mounted). */
+let lastScrollTop = 0;
+/** First visible row and how far into it the list is scrolled; restores the same row after a remount even when row sizes are re-estimated. */
+let anchor: { index: number; offset: number } | null = null;
+
+function SearchBox() {
+  const search = useAppStore((s) => s.search);
+  const setSearch = useAppStore((s) => s.setSearch);
+  const [text, setText] = useState(search);
+  /** The last value this box wrote to (or read from) the store. */
+  const synced = useRef(search);
+
+  // Something else changed the store (Clear filters): follow it.
+  useEffect(() => {
+    if (search !== synced.current) {
+      synced.current = search;
+      setText(search);
+    }
+  }, [search]);
+
+  // Debounce typing by 200 ms.
+  useEffect(() => {
+    if (text === synced.current) return;
+    const id = setTimeout(() => {
+      synced.current = text;
+      setSearch(text);
+    }, 200);
+    return () => clearTimeout(id);
+  }, [text, setSearch]);
+
+  return (
+    <div className="relative">
+      <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
+      <input
+        type="search"
+        placeholder="Search trails, regions, towns..."
+        aria-label="Search trails"
+        data-testid="explore-search"
+        value={text}
+        onChange={(e) => setText(e.target.value)}
+        className={`${FIELD} pl-9`}
+      />
+    </div>
+  );
+}
+
+/** An applied filter that can be removed: "Within 60 min of Denver ✕". */
+function FilterTag({ label, onRemove, testId }: { label: string; onRemove: () => void; testId: string }) {
+  return (
+    <button
+      type="button"
+      onClick={onRemove}
+      aria-label={`Remove filter: ${label}`}
+      data-testid={testId}
+      className="inline-flex min-h-11 max-w-full shrink-0 items-center gap-1 rounded-sm border border-accent bg-accent-subtle px-3 text-sm font-semibold text-accent md:min-h-9"
+    >
+      <span className="truncate">{label}</span>
+      <X className="size-4 shrink-0" aria-hidden="true" />
+    </button>
+  );
+}
 
 function ExploreMore() {
   const region = useAppStore((s) => s.region);
-  const difficulty = useAppStore((s) => s.difficulty);
+  const difficulties = useAppStore((s) => s.difficulties);
+  const isDesktop = useIsDesktop();
   const [surpriseLoading, setSurpriseLoading] = useState(false);
   const drive = useDriveTime();
+  const sheetSnap = useAppStore((s) => s.sheetSnap);
+  const tagCount = useAppStore((s) => (s.area ? 1 : 0) + (s.drive.polygon ? 1 : 0) + (s.region ? 1 : 0));
+  const detailsRef = useRef<HTMLDetailsElement>(null);
+  const prevTags = useRef(tagCount);
 
-  async function toggleRegion(r: string) {
+  // The extras yield to the results on a phone: they close when a filter tag appears (the tag row
+  // takes height) and whenever the sheet is not at full, so the list never drops below ~2 cards.
+  useEffect(() => {
+    const grew = tagCount > prevTags.current;
+    prevTags.current = tagCount;
+    if (isDesktop || !detailsRef.current?.open) return;
+    if (grew || sheetSnap !== "full") detailsRef.current.open = false;
+  }, [tagCount, sheetSnap, isDesktop]);
+
+  function toggleRegion(r: string) {
     const s = useAppStore.getState();
-    s.clearCluster();
     if (s.region === r) {
       s.setRegion(null);
-      s.setRegionTrails(null);
       s.setMapBounds(COLORADO_BOUNDS);
-      return;
-    }
-    s.setRegion(r);
-    s.setMapBounds(REGION_BOUNDS[r]);
-    const res = await fetchTrailsByRegion(r, s.difficulty || undefined, undefined, 200);
-    // On failure keep the current list; only a real answer replaces it.
-    if (res.status !== "error" && useAppStore.getState().region === r) {
-      s.setRegionTrails(
-        res.data.map((t) => ({
-          trail_id: t.trail_id,
-          source: t.source,
-          name: t.name,
-          difficulty: t.difficulty,
-          length_miles: t.length_miles,
-          elevation_gain_ft: t.elevation_gain_ft,
-          manager: t.manager,
-          review_count: 0,
-          trailblaze_score: t.trailblaze_score,
-        })),
-      );
+    } else {
+      s.setRegion(r);
+      s.setMapBounds(REGION_BOUNDS[r]);
     }
   }
 
   async function surprise() {
     setSurpriseLoading(true);
-    const result = dataOr(await fetchSurpriseTrail(difficulty), null);
+    const only = difficulties.length === 1 && difficulties[0] !== "unrated" ? difficulties[0] : undefined;
+    const result = dataOr(await fetchSurpriseTrail(only), null);
     if (result?.trail) {
       const s = useAppStore.getState();
       s.setHighlighted([result.trail], result.tagline);
@@ -93,8 +143,17 @@ function ExploreMore() {
   }
 
   return (
-    <details className="border-b border-border" data-testid="explore-more">
-      <summary className="flex min-h-11 cursor-pointer items-center px-4 text-sm font-semibold text-text">
+    // The wrapper caps the open section at half the tab and scrolls it; the list keeps the rest.
+    <div className="max-h-2/5 shrink-0 overflow-y-auto border-t border-border bg-surface">
+    <details
+      ref={detailsRef}
+      data-testid="explore-more"
+      onToggle={(e) => {
+        // The sheet only scrolls at full, so opening the extras on a phone raises it.
+        if (e.currentTarget.open && !isDesktop) useAppStore.getState().setSheetSnap("full");
+      }}
+    >
+      <summary className="sticky top-0 flex min-h-11 cursor-pointer items-center bg-surface px-4 text-sm font-semibold text-text">
         Explore more
       </summary>
       <div className="space-y-4 px-4 pb-4">
@@ -118,6 +177,7 @@ function ExploreMore() {
             type="text"
             placeholder="e.g. Denver, CO"
             aria-label="Town or address to drive from"
+            data-testid="drive-address"
             value={drive.address}
             onChange={(e) => drive.setAddress(e.target.value)}
             onKeyDown={(e) => {
@@ -125,9 +185,19 @@ function ExploreMore() {
             }}
             className={`${FIELD} mt-2`}
           />
-          {drive.error && <p role="alert" className="mt-1 text-sm text-danger">{drive.error}</p>}
+          {drive.error && (
+            <p role="alert" data-testid="drive-error" className="mt-1 text-sm text-danger">
+              {drive.error}
+            </p>
+          )}
           <div className="mt-2 flex gap-2">
-            <Button onClick={() => void drive.search()} loading={drive.loading} disabled={!drive.address.trim()} className="flex-1">
+            <Button
+              onClick={() => void drive.search()}
+              loading={drive.loading}
+              disabled={!drive.address.trim()}
+              data-testid="drive-submit"
+              className="flex-1"
+            >
               Show trails
             </Button>
             {drive.polygon && (
@@ -147,7 +217,7 @@ function ExploreMore() {
           <h3 id="explore-regions" className="text-sm font-semibold text-muted">Regions</h3>
           <div className="mt-2 flex flex-wrap gap-2">
             {Object.keys(REGION_BOUNDS).map((r) => (
-              <Chip key={r} selected={region === r} onClick={() => void toggleRegion(r)}>
+              <Chip key={r} selected={region === r} onClick={() => toggleRegion(r)}>
                 {r}
               </Chip>
             ))}
@@ -162,125 +232,211 @@ function ExploreMore() {
         </section>
       </div>
     </details>
+    </div>
   );
 }
 
 export default function ExploreTab() {
-  const trails = useAppStore((s) => s.trails);
-  const regionTrails = useAppStore((s) => s.regionTrails);
-  const clusterTrails = useAppStore((s) => s.clusterTrails);
   const trailsLoad = useAppStore((s) => s.trailsLoad);
+  const trailCount = useAppStore((s) => s.trails.length);
   const retryTrails = useAppStore((s) => s.retryTrails);
+  const difficulties = useAppStore((s) => s.difficulties);
+  const lengths = useAppStore((s) => s.lengths);
+  const sort = useAppStore((s) => s.sort);
+  const region = useAppStore((s) => s.region);
+  const area = useAppStore((s) => s.area);
+  const drive = useAppStore((s) => s.drive);
   const search = useAppStore((s) => s.search);
-  const difficulty = useAppStore((s) => s.difficulty);
   const highlighted = useAppStore((s) => s.highlightedTrails);
   const weather = useAppStore((s) => s.weatherContext);
   const selected = useAppStore((s) => s.selectedTrail);
-  const fitnessProfile = useAppStore((s) => s.fitnessProfile);
   const fitnessSet = useAppStore((s) => s.fitnessSet);
   const fitnessOn = useAppStore((s) => s.fitnessFilterOn && s.fitnessSet);
-  const setSearch = useAppStore((s) => s.setSearch);
-  const setDifficulty = useAppStore((s) => s.setDifficulty);
+  const toggleDifficulty = useAppStore((s) => s.toggleDifficulty);
+  const toggleLength = useAppStore((s) => s.toggleLength);
+  const setSort = useAppStore((s) => s.setSort);
+  const setRegion = useAppStore((s) => s.setRegion);
   const clearFilters = useAppStore((s) => s.clearFilters);
-  const clearCluster = useAppStore((s) => s.clearCluster);
+  const clearArea = useAppStore((s) => s.clearArea);
+  const clearDrive = useAppStore((s) => s.clearDrive);
   const selectTrail = useAppStore((s) => s.selectTrail);
   const openTrailRef = useAppStore((s) => s.openTrailRef);
   const updateFitness = useAppStore((s) => s.updateFitness);
   const { isFavorite, toggle } = useFavorites();
-  const [limit, setLimit] = useState(PAGE);
-  const [sortScore, setSortScore] = useState(false);
+  const { shown, fits, hiddenByFitness } = useExploreTrails();
 
-  const base = regionTrails ?? trails;
-  const driveFiltered = useDriveFiltered(base);
-
-  const visible = useMemo(() => {
-    let list = clusterTrails ?? driveFiltered ?? base;
-    const q = search.trim().toLowerCase();
-    if (q) {
-      list = list.filter(
-        (t) =>
-          t.name.toLowerCase().includes(q) ||
-          (t.nearby_city || "").toLowerCase().includes(q) ||
-          (t.location || "").toLowerCase().includes(q),
-      );
-    }
-    if (sortScore) list = [...list].sort((a, b) => (b.trailblaze_score ?? -1) - (a.trailblaze_score ?? -1));
-    return list;
-  }, [base, driveFiltered, clusterTrails, search, sortScore]);
-
-  const fits = useMemo(() => {
-    const m = new Map<MapTrail, boolean>();
-    if (fitnessSet) visible.forEach((t) => m.set(t, matchesFitnessProfile(t, fitnessProfile)));
-    return m;
-  }, [visible, fitnessSet, fitnessProfile]);
-  const shown = useMemo(() => (fitnessOn ? visible.filter((t) => fits.get(t)) : visible), [visible, fits, fitnessOn]);
-  const hiddenCount = visible.length - shown.length;
-
-  const loading = trailsLoad.state === "loading" && trails.length === 0;
-  const failed = trailsLoad.state === "error" && !clusterTrails;
+  const loading = trailsLoad.state === "loading" && trailCount === 0;
+  const failed = trailsLoad.state === "error" && trailCount === 0;
   const selectedRef = selected ? trailRef(selected) : null;
   const countText = loading
     ? COPY.trailListLoading
     : failed
       ? "Trails unavailable"
-      : `${shown.length.toLocaleString()} trails ${clusterTrails ? "in this area" : "found"}`;
+      : `${shown.length.toLocaleString()} ${shown.length === 1 ? "trail" : "trails"}`;
+
+  // --- virtualized results ---
+  const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
+  const listRef = useRef<HTMLDivElement>(null);
+  const preRef = useRef<HTMLDivElement>(null);
+  const [scrollMargin, setScrollMargin] = useState(0);
+  // Rows start below the notices (AI picks, hidden-by-fitness), so tell the virtualizer where.
+  useLayoutEffect(() => {
+    const pre = preRef.current;
+    if (!pre) return;
+    const update = () => setScrollMargin(listRef.current?.offsetTop ?? 0);
+    update();
+    const ro = new ResizeObserver(update);
+    ro.observe(pre);
+    return () => ro.disconnect();
+  }, [scroller]);
+  const virtualizer = useVirtualizer({
+    count: shown.length,
+    getScrollElement: () => scroller,
+    estimateSize: () => ROW_ESTIMATE,
+    overscan: OVERSCAN,
+    scrollMargin,
+  });
+
+  // Restore the scroll position when the list comes back (tab switch); jump to the top when a filter changes.
+  const restored = useRef(false);
+  useLayoutEffect(() => {
+    if (!scroller || restored.current || shown.length === 0) return;
+    restored.current = true;
+    if (anchor && anchor.index < shown.length) {
+      const start = virtualizer.getOffsetForIndex(anchor.index, "start")?.[0];
+      scroller.scrollTop = start !== undefined ? start + anchor.offset : lastScrollTop;
+    } else {
+      scroller.scrollTop = lastScrollTop;
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [scroller, shown.length]);
+  // Opening a trail remembers the first visible row; Back puts that row at the top again.
+  const hasDetail = !!selected;
+  const openAnchor = useRef<{ index: number; offset: number } | null>(null);
+  const hadDetail = useRef(false);
+  useLayoutEffect(() => {
+    if (hasDetail && !hadDetail.current) openAnchor.current = anchor ? { ...anchor } : null;
+    if (!hasDetail && hadDetail.current && scroller && openAnchor.current) {
+      const a = openAnchor.current;
+      const start = a.index < shown.length ? virtualizer.getOffsetForIndex(a.index, "start")?.[0] : undefined;
+      if (start !== undefined && Math.abs(scroller.scrollTop - (start + a.offset)) > 1) scroller.scrollTop = start + a.offset;
+    }
+    hadDetail.current = hasDetail;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [hasDetail]);
+  const filterSig = [
+    search, difficulties.join(), lengths.join(), region, area?.length ?? "-", drive.polygon ? drive.appliedMinutes + drive.place : "-", sort, fitnessOn,
+  ].join("|");
+  const prevSig = useRef(filterSig);
+  useEffect(() => {
+    if (prevSig.current === filterSig) return;
+    prevSig.current = filterSig;
+    if (scroller) scroller.scrollTop = 0;
+    lastScrollTop = 0;
+    anchor = null;
+  }, [filterSig, scroller]);
+
+  const driveLabel = drive.polygon ? `Within ${drive.appliedMinutes} min of ${drive.place || "your location"}` : null;
+  const showHighlighted = highlighted.length > 0 && !area;
 
   return (
     <div className="flex h-full flex-col">
       <h2 className="sr-only">Explore</h2>
-      <div className="shrink-0 px-3 pb-1">
-        <div className="relative">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted" aria-hidden="true" />
-          <input
-            type="search"
-            placeholder="Search trails..."
-            aria-label="Search trails"
-            data-testid="explore-search"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            className={`${FIELD} pl-9`}
-          />
-        </div>
-        <div className="flex h-6 items-center justify-between">
-          <p role="status" data-testid="results-count" className="text-sm text-muted">
+
+      {/* Search, chips and count stay put; only the results below scroll. */}
+      <div className="min-w-0 shrink-0 space-y-1 px-3 pb-1" data-testid="explore-header">
+        <SearchBox />
+        {/* Count first so the peek sheet (handle, search, count) shows it; Sort sits on the same line. */}
+        <div className="flex items-start justify-between gap-2">
+          <p role="status" data-testid="results-count" className="pt-0.5 text-sm text-muted">
             {countText}
           </p>
-          {clusterTrails && (
-            <button type="button" onClick={clearCluster} className="text-sm font-semibold text-accent">
-              Show all
-            </button>
-          )}
+          <label className="flex items-center gap-2 text-sm text-muted">
+            Sort
+            <select
+              value={sort}
+              onChange={(e) => setSort(e.target.value as SortKey)}
+              data-testid="explore-sort"
+              className="h-11 rounded-sm border border-border-strong bg-surface px-2 text-sm text-text md:h-9"
+            >
+              {SORT_OPTIONS.map((o) => (
+                <option key={o.value} value={o.value}>
+                  {o.label}
+                </option>
+              ))}
+            </select>
+          </label>
         </div>
-        <div className="flex flex-wrap gap-2 pt-1 pb-2">
-          {DIFFICULTIES.map((f) => (
-            <Chip key={f.label} selected={difficulty === f.value} onClick={() => setDifficulty(f.value)} data-testid={`filter-chip-${f.value ?? "all"}`}>
-              {f.label}
+        {/* One scrollable row of chips (no wrapping), so results get the room. */}
+        <div
+          className="scrollbar-hide flex gap-2 overflow-x-auto"
+          role="group"
+          aria-label="Filters"
+          data-testid="filter-row"
+        >
+          {/* Applied filters lead the row so they never cost the results an extra line. */}
+          {driveLabel && <FilterTag label={driveLabel} onRemove={clearDrive} testId="drive-chip" />}
+          {area && <FilterTag label={`In this area: ${shown.length.toLocaleString()} trails`} onRemove={clearArea} testId="area-chip" />}
+          {region && <FilterTag label={`Region: ${region}`} onRemove={() => setRegion(null)} testId="region-chip" />}
+          {DIFFICULTY_OPTIONS.map((o) => (
+            <Chip
+              key={o.value}
+              selected={difficulties.includes(o.value)}
+              onClick={() => toggleDifficulty(o.value)}
+              data-testid={`filter-chip-${o.value}`}
+              className="shrink-0"
+            >
+              {o.label}
             </Chip>
           ))}
-          <Chip selected={sortScore} onClick={() => setSortScore((v) => !v)}>
-            Top score
-          </Chip>
+          {LENGTH_OPTIONS.map((o) => (
+            <Chip
+              key={o.value}
+              selected={lengths.includes(o.value)}
+              onClick={() => toggleLength(o.value)}
+              data-testid={`filter-chip-${o.value}`}
+              className="shrink-0"
+            >
+              {o.label}
+            </Chip>
+          ))}
           {fitnessSet && (
-            <Chip selected={fitnessOn} onClick={() => updateFitness({ _filterOn: !fitnessOn })} data-testid="fitness-toggle">
+            <Chip
+              selected={fitnessOn}
+              onClick={() => updateFitness({ _filterOn: !fitnessOn })}
+              data-testid="fitness-toggle"
+              className="shrink-0"
+            >
               Only trails that fit me
             </Chip>
           )}
         </div>
       </div>
 
-      <div id="results" tabIndex={-1} className="min-h-0 flex-1 overflow-y-auto border-t border-border">
-        <ExploreMore />
-
-        {fitnessOn && hiddenCount > 0 && (
+      <div
+        id="results"
+        ref={setScroller}
+        tabIndex={-1}
+        onScroll={(e) => {
+          const top = e.currentTarget.scrollTop;
+          lastScrollTop = top;
+          const first = virtualizer.getVirtualItems().find((v) => v.end > top);
+          if (first) anchor = { index: first.index, offset: top - first.start };
+        }}
+        // min-h-2: at peek the sheet leaves no room; a zero-height scroller would render no rows.
+        className="relative min-h-2 flex-1 overflow-y-auto border-t border-border"
+      >
+        <div ref={preRef}>
+        {fitnessOn && hiddenByFitness > 0 && (
           <div className="flex items-center justify-between gap-2 px-4 py-2 text-sm text-muted">
-            <span data-testid="fitness-hidden">{hiddenCount.toLocaleString()} trails hidden (above your fitness level)</span>
+            <span data-testid="fitness-hidden">{hiddenByFitness.toLocaleString()} trails hidden (above your fitness level)</span>
             <button type="button" onClick={() => updateFitness({ _filterOn: false })} className="min-h-11 shrink-0 font-semibold text-accent">
               Show all
             </button>
           </div>
         )}
 
-        {highlighted.length > 0 && !clusterTrails && (
+        {showHighlighted && (
           <section aria-labelledby="explore-recs" className="border-b border-border px-3 py-2">
             <h3 id="explore-recs" className="text-sm font-semibold text-muted">AI recommendations</h3>
             {weather && <p className="mt-1 line-clamp-2 rounded-sm bg-accent-subtle px-3 py-2 text-sm text-text">{weather}</p>}
@@ -322,31 +478,49 @@ export default function ExploreTab() {
             action={<Button variant="secondary" onClick={clearFilters}>Clear filters</Button>}
           />
         )}
-        {!loading && !failed && shown.length > 0 && (
-          <ul className="space-y-2 px-3 py-2">
-            {shown.slice(0, limit).map((t: MapTrail, i) => (
-              <li key={`${trailRef(t)}-${i}`}>
-                <TrailCard
-                  trail={t}
-                  selected={selectedRef === trailRef(t)}
-                  saved={isFavorite(t)}
-                  subdued={fits.get(t) === false}
-                  flag={fits.get(t) === false ? "Above your fitness level" : undefined}
-                  onSelect={selectTrail}
-                  onToggleSave={toggle}
-                />
-              </li>
-            ))}
-            {shown.length > limit && (
-              <li className="pt-1">
-                <Button variant="secondary" className="w-full" onClick={() => setLimit((n) => n + PAGE)}>
-                  Show {Math.min(PAGE, shown.length - limit)} more
-                </Button>
-              </li>
-            )}
-          </ul>
-        )}
+
+        </div>
+
+        <div ref={listRef}>
+          {shown.length > 0 && (
+            <ul
+              aria-label="Trails"
+              data-testid="trail-list"
+              className="relative w-full"
+              style={{ height: virtualizer.getTotalSize() }}
+            >
+              {virtualizer.getVirtualItems().map((v) => {
+                const t = shown[v.index];
+                if (!t) return null;
+                const unfit = fits.get(t) === false;
+                return (
+                  <li
+                    key={v.key}
+                    ref={virtualizer.measureElement}
+                    data-index={v.index}
+                    aria-posinset={v.index + 1}
+                    aria-setsize={shown.length}
+                    className="absolute left-0 top-0 w-full px-3 pb-2"
+                    style={{ transform: `translateY(${v.start - virtualizer.options.scrollMargin}px)` }}
+                  >
+                    <TrailCard
+                      trail={t}
+                      selected={selectedRef === trailRef(t)}
+                      saved={isFavorite(t)}
+                      subdued={unfit}
+                      flag={unfit ? "Above your fitness level" : undefined}
+                      onSelect={selectTrail}
+                      onToggleSave={toggle}
+                    />
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+        </div>
       </div>
+
+      <ExploreMore />
     </div>
   );
 }

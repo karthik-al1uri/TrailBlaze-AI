@@ -1,40 +1,37 @@
 "use client";
 
-import { useMemo } from "react";
 import dynamic from "next/dynamic";
-import { matchesFitnessProfile } from "@/features/me/fitness";
+import { useExploreTrails } from "@/features/explore/useExploreTrails";
 import { useAppStore } from "@/store/app";
 
 const TrailMap = dynamic(() => import("@/components/TrailMap"), { ssr: false });
 
 /**
- * The map, subscribed only to what it draws. Search text, tabs and the sheet
- * snap live elsewhere in the store, so typing never re-renders it.
+ * The map. Its points are exactly the Explore list (same hook), so every filter
+ * (search, difficulty, length, region, fitness, drive time, cluster area) applies
+ * to both. Search text is debounced in the store, so typing never rebuilds the layer.
  */
 export default function MapView() {
-  const allTrails = useAppStore((s) => s.trails);
-  const fitnessOn = useAppStore((s) => s.fitnessFilterOn && s.fitnessSet);
-  const profile = useAppStore((s) => s.fitnessProfile);
-  // Same rule as the list: hidden only while "Only trails that fit me" is on.
-  const trails = useMemo(
-    () => (fitnessOn ? allTrails.filter((t) => matchesFitnessProfile(t, profile)) : allTrails),
-    [allTrails, fitnessOn, profile],
-  );
+  const { shown } = useExploreTrails();
   const selectedTrail = useAppStore((s) => s.selectedTrail);
   const highlighted = useAppStore((s) => s.highlightedTrails);
   const mapBounds = useAppStore((s) => s.mapBounds);
   const polygon = useAppStore((s) => s.drive.polygon);
+  const approximate = useAppStore((s) => s.drive.approximate);
+  const trailsState = useAppStore((s) => s.trailsLoad.state);
   const selectTrail = useAppStore((s) => s.selectTrail);
-  const openCluster = useAppStore((s) => s.openCluster);
+  const openArea = useAppStore((s) => s.openArea);
   return (
     <TrailMap
-      featuredTrails={trails}
+      trails={shown}
+      loadingTrails={trailsState === "loading"}
       selectedTrail={selectedTrail}
       highlightedTrails={highlighted}
       onTrailClick={selectTrail}
-      onClusterClick={openCluster}
+      onAreaSelect={openArea}
       mapBounds={mapBounds}
       isochronePolygon={polygon}
+      approximateArea={!!polygon && approximate}
     />
   );
 }
