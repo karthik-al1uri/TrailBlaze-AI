@@ -7,6 +7,8 @@ export type { ChipProps } from "./Chip";
 export { Card } from "./Card";
 export { TrailCard, DifficultyBadge, formatTrailMeta } from "./TrailCard";
 export type { TrailCardProps } from "./TrailCard";
+export { ScoreRing } from "./ScoreRing";
+export type { ScoreRingProps } from "./ScoreRing";
 export { Sheet } from "./Sheet";
 export type { SheetProps, SheetSnap } from "./Sheet";
 export { Modal } from "./Modal";

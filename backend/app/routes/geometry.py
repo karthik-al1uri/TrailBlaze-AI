@@ -10,7 +10,9 @@ Status codes: 404 when no route exists, 502 when the trail's source could not
 be reached (nothing is cached then, so a retry can work).
 """
 
+import heapq
 import logging
+import math
 from typing import List, Optional
 from xml.sax.saxutils import escape
 
@@ -147,6 +149,102 @@ async def get_gpx_data(
         },
         "elevation_profile": profile,
     }
+
+
+MAX_PREVIEW_IDS = 12
+PREVIEW_POINTS = 80
+PREVIEW_SEGMENTS = 6
+
+
+class TrailPreview(BaseModel):
+    trail_id: str
+    paths: List[List[List[float]]]  # simplified [[lng, lat], ...] per segment, at most 80 points in all
+
+
+class PreviewsResponse(BaseModel):
+    previews: List[TrailPreview]
+
+
+def _perp_dist(p, a, b) -> float:
+    """Distance from p to the line a-b, in degrees (good enough to rank points by importance)."""
+    dx, dy = b[0] - a[0], b[1] - a[1]
+    if dx == 0 and dy == 0:
+        return math.hypot(p[0] - a[0], p[1] - a[1])
+    t = max(0.0, min(1.0, ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / (dx * dx + dy * dy)))
+    return math.hypot(p[0] - (a[0] + t * dx), p[1] - (a[1] + t * dy))
+
+
+def simplify_path(path: List[List[float]], max_points: int) -> List[List[float]]:
+    """Keep the `max_points` most significant points of a polyline (Douglas-Peucker order), ends included."""
+    n = len(path)
+    if n <= max_points:
+        return [[c[0], c[1]] for c in path]
+    max_points = max(2, max_points)
+    keep = {0, n - 1}
+    heap: list = []
+
+    def push(i: int, j: int) -> None:
+        if j - i < 2:
+            return
+        far, far_d = -1, -1.0
+        for k in range(i + 1, j):
+            d = _perp_dist(path[k], path[i], path[j])
+            if d > far_d:
+                far, far_d = k, d
+        heapq.heappush(heap, (-far_d, i, j, far))
+
+    push(0, n - 1)
+    while heap and len(keep) < max_points:
+        _, i, j, k = heapq.heappop(heap)
+        keep.add(k)
+        push(i, k)
+        push(k, j)
+    return [[path[i][0], path[i][1]] for i in sorted(keep)]
+
+
+def simplify_paths(paths: List[List[List[float]]], budget: int = PREVIEW_POINTS) -> List[List[List[float]]]:
+    """Up to PREVIEW_SEGMENTS longest segments, thinned to `budget` points in all (shared by length)."""
+    segs = [p for p in paths if len(p) >= 2]
+    segs.sort(key=len, reverse=True)
+    segs = segs[:PREVIEW_SEGMENTS]
+    if not segs:
+        return []
+    total = sum(len(p) for p in segs)
+    if total <= budget:
+        return [simplify_path(p, len(p)) for p in segs]
+    out = [simplify_path(p, max(2, int(budget * len(p) / total))) for p in segs]
+    # Two points per segment can overshoot the budget; drop the smallest segments until it fits.
+    while sum(len(p) for p in out) > budget and len(out) > 1:
+        out.pop()
+    return out
+
+
+@router.get("/previews", response_model=PreviewsResponse)
+async def get_previews(ids: Optional[str] = Query(None, description="Comma-separated trail ids (max 12)")):
+    """
+    Small route outlines for several trails in one request (Explore's Featured row and pin cards).
+
+    Reads only the stored `trail_geometry` documents: nothing is fetched from a trail's
+    source, so this is always fast. Trails with no stored route are left out.
+    Example: /api/geometry/previews?ids=cotrex:28996873,usfs:n-greyrock
+    """
+    refs = list(dict.fromkeys(i.strip() for i in (ids or "").split(",") if i.strip()))
+    if not refs:
+        raise HTTPException(status_code=400, detail="No trail ids provided")
+    if len(refs) > MAX_PREVIEW_IDS:
+        raise HTTPException(status_code=400, detail=f"At most {MAX_PREVIEW_IDS} trail ids")
+    docs = await get_db().trail_geometry.find(
+        {"trail_id": {"$in": refs}, "found": {"$ne": False}},
+        {"_id": 0, "trail_id": 1, "paths": 1},
+    ).to_list(length=len(refs))
+    by_id = {d["trail_id"]: d for d in docs}
+    previews = []
+    for ref in refs:  # keep the order asked for
+        doc = by_id.get(ref)
+        paths = simplify_paths(doc.get("paths") or []) if doc else []
+        if paths:
+            previews.append(TrailPreview(trail_id=ref, paths=paths))
+    return PreviewsResponse(previews=previews)
 
 
 @router.get("", response_model=GeometryResponse)

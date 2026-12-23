@@ -398,6 +398,20 @@ export async function fetchGeometry(
   return apiFetch<GeometryResponse>(`${BASE}/api/geometry?${query}`, { timeoutMs: 30000 });
 }
 
+export interface TrailPreview {
+  trail_id: string;
+  /** Simplified [lng, lat] segments, at most 80 points in all. */
+  paths: [number, number][][];
+}
+
+/** Small route outlines for up to 12 trails in one request. Trails with no stored route are left out. */
+export async function fetchPreviews(ids: string[]): Promise<ApiResult<{ previews: TrailPreview[] }>> {
+  return apiFetch<{ previews: TrailPreview[] }>(
+    `${BASE}/api/geometry/previews?ids=${encodeURIComponent(ids.slice(0, 12).join(","))}`,
+    { timeoutMs: 15000 },
+  );
+}
+
 export interface TrailPhoto {
   title: string;
   url: string;

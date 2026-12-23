@@ -1,4 +1,5 @@
 import { test, expect, type Page } from "./fixtures";
+import { searchAndWait } from "./helpers";
 import { mockAi, mockExternal, signedOut, stubTiles } from "./mocks";
 
 // App shell behaviour (Stage 3 phase 2). Hits the real backend for the trail list;
@@ -8,7 +9,7 @@ async function waitForList(page: Page) {
   await expect(page.getByTestId("trail-card").first()).toBeAttached({ timeout: 30_000 });
 }
 
-/** On mobile Explore opens at peek; raise the sheet so the list is on screen. */
+/** On mobile Explore opens at peek in older layouts; raise the sheet so the list is on screen (a no-op at half). */
 async function raiseSheet(page: Page) {
   const panel = page.getByTestId("app-panel");
   if ((await panel.getAttribute("data-snap")) === "peek" && (await page.getByTestId("sheet-handle").isVisible())) {
@@ -112,7 +113,7 @@ test.describe("app shell @ci", () => {
     await page.getByTestId("detail-back").first().click();
     await expect(page.getByTestId("detail-panel")).toHaveCount(0);
     await expect.poll(() => new URL(page.url()).searchParams.has("trail")).toBe(false);
-    await expect(page.getByTestId("results-count")).toBeVisible();
+    await expect(page.getByTestId("explore-home")).toBeVisible();
   });
 
   test("a shared link opens the full trail, not a stub", async ({ page }) => {
@@ -149,7 +150,7 @@ test.describe("app shell @ci", () => {
   test("saving a trail writes the favorites key and lists it in Saved", async ({ page }) => {
     await page.goto("/");
     await waitForList(page);
-    await raiseSheet(page);
+    await searchAndWait(page, "easy");
     await page.getByTestId("trail-card").first().getByTestId("save-trail").click();
     const stored = await page.evaluate(() => localStorage.getItem("trailblaze_favorites"));
     expect(JSON.parse(stored as string)).toHaveLength(1);
@@ -196,7 +197,7 @@ test.describe("app shell @ci", () => {
     test.skip(testInfo.project.name !== "mobile", "sheet snaps are mobile only");
     await page.goto("/");
     const panel = page.getByTestId("app-panel");
-    await expect(panel).toHaveAttribute("data-snap", "peek");
+    await expect(panel).toHaveAttribute("data-snap", "half"); // the search home
     await page.getByTestId("tab-saved").click();
     await expect(panel).toHaveAttribute("data-snap", "half");
     await page.getByTestId("tab-ask").click();
@@ -205,7 +206,7 @@ test.describe("app shell @ci", () => {
     await expect(panel).toHaveAttribute("data-snap", "half");
     await expect(page.getByTestId("tab-me")).toHaveAttribute("aria-current", "page");
     await page.getByTestId("tab-explore").click();
-    await expect(panel).toHaveAttribute("data-snap", "peek");
+    await expect(panel).toHaveAttribute("data-snap", "half");
   });
 
   test("mobile nav items are at least 44px", async ({ page }, testInfo) => {
@@ -218,7 +219,7 @@ test.describe("app shell @ci", () => {
     }
   });
 
-  test("mobile Explore at half: every control is at least 44px", async ({ page }, testInfo) => {
+  test("mobile Explore home: every control is at least 44px", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "mobile", "mobile tap targets");
     await page.goto("/");
     await waitForList(page);
@@ -246,7 +247,7 @@ test.describe("app shell @ci", () => {
   test("Saved: select two saved trails and compare them", async ({ page }) => {
     await page.goto("/");
     await waitForList(page);
-    await raiseSheet(page);
+    await searchAndWait(page, "easy");
     const cards = page.getByTestId("trail-card");
     const names: string[] = [];
     for (let i = 0; i < 2; i++) {
@@ -285,7 +286,7 @@ test.describe("app shell @ci", () => {
     });
     await page.goto("/");
     await waitForList(page);
-    await raiseSheet(page);
+    await searchAndWait(page, "easy");
     const flagged = page.getByTestId("trail-card").filter({ hasText: "Above your fitness level" });
     await expect(flagged.first()).toBeVisible();
     const toggle = page.getByTestId("fitness-toggle");
