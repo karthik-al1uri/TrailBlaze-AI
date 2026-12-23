@@ -12,6 +12,52 @@ export async function waitForList(page: Page) {
   await expect(page.getByTestId("trail-card").first()).toBeAttached({ timeout: 30_000 });
 }
 
+/** Run a search from the Explore box (Enter), as a user would. */
+export async function search(page: Page, text: string) {
+  const box = page.getByTestId("explore-search");
+  await box.fill(text);
+  await box.press("Enter");
+}
+
+/** Search and wait until the result has arrived (the count line stops saying "Searching"). */
+export async function searchAndWait(page: Page, text: string) {
+  await search(page, text);
+  await expect(page.getByTestId("results-count")).not.toHaveText("Searching…", { timeout: 20_000 });
+  await expect(page.getByTestId("results-count")).toBeVisible();
+}
+
+/** Great-circle distance in miles. */
+export function miles(a: { lat: number; lng: number }, b: { lat: number; lng: number }) {
+  const rad = Math.PI / 180;
+  const h =
+    Math.sin(((b.lat - a.lat) * rad) / 2) ** 2 +
+    Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(((b.lng - a.lng) * rad) / 2) ** 2;
+  return 2 * 3959 * Math.asin(Math.sqrt(h));
+}
+
+export interface ApiTrail {
+  trail_id?: string;
+  name: string;
+  difficulty?: string;
+  length_miles?: number;
+  dogs?: string;
+  lat: number;
+  lng: number;
+  trailblaze_score?: number;
+}
+
+/** Every trail, as the app gets it. Only trails with a real point (inside Colorado, not a shared fallback point) are drawn. */
+export async function realTrails(page: Page): Promise<ApiTrail[]> {
+  const all = ((await (await page.request.get("/api/trails/featured")).json()).trails ?? []) as ApiTrail[];
+  const shared = new Map<string, number>();
+  const key = (t: ApiTrail) => `${t.lat.toFixed(4)},${t.lng.toFixed(4)}`;
+  const inCo = (t: ApiTrail) => t.lat >= 36.9 && t.lat <= 41.1 && t.lng >= -109.2 && t.lng <= -101.9;
+  for (const t of all) if (inCo(t)) shared.set(key(t), (shared.get(key(t)) ?? 0) + 1);
+  return all.filter((t) => inCo(t) && (shared.get(key(t)) ?? 0) < 6);
+}
+
+export const BOULDER = { lat: 40.0244, lng: -105.2513 };
+
 /** On mobile Explore opens at peek; raise the sheet to half so the list is on screen. No-op on desktop. */
 export async function raiseSheet(page: Page) {
   const panel = page.getByTestId("app-panel");

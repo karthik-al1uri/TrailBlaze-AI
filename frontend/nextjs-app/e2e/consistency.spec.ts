@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "./fixtures";
-import { MESA, detailTab, findCard, isMobile, openTrail, raiseSheet, waitForList } from "./helpers";
+import { MESA, detailTab, isMobile, openTrail, searchAndWait, waitForList } from "./helpers";
 import { mockAll } from "./mocks";
 
 // Phase 8 FIX round 1: one honest distance (N5), the route clear of the sheet (N6), heading order (N9),
@@ -87,9 +87,8 @@ test.describe("the route is clear of the panel after opening a trail @ci", () =>
   test("opened from a card", async ({ page }, testInfo) => {
     await page.goto("/");
     await waitForList(page);
-    await raiseSheet(page);
-    await page.getByTestId("explore-search").fill("Mesa");
-    const card = await findCard(page, "Mesa Trail");
+    await searchAndWait(page, "Mesa Trail");
+    const card = page.getByTestId("result-trail").getByTestId("trail-card");
     await card.getByRole("button").first().click();
     await expect(page.getByTestId("trail-detail")).toBeVisible();
     await expectRouteClear(page, testInfo);

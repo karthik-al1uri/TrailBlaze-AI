@@ -2,32 +2,28 @@
 
 import { useMemo } from "react";
 import type { MapTrail } from "@/lib/api";
+import { hasRealPoint } from "@/lib/search/engine";
 import { matchesFitnessProfile } from "@/features/me/fitness";
 import { useAppStore } from "@/store/app";
-import { filterTrails, sortTrails } from "./filters";
+import { sortTrails } from "./filters";
 
 /**
- * The filtered trail list. ExploreTab and MapView both call this, so the list
- * rows and the map points are the same set by construction.
+ * What the current search shows. ExploreTab draws `list`, MapView draws `pins`; both come from
+ * the one outcome in the store, so they cannot disagree. Nothing outside the outcome is ever
+ * drawn, except suggestions the user asked to see on the map.
  */
 export function useExploreTrails() {
   const trails = useAppStore((s) => s.trails);
-  const search = useAppStore((s) => s.search);
-  const difficulties = useAppStore((s) => s.difficulties);
-  const lengths = useAppStore((s) => s.lengths);
-  const region = useAppStore((s) => s.region);
-  const area = useAppStore((s) => s.area);
-  const polygon = useAppStore((s) => s.drive.polygon);
+  const outcome = useAppStore((s) => s.outcome);
+  const suggestions = useAppStore((s) => s.suggestions);
+  const suggestionsOnMap = useAppStore((s) => s.suggestionsOnMap);
   const sort = useAppStore((s) => s.sort);
   const profile = useAppStore((s) => s.fitnessProfile);
   const fitnessSet = useAppStore((s) => s.fitnessSet);
   const fitnessOn = useAppStore((s) => s.fitnessFilterOn && s.fitnessSet);
 
-  /** Every filter except the fitness toggle. */
-  const matched = useMemo(
-    () => filterTrails(trails, { search, difficulties, lengths, region, area, polygon }),
-    [trails, search, difficulties, lengths, region, area, polygon],
-  );
+  /** Every result trail, before the fitness toggle. */
+  const matched = useMemo<MapTrail[]>(() => (outcome?.kind === "list" ? outcome.trails : []), [outcome]);
 
   const fits = useMemo(() => {
     const m = new Map<MapTrail, boolean>();
@@ -35,10 +31,24 @@ export function useExploreTrails() {
     return m;
   }, [matched, fitnessSet, profile]);
 
-  const shown = useMemo(() => {
-    const list = fitnessOn ? matched.filter((t) => fits.get(t)) : matched;
-    return sortTrails(list, sort);
+  const list = useMemo(() => {
+    const kept = fitnessOn ? matched.filter((t) => fits.get(t)) : matched;
+    return sortTrails(kept, sort);
   }, [matched, fits, fitnessOn, sort]);
 
-  return { shown, fits, hiddenByFitness: matched.length - (fitnessOn ? shown.length : matched.length) };
+  const pins = useMemo<MapTrail[]>(() => {
+    let base: MapTrail[] = [];
+    if (outcome?.kind === "trail") base = outcome.onMap ? [outcome.trail] : [];
+    else if (outcome?.kind === "which") base = outcome.candidates.map((c) => c.trail);
+    else if (outcome?.kind === "list") base = list;
+    if (suggestionsOnMap) base = [...base, ...suggestions.trails];
+    const seen = new Set<MapTrail>();
+    return base.filter((t) => {
+      if (seen.has(t) || !hasRealPoint(t, trails)) return false;
+      seen.add(t);
+      return true;
+    });
+  }, [outcome, list, suggestionsOnMap, suggestions.trails, trails]);
+
+  return { list, pins, fits, outcome, hiddenByFitness: matched.length - (fitnessOn ? list.length : matched.length) };
 }

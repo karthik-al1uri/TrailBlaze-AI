@@ -21,7 +21,27 @@ async function open(page: Page, path = "/") {
   await mockExternal(page);
   await page.goto(path);
   await expect(page.getByTestId("trail-map")).toBeVisible();
+  if (path === "/") {
+    // The home draws no pins: search for something so there are markers to test. On a phone the list
+    // covers the map, so switch to the map view.
+    await expect(page.getByTestId("explore-home")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("explore-search").fill("easy");
+    await page.getByTestId("explore-search").press("Enter");
+    await expect(page.getByTestId("results-count")).toHaveText(/trails?$/, { timeout: 30_000 });
+    if ((page.viewportSize()?.width ?? 1440) < 768) {
+      await page.getByTestId("view-map").click();
+      await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "peek");
+      await page.waitForTimeout(400); // the sheet slides for 200 ms
+    }
+  }
   await expect(page.locator(".leaflet-marker-icon").first()).toBeAttached({ timeout: 30_000 });
+  // Put the keyboard back at the top of the page, as on a fresh load (the search left focus on a button).
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    document.body.tabIndex = -1;
+    document.body.focus();
+    document.body.removeAttribute("tabindex");
+  });
 }
 
 const isMobile = (testInfo: { project: { name: string } }) => testInfo.project.name === "mobile";
@@ -470,6 +490,8 @@ test.describe("map accessibility @ci", () => {
         const zoom = (document.querySelector(".leaflet-control-zoom-in") as HTMLElement).getBoundingClientRect();
         const desktop = window.innerWidth >= 768;
         return {
+          box: [r.left, r.top, r.right, r.bottom].map(Math.round),
+          area: [mapBox.left, mapBox.top, mapBox.right, mapBox.bottom, panel.top].map(Math.round),
           scroll: [c.scrollLeft, c.scrollTop],
           inside:
             r.left >= (desktop ? panel.right : mapBox.left) - 1 &&
@@ -484,7 +506,7 @@ test.describe("map accessibility @ci", () => {
       if (!info) continue;
       markers += 1;
       expect(info.scroll, `marker ${markers} ${info.label}`).toEqual([0, 0]);
-      expect(info.inside, `marker ${markers} ${info.label} is visible`).toBe(true);
+      expect(info.inside, `marker ${markers} ${info.label} is visible: marker ${info.box} in map/panel ${info.area}`).toBe(true);
       expect(info.zoomOnScreen).toBe(true);
       expect(info.ring).toBe("solid");
     }
@@ -522,11 +544,12 @@ test.describe("map accessibility @ci", () => {
     await expect.poll(pos).not.toBe(before);
   });
 
-  test("Enter on a focused trail marker opens the trail", async ({ page }) => {
+  test("Enter on a focused trail marker opens its preview card", async ({ page }) => {
     await open(page);
     // Zoom to one trail so its marker is a pin, not a cluster.
-    const trails = (await (await page.request.get("/api/trails/featured")).json()).trails as Array<{ lat: number; lng: number; name: string }>;
-    const t = trails.find((x) => x.lat && x.lng) as { lat: number; lng: number };
+    const trails = (await (await page.request.get("/api/trails/featured")).json()).trails as Array<{ lat: number; lng: number; name: string; difficulty?: string }>;
+    // open() searched "easy", so the pins are the easy trails.
+    const t = trails.find((x) => x.difficulty === "easy" && x.lat > 37 && x.lat < 41 && x.lng > -109 && x.lng < -102) as { lat: number; lng: number };
     await grabMap(page);
     await page.evaluate(
       ([la, ln]) => {
@@ -546,10 +569,14 @@ test.describe("map accessibility @ci", () => {
     }
     expect(reached).toBe(true);
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("detail-panel")).toBeVisible();
-    await expect.poll(() => new URL(page.url()).searchParams.get("trail")).not.toBeNull();
+    // Enter opens the pin's preview card (its route is drawn); "View trail" on the card opens the trail.
+    await expect(page.getByTestId("pin-card")).toBeVisible();
+    await expect(page.getByTestId("detail-panel")).toHaveCount(0);
     // The selected pin keeps its name.
     await expect(page.locator('.leaflet-marker-icon[aria-label$=", selected"]')).toHaveCount(1);
+    await page.getByTestId("pin-card-view").click();
+    await expect(page.getByTestId("detail-panel")).toBeVisible();
+    await expect.poll(() => new URL(page.url()).searchParams.get("trail")).not.toBeNull();
   });
 
   test("Enter on a focused cluster zooms in", async ({ page }) => {

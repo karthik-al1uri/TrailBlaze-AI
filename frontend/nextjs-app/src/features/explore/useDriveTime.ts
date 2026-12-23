@@ -4,6 +4,7 @@ import { useCallback } from "react";
 import { fetchIsochrone, geocodeAddress } from "@/lib/api";
 import { COPY } from "@/lib/copy";
 import { useAppStore } from "@/store/app";
+import { clearSearch, showDrive } from "./search";
 
 /** Drive-time filter: geocode a town, fetch the isochrone, store the polygon. The shared filter does the rest. */
 export function useDriveTime() {
@@ -39,6 +40,7 @@ export function useDriveTime() {
         place: address.split(",")[0].trim(),
         appliedMinutes: minutes,
       });
+      showDrive();
     }
   }, [setDrive]);
 
@@ -47,6 +49,10 @@ export function useDriveTime() {
     setAddress: (address: string) => setDrive({ address }),
     setMinutes: (minutes: number) => setDrive({ minutes }),
     search,
-    clear: clearDrive,
+    clear: () => {
+      clearDrive();
+      const o = useAppStore.getState().outcome;
+      if (o?.kind === "list" && o.scope === "drive") clearSearch();
+    },
   };
 }
