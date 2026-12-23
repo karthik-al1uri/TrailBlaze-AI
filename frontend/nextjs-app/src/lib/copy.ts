@@ -22,7 +22,13 @@ export const ERROR_COPY: Record<ApiErrorKind, string> = {
 
 export const COPY = {
   trailListErrorTitle: "Can't reach TrailBlaze",
+  trailListLoadFailedTitle: "Couldn't load trails",
   trailListLoading: "Loading trails…",
+  offlineTitle: "Can't reach TrailBlaze",
+  offlineHint: "Check your connection and try again.",
+  similarUnavailableTitle: "Similar trails unavailable",
+  similarUnavailableText: "The assistant is unavailable right now. Try again in a minute.",
+  formOffline: "You're offline. Reconnect to send this.",
   assistantWaking: "Waking up the assistant…",
   routeNotFound: "This trail has no mapped route yet.",
   routeFailed: "Couldn't load the route. Please try again.",

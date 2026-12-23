@@ -12,6 +12,8 @@ import {
   type Review,
   type ReviewSummary,
 } from "@/lib/api";
+import { COPY } from "@/lib/copy";
+import { useOnline } from "@/lib/network";
 import { timeAgo } from "@/lib/time";
 import { Section } from "./Section";
 import { useSessionApi } from "./sessionCache";
@@ -83,9 +85,10 @@ function ReviewForm({ trail, onDone }: { trail: MapTrail; onDone: () => void }) 
   const [felt, setFelt] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const online = useOnline();
 
   async function submit() {
-    if (rating === 0 || busy) return;
+    if (rating === 0 || busy || !online) return;
     setBusy(true);
     setError(null);
     const res = await submitReview({
@@ -145,12 +148,17 @@ function ReviewForm({ trail, onDone }: { trail: MapTrail; onDone: () => void }) 
           </select>
         </div>
       </fieldset>
+      {!online && (
+        <p role="status" data-testid="form-offline" className="text-sm text-muted">
+          {COPY.formOffline}
+        </p>
+      )}
       {error && (
         <p role="alert" className="text-sm text-danger">
           {error}
         </p>
       )}
-      <Button type="submit" loading={busy} disabled={rating === 0} className="w-full" data-testid="review-submit">
+      <Button type="submit" loading={busy} disabled={rating === 0 || !online} className="w-full" data-testid="review-submit">
         Submit review
       </Button>
     </form>

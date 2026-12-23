@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./fixtures";
 import fs from "node:fs";
 import { mockAi, stubTiles } from "./mocks";
 import { estimateHikingTime } from "../src/features/trail/format";
@@ -78,7 +78,11 @@ test.describe("trail detail: calls on open", () => {
     expect(api.count(/\/api\/trails\/narrate$/), names.join("\n")).toBe(1);
     expect(ai.narrate()).toBe(1);
     // Nothing from the lazy tabs or the lazy Overview sections.
-    expect(api.count(/gpx-data|\/conditions|\/reviews|best-day|crowd|seasonal|\/api\/sun|similar|nearby/)).toBe(0);
+    expect(api.count(/gpx-data|\/conditions|\/reviews|best-day|crowd|seasonal|\/api\/sun|similar|nearby|\/api\/photos/)).toBe(0);
+    // geometry (shared by the map and the route thumbnail) once, weather once, narrate once.
+    expect(api.count(/\/api\/geometry$/), names.join("\n")).toBe(1);
+    expect(api.count(/\/api\/weather$/), names.join("\n")).toBe(1);
+    expect(api.count(/by-id/)).toBe(0); // a list card is a full record
 
     await tab(page, "route").click();
     await tab(page, "overview").click();
@@ -88,6 +92,28 @@ test.describe("trail detail: calls on open", () => {
     expect(ai.narrate()).toBe(1);
     expect(api.count(/\/api\/trails\/narrate$/)).toBe(1);
   });
+
+  // A shared link: by-id + geometry + weather + narrate = 4 calls (the old alias resolves in the same by-id call).
+  for (const [label, param] of [["a trail_id", MESA], ["an old alias", "usfs:n-greyrock"]] as const) {
+    test(`a deep link by ${label} opens with at most 4 API calls`, async ({ page }) => {
+      const ai = await mockAi(page);
+      const api = trackApi(page);
+      await openDeepLink(page, param);
+      await expect(page.getByTestId("ai-summary")).toContainText("A mocked two-sentence preview");
+      await expect(page.getByTestId("route-thumbnail")).toBeVisible({ timeout: 20_000 });
+      await page.waitForTimeout(3000);
+      const names = api.calls.map((c) => `${c.method} ${c.path}`);
+      // The Explore tab under the detail loads the trail list and recent conditions; they are not the detail's calls.
+      const nonList = api.calls.filter((c) => !/\/api\/trails\/featured$|\/api\/conditions\/recent$/.test(c.path));
+      expect(nonList.length, names.join("\n")).toBeLessThanOrEqual(4);
+      expect(api.count(/by-id/), names.join("\n")).toBe(1);
+      expect(api.count(/\/api\/geometry$/), names.join("\n")).toBe(1);
+      expect(api.count(/\/api\/weather$/), names.join("\n")).toBe(1);
+      expect(api.count(/\/api\/trails\/narrate$/), names.join("\n")).toBe(1);
+      expect(ai.narrate()).toBe(1);
+      expect(api.count(/\/api\/photos|similar|nearby|gpx-data/)).toBe(0);
+    });
+  }
 
   test("each tab loads its own calls the first time it is shown, once", async ({ page }) => {
     await mockAi(page);

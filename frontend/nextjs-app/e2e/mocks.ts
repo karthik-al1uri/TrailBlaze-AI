@@ -25,6 +25,23 @@ export async function stubTiles(page: Page) {
 const json = (route: Route, body: unknown, status = 200) =>
   route.fulfill({ status, contentType: "application/json", body: JSON.stringify(body) });
 
+/** A POST /api/client-errors body, as the page sent it. */
+export type ClientErrorBody = Record<string, unknown> & { kind: string; message: string; page: string };
+
+/** Capture client error reports (answering 204) so no test writes to the database. Later calls replace earlier ones. */
+export async function captureClientErrors(page: Page): Promise<ClientErrorBody[]> {
+  const reports: ClientErrorBody[] = [];
+  await page.route("**/api/client-errors", (route) => {
+    try {
+      reports.push(route.request().postDataJSON());
+    } catch {
+      reports.push({ kind: "unparsable", message: route.request().postData() ?? "", page: "" });
+    }
+    return route.fulfill({ status: 204 });
+  });
+  return reports;
+}
+
 export interface AiMocks {
   /** Number of POST /api/trails/narrate requests seen. */
   narrate: () => number;
@@ -34,6 +51,7 @@ export interface AiMocks {
 
 /** Mock narrate, similar, chat and the elevation service. Returns counters and a switch for narrate. */
 export async function mockAi(page: Page): Promise<AiMocks> {
+  await captureClientErrors(page); // default: swallow reports; specs that assert on them call it again
   let narrateCount = 0;
   let narrate: { status: number; body: unknown } = {
     status: 200,

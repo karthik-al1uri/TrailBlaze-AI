@@ -22,6 +22,8 @@ import {
   type SunTimesResponse,
   type WildlifeObservation,
 } from "@/lib/api";
+import { COPY } from "@/lib/copy";
+import { useOnline } from "@/lib/network";
 import { timeAgo } from "@/lib/time";
 import { formatDay, monthLabel } from "./format";
 import { Section } from "./Section";
@@ -52,9 +54,10 @@ function ReportsSection({ trail }: { trail: MapTrail }) {
   const toast = useToast();
   const [sending, setSending] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const online = useOnline();
 
   async function submit(condition: string) {
-    if (sending) return;
+    if (sending || !online) return;
     setSending(condition);
     setError(null);
     const res = await submitTrailCondition(trail, condition);
@@ -99,7 +102,7 @@ function ReportsSection({ trail }: { trail: MapTrail }) {
             <button
               key={label}
               type="button"
-              disabled={sending !== null}
+              disabled={sending !== null || !online}
               aria-busy={sending === label || undefined}
               onClick={() => submit(label)}
               className="flex min-h-14 flex-col items-center justify-center gap-1 rounded-sm border border-border-strong bg-surface px-1 py-2 text-xs font-semibold text-text hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60"
@@ -109,6 +112,11 @@ function ReportsSection({ trail }: { trail: MapTrail }) {
             </button>
           ))}
         </div>
+        {!online && (
+          <p role="status" data-testid="form-offline" className="text-sm text-muted">
+            {COPY.formOffline}
+          </p>
+        )}
         {error && (
           <p role="alert" className="text-sm text-danger">
             {error}

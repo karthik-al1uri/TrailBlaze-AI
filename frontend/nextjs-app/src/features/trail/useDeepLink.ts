@@ -22,7 +22,7 @@ function buildUrl(tab: AppTab | null, trail: string | null): string {
 }
 
 /** Open the detail for a ?trail= value: a trail_id (or old alias) is fetched in full, a name waits for the list. */
-function resolveTrailParam(param: string): void {
+export function resolveTrailParam(param: string): void {
   const store = useAppStore.getState();
   store.setDetailPending(param);
   if (!looksLikeTrailId(param)) return; // names resolve in the effect below once trails load
@@ -30,7 +30,9 @@ function resolveTrailParam(param: string): void {
     const s = useAppStore.getState();
     if (s.detailPending !== param) return; // user moved on
     if (res.status === "error") {
-      s.setDetailPending(param, true);
+      // Only a real "not found" says the link is old; offline, server and unavailable get their own copy and Retry.
+      if (res.kind === "not_found") s.setDetailPending(param, true);
+      else s.setDetailError(param, { kind: res.kind, message: res.message });
       return;
     }
     const t = res.data;
@@ -101,6 +103,12 @@ export function useDeepLink(): void {
   const load = useAppStore((s) => s.trailsLoad.state);
   useEffect(() => {
     if (!pending || missing || looksLikeTrailId(pending) || load === "loading") return;
+    if (load === "error" && trails.length === 0) {
+      // The list itself failed: we can't tell whether the name exists.
+      const { message, kind } = useAppStore.getState().trailsLoad;
+      useAppStore.getState().setDetailError(pending, { kind: kind ?? "server", message: message ?? "" });
+      return;
+    }
     const found = trails.find((t) => t.name.toLowerCase() === pending.toLowerCase());
     const s = useAppStore.getState();
     if (found?.trail_id) {

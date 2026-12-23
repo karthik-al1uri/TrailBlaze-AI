@@ -33,7 +33,9 @@ export default function ItineraryBuilder({ open, onClose, defaultRegion, default
     setError(null);
     const data = await generateItinerary(days, difficulty || undefined, region || undefined, interests || undefined);
     if (data.status === "error") {
-      setError(data.kind === "rate_limited" ? data.message : COPY.itineraryFailed);
+      // Rate limit, unavailable assistant and offline have their own fixed copy; other failures get the generic line.
+      const own = data.kind === "rate_limited" || data.kind === "unavailable" || data.kind === "offline";
+      setError(own ? data.message : COPY.itineraryFailed);
     } else {
       setResult(data.data.itinerary);
     }

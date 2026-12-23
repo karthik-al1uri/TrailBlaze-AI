@@ -19,6 +19,8 @@ interface SectionProps<T> {
   /** Right-aligned header content (for example a source label). */
   aside?: ReactNode;
   testId?: string;
+  /** When the assistant is unavailable, show this quiet note (no Retry, no alert) instead of an error. */
+  unavailableNote?: { title: string; text: string };
 }
 
 /** One section with its own loading, empty and error state, so one failure never blanks the tab. */
@@ -32,6 +34,7 @@ export function Section<T>({
   children,
   aside,
   testId,
+  unavailableNote,
 }: SectionProps<T>) {
   let body: ReactNode;
   if (api.state === "idle" || api.state === "loading") {
@@ -45,6 +48,8 @@ export function Section<T>({
     body =
       api.error?.kind === "not_found" ? (
         <EmptyState title={emptyTitle} text={emptyText} className="py-4" />
+      ) : api.error?.kind === "unavailable" && unavailableNote ? (
+        <EmptyState title={unavailableNote.title} text={unavailableNote.text} className="py-4" />
       ) : (
         <ErrorState
           title={`Couldn't load ${title.toLowerCase()}`}

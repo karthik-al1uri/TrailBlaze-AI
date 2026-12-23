@@ -20,12 +20,14 @@ export default function MapView() {
   const approximate = useAppStore((s) => s.drive.approximate);
   const routeFitNonce = useAppStore((s) => s.routeFitNonce);
   const trailsState = useAppStore((s) => s.trailsLoad.state);
+  const trailsKind = useAppStore((s) => s.trailsLoad.kind);
   const selectTrail = useAppStore((s) => s.selectTrail);
   const openArea = useAppStore((s) => s.openArea);
   return (
     <TrailMap
       trails={shown}
       loadingTrails={trailsState === "loading"}
+      trailsError={trailsState === "error" ? (trailsKind === "offline" ? "offline" : "failed") : null}
       selectedTrail={selectedTrail}
       highlightedTrails={highlighted}
       onTrailClick={selectTrail}

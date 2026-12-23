@@ -1,5 +1,6 @@
 import { create } from "zustand";
 import { trailRef, type IsochroneResponse, type MapTrail, type TrailReference } from "@/lib/api";
+import type { ApiErrorKind } from "@/lib/copy";
 import type { SheetSnap } from "@/components/ui/Sheet";
 import type { DifficultyKey, LengthBucket, SortKey } from "@/features/explore/filters";
 
@@ -48,7 +49,23 @@ export const CHAT_GREETING: ChatMessage = {
     "Hey there! I'm TrailBlaze AI, your Colorado trail guide. Ask me about trails, difficulty levels, weather, or anything outdoor-related!",
 };
 
-export type TrailsLoad = { state: "loading" | "ok" | "empty" | "error"; message?: string };
+export type TrailsLoad = {
+  state: "loading" | "ok" | "empty" | "error";
+  message?: string;
+  /** Why it failed (set with state "error"): offline gets the "Can't reach TrailBlaze" title. */
+  kind?: ApiErrorKind;
+};
+
+/** A failed chat send, shown as a system notice under the conversation (never as an assistant bubble). */
+export interface ChatNotice {
+  kind: ApiErrorKind;
+  message: string;
+  /** The question to resend on Retry. */
+  query: string;
+  language: string;
+  /** Epoch ms when Retry becomes available (rate limit), else 0. */
+  retryAt: number;
+}
 
 export interface DriveState {
   address: string;
@@ -96,6 +113,8 @@ interface AppState {
   /** A deep link is being resolved (id or name); the detail slide-over shows a skeleton. */
   detailPending: string | null;
   detailMissing: boolean;
+  /** Resolving a deep link failed for a reason other than "not found" (offline, server, unavailable). */
+  detailError: { kind: ApiErrorKind; message: string } | null;
 
   trails: MapTrail[];
   trailsLoad: TrailsLoad;
@@ -127,6 +146,7 @@ interface AppState {
   chatSessionId: string | undefined;
   chatLoading: boolean;
   chatWaking: boolean;
+  chatNotice: ChatNotice | null;
   highlightedTrails: TrailReference[];
   weatherContext: string | undefined;
 
@@ -137,6 +157,7 @@ interface AppState {
   selectTrail: (trail: MapTrail) => void;
   closeTrail: () => void;
   setDetailPending: (ref: string | null, missing?: boolean) => void;
+  setDetailError: (ref: string, error: { kind: ApiErrorKind; message: string }) => void;
   openTrailRef: (ref: TrailReference) => void;
 
   setTrails: (trails: MapTrail[]) => void;
@@ -168,6 +189,7 @@ interface AppState {
   addChatMessage: (m: ChatMessage) => void;
   setChatSession: (id: string) => void;
   setChatLoading: (loading: boolean, waking?: boolean) => void;
+  setChatNotice: (notice: ChatNotice | null) => void;
   setHighlighted: (trails: TrailReference[], weather?: string) => void;
 
   toggleCompare: (trail: MapTrail) => boolean;
@@ -193,6 +215,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   selectedTrail: null,
   detailPending: null,
   detailMissing: false,
+  detailError: null,
 
   trails: [],
   trailsLoad: { state: "loading" },
@@ -220,6 +243,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   chatSessionId: undefined,
   chatLoading: false,
   chatWaking: false,
+  chatNotice: null,
   highlightedTrails: [],
   weatherContext: undefined,
 
@@ -228,10 +252,12 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setActiveTab: (tab) => set({ activeTab: tab, sheetSnap: TAB_DEFAULT_SNAP[tab] }),
   setSheetSnap: (snap) => set({ sheetSnap: snap }),
   selectTrail: (trail) =>
-    set({ selectedTrail: trail, detailPending: null, detailMissing: false, sheetSnap: "half" }),
-  closeTrail: () => set({ selectedTrail: null, detailPending: null, detailMissing: false }),
+    set({ selectedTrail: trail, detailPending: null, detailMissing: false, detailError: null, sheetSnap: "half" }),
+  closeTrail: () => set({ selectedTrail: null, detailPending: null, detailMissing: false, detailError: null }),
   setDetailPending: (ref, missing = false) =>
-    set({ detailPending: ref, detailMissing: missing, selectedTrail: null, sheetSnap: "half" }),
+    set({ detailPending: ref, detailMissing: missing, detailError: null, selectedTrail: null, sheetSnap: "half" }),
+  setDetailError: (ref, detailError) =>
+    set({ detailPending: ref, detailMissing: false, detailError, selectedTrail: null, sheetSnap: "half" }),
   openTrailRef: (t) => {
     const { trails, selectTrail } = get();
     const found = t.trail_id
@@ -332,6 +358,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   addChatMessage: (m) => set((s) => ({ chatMessages: [...s.chatMessages, m] })),
   setChatSession: (id) => set({ chatSessionId: id }),
   setChatLoading: (chatLoading, chatWaking = false) => set({ chatLoading, chatWaking }),
+  setChatNotice: (chatNotice) => set({ chatNotice }),
   setHighlighted: (highlightedTrails, weatherContext) =>
     set({ highlightedTrails, weatherContext, selectedTrail: null, area: null }),
 

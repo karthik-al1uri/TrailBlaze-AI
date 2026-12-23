@@ -1,7 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
+import { reportApiError } from "./clientErrors";
 import { ERROR_COPY, type ApiErrorKind } from "./copy";
+import { noteRequestOutcome } from "./network";
 
 export type { ApiErrorKind } from "./copy";
 
@@ -41,14 +43,29 @@ function parseRetryAfter(value: string | null): number | undefined {
   return undefined;
 }
 
-async function detailOf(res: Response): Promise<string | undefined> {
+/** The parsed JSON body of an error response, or null when it has none. */
+function jsonBodyOf(text: string, contentType: string): { detail?: unknown; reason?: unknown } | null {
+  if (!/json/i.test(contentType) || !text) return null;
   try {
-    const body = await res.json();
-    if (typeof body?.detail === "string" && body.detail) return body.detail;
+    const body = JSON.parse(text);
+    return body && typeof body === "object" ? body : null;
   } catch {
-    // no readable body
+    return null;
   }
-  return undefined;
+}
+
+/**
+ * True when an error response came from the proxy or a gateway in front of the backend, not from
+ * the backend itself. Next's rewrite proxy answers 500 with an empty content type and the text
+ * "Internal Server Error" when the upstream is down; Vercel and Cloud Run answer 502/503/504 with
+ * HTML or plain text. The backend always sends JSON for 502/503/504 (FastAPI HTTPException) and
+ * `text/plain` for an unhandled 500 (Starlette), so those stay `server`.
+ */
+function isGatewayFailure(status: number, contentType: string, json: unknown): boolean {
+  if (json) return false;
+  if (status === 502 || status === 503 || status === 504) return !/json/i.test(contentType);
+  if (status === 500) return contentType === "" || /html/i.test(contentType);
+  return false;
 }
 
 /**
@@ -57,6 +74,7 @@ async function detailOf(res: Response): Promise<string | undefined> {
  */
 export async function apiFetch<T>(path: string, init: ApiFetchInit<T> = {}): Promise<ApiResult<T>> {
   const { isEmpty, timeoutMs = DEFAULT_TIMEOUT_MS, emptyOn404, signal: outer, ...req } = init;
+  const startedAt = Date.now();
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();
@@ -72,21 +90,39 @@ export async function apiFetch<T>(path: string, init: ApiFetchInit<T> = {}): Pro
     try {
       res = await fetch(path, { ...req, signal: controller.signal });
     } catch {
-      // Network failure, timeout or abort: expected when offline, so stay quiet.
+      // Network failure, timeout or abort: expected when offline, so stay quiet. An abort by the
+      // caller (navigating away) says nothing about the connection.
+      if (!outer?.aborted) noteRequestOutcome(true, startedAt);
       return apiError("offline");
     }
 
     if (res.ok) {
+      noteRequestOutcome(false, startedAt);
       let data: T;
       try {
         const text = await res.text();
         data = (text ? JSON.parse(text) : null) as T;
       } catch {
         console.warn("apiFetch: unreadable response", path.split("?")[0]);
+        reportApiError(path, res.status);
         return apiError("server");
       }
       return isEmpty && isEmpty(data) ? { status: "empty", data } : { status: "ok", data };
     }
+
+    let text = "";
+    try {
+      text = await res.text();
+    } catch {
+      // body unreadable: classify on the status alone
+    }
+    const contentType = res.headers.get("Content-Type") ?? "";
+    const json = jsonBodyOf(text, contentType);
+    if (isGatewayFailure(res.status, contentType, json)) {
+      noteRequestOutcome(true, startedAt);
+      return apiError("offline");
+    }
+    noteRequestOutcome(false, startedAt);
 
     if (res.status === 404) {
       return emptyOn404 !== undefined
@@ -94,11 +130,13 @@ export async function apiFetch<T>(path: string, init: ApiFetchInit<T> = {}): Pro
         : apiError("not_found");
     }
     if (res.status === 429) {
-      return apiError("rate_limited", await detailOf(res), parseRetryAfter(res.headers.get("Retry-After")));
+      const detail = typeof json?.detail === "string" && json.detail ? json.detail : undefined;
+      return apiError("rate_limited", detail, parseRetryAfter(res.headers.get("Retry-After")));
     }
-    if (res.status === 503) return apiError("unavailable");
+    if (res.status === 503 && json?.reason === "assistant_unavailable") return apiError("unavailable");
     if (res.status >= 500) {
       console.warn("apiFetch: server error", res.status, path.split("?")[0]);
+      reportApiError(path, res.status);
       return apiError("server");
     }
     return apiError("bad_request");

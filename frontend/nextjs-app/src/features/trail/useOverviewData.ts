@@ -25,19 +25,21 @@ function loadWeather(t: MapTrail): Promise<ApiResult<WeatherResponse>> {
   );
 }
 
-/** Opening call 2: weather now and the short forecast. Waits for a map position. */
+/** Opening call: weather now and the short forecast. Waits for a map position. */
 export function useWeather(trail: MapTrail, enabled: boolean) {
   const ready = enabled && hasPosition(trail);
   return useSessionApi<WeatherResponse>(ready ? `weather:${trailRef(trail)}` : null, () => loadWeather(trail));
 }
 
-/** Opening call 3: the header photo. */
-export function usePhotos(trail: MapTrail) {
-  return useSessionApi<PhotoResponse>(`photos:${trailRef(trail)}`, () => fetchPhotos(trail, trail.nearby_city || ""));
+/** Photos are secondary and lazy: fetched only once the Photos section has scrolled into view. */
+export function usePhotos(trail: MapTrail, enabled: boolean) {
+  return useSessionApi<PhotoResponse>(enabled ? `photos:${trailRef(trail)}` : null, () =>
+    fetchPhotos(trail, trail.nearby_city || ""),
+  );
 }
 
 /**
- * Opening call 4: the AI summary. One call per trail per session: the session cache shares the
+ * Opening call: the AI summary. One call per trail per session: the session cache shares the
  * in-flight request, so strict-mode double effects, re-renders and tab switches never repeat it.
  * Placeholder text from the server counts as unavailable, never as a summary.
  */

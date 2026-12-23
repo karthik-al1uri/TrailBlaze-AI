@@ -50,7 +50,12 @@ export function safeFileName(name: string, ext: string): string {
   return `${base || "trail"}.${ext}`;
 }
 
-/** Text the narrate endpoint returns with a 200 when it has no real summary. TODO: verify; Phase 5 moves this to a 503. */
+/**
+ * Text the narrate endpoint returns with a 200 when it has no real summary. The local backend now
+ * answers 503 (reason assistant_unavailable) instead, but the production backend (revision 00004,
+ * used by Vercel previews) still returns this text until a later approved deploy, so keep the
+ * check: placeholder text must never be shown as a summary.
+ */
 const NARRATE_PLACEHOLDERS = ["AI narrative unavailable", "Unable to generate AI preview"];
 export function isPlaceholderNarrative(text: string): boolean {
   return NARRATE_PLACEHOLDERS.some((p) => text.trim().startsWith(p));

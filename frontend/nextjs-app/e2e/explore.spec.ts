@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./fixtures";
 
 // Explore tab (Stage 3 phase 3): filters, virtualized list, one clustered map layer.
 // Real backend for trails. Only OpenStreetMap Nominatim and /api/isochrone are mocked

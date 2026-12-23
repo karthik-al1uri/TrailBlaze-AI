@@ -3,6 +3,7 @@
 import { useEffect, type MouseEvent } from "react";
 import { SignInSheet, ToastProvider } from "@/components/ui";
 import { warmupAssistant } from "@/lib/api";
+import { installClientErrorHandlers } from "@/lib/clientErrors";
 import { useTrailsLoader } from "@/features/explore/useTrails";
 import { useFavoritesSync } from "@/features/saved/useFavorites";
 import { useDeepLink } from "@/features/trail/useDeepLink";
@@ -25,6 +26,10 @@ export default function AppShell() {
   useFavoritesSync();
   useDeepLink();
   const isDesktop = useIsDesktop();
+
+  useEffect(() => {
+    installClientErrorHandlers();
+  }, []);
 
   // Fire-and-forget: wake the AI backend while the user looks around.
   useEffect(() => {

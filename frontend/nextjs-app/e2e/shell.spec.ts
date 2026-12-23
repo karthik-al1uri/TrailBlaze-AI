@@ -1,4 +1,4 @@
-import { test, expect, type Page } from "@playwright/test";
+import { test, expect, type Page } from "./fixtures";
 import { mockAi } from "./mocks";
 
 // App shell behaviour (Stage 3 phase 2). Hits the real backend for the trail list;

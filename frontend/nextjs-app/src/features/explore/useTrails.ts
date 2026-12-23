@@ -17,7 +17,7 @@ export function useTrailsLoader(): void {
   useEffect(() => {
     const { setTrails, setTrailsLoad } = useAppStore.getState();
     if (data) setTrails(data.trails);
-    if (state === "error") setTrailsLoad({ state: "error", message: error?.message }, retry);
+    if (state === "error") setTrailsLoad({ state: "error", message: error?.message, kind: error?.kind }, retry);
     else if (state === "loading" || state === "idle") setTrailsLoad({ state: "loading" }, retry);
     else setTrailsLoad({ state }, retry);
   }, [state, data, error, retry]);

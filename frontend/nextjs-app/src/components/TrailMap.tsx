@@ -13,6 +13,7 @@ import {
 } from "@/lib/api";
 import { COPY } from "@/lib/copy";
 import { difficultyKey } from "@/features/explore/filters";
+import { loadGeometry } from "@/features/trail/geometry";
 
 const CO_CENTER: [number, number] = [39.55, -105.78];
 const CO_ZOOM = 7;
@@ -160,6 +161,8 @@ interface TrailMapProps {
   /** The filtered list: exactly the trails drawn as points. */
   trails?: MapTrail[];
   loadingTrails?: boolean;
+  /** The trail list failed to load: say so instead of "0 trails on map". */
+  trailsError?: "offline" | "failed" | null;
   selectedTrail?: MapTrail | null;
   highlightedTrails?: TrailReference[];
   onTrailClick?: (trail: MapTrail) => void;
@@ -176,6 +179,7 @@ interface TrailMapProps {
 export default function TrailMap({
   trails = [],
   loadingTrails = false,
+  trailsError = null,
   selectedTrail = null,
   highlightedTrails = [],
   onTrailClick,
@@ -477,6 +481,9 @@ export default function TrailMap({
       const pin = L.marker([selectedLat, selectedLng], {
         icon: makeSelectedIcon(),
         zIndexOffset: 2000,
+        // Leaflet puts title and alt on the marker element: its accessible name.
+        title: `${selectedRef.current?.name ?? "Trail"}, selected`,
+        alt: `${selectedRef.current?.name ?? "Trail"}, selected`,
       }).addTo(m);
       selectedPinRef.current = pin;
 
@@ -501,7 +508,7 @@ export default function TrailMap({
 
     let cancelled = false;
     setLoading(true);
-    fetchGeometry([routeTrail])
+    loadGeometry(routeTrail)
       .then((res) => {
         if (cancelled || !mapRef.current) return;
         if (res.status === "error") {
@@ -666,7 +673,13 @@ export default function TrailMap({
         )}
         <div className="rounded-sm bg-surface px-3 py-1.5 shadow-1">
           <span role="status" data-testid="map-count" className="text-xs text-muted">
-            {loadingTrails && trails.length === 0 ? COPY.trailListLoading : `${trails.length.toLocaleString()} trails on map`}
+            {trailsError && trails.length === 0
+              ? trailsError === "offline"
+                ? COPY.offlineTitle
+                : COPY.trailListLoadFailedTitle
+              : loadingTrails && trails.length === 0
+                ? COPY.trailListLoading
+                : `${trails.length.toLocaleString()} trails on map`}
           </span>
         </div>
       </div>

@@ -270,9 +270,7 @@ export default function ExploreTab() {
   const selectedRef = selected ? trailRef(selected) : null;
   const countText = loading
     ? COPY.trailListLoading
-    : failed
-      ? "Trails unavailable"
-      : `${shown.length.toLocaleString()} ${shown.length === 1 ? "trail" : "trails"}`;
+    : `${shown.length.toLocaleString()} ${shown.length === 1 ? "trail" : "trails"}`;
 
   // --- virtualized results ---
   const [scroller, setScroller] = useState<HTMLDivElement | null>(null);
@@ -347,6 +345,8 @@ export default function ExploreTab() {
       <div className="min-w-0 shrink-0 space-y-1 px-3 pb-1" data-testid="explore-header">
         <SearchBox />
         {/* Count first so the peek sheet (handle, search, count) shows it; Sort sits on the same line. */}
+        {/* No count or Sort while the list failed to load: the error below says it all. */}
+        {!failed && (
         <div className="flex items-start justify-between gap-2">
           <p role="status" data-testid="results-count" className="pt-0.5 text-sm text-muted">
             {countText}
@@ -367,6 +367,7 @@ export default function ExploreTab() {
             </select>
           </label>
         </div>
+        )}
         {/* One scrollable row of chips (no wrapping), so results get the room. */}
         <div
           className="scrollbar-hide flex gap-2 overflow-x-auto"
@@ -466,9 +467,11 @@ export default function ExploreTab() {
         )}
         {failed && (
           <ErrorState
-            title={COPY.trailListErrorTitle}
-            message={trailsLoad.message ?? ""}
+            title={trailsLoad.kind === "offline" ? COPY.trailListErrorTitle : COPY.trailListLoadFailedTitle}
+            // The title already says "Can't reach TrailBlaze"; don't repeat it in the body.
+            message={trailsLoad.kind === "offline" ? COPY.offlineHint : (trailsLoad.message ?? "")}
             onRetry={() => retryTrails?.()}
+            className="px-4 pb-10 pt-4"
           />
         )}
         {!loading && !failed && shown.length === 0 && (

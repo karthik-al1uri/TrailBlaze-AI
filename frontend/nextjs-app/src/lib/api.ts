@@ -382,6 +382,9 @@ export interface TrailPhoto {
   url: string;
   thumb_url: string;
   description: string;
+  /** Not sent by the API yet; shown when it is. */
+  credit?: string;
+  license?: string;
 }
 
 export interface PhotoResponse {

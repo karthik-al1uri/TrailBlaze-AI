@@ -1,3 +1,5 @@
+import { execFileSync } from "child_process";
+import fs from "fs";
 import path from "path";
 import type { NextConfig } from "next";
 import { loadEnvConfig } from "@next/env";
@@ -15,7 +17,33 @@ loadEnvConfig(
   true,
 );
 
+/**
+ * "<package version>+<short git sha>", e.g. 0.1.0+a1b2c3d. The SHA comes from, in order:
+ * VERCEL_GIT_COMMIT_SHA (Vercel builds), BUILD_GIT_SHA (a `--build-env` value for CLI builds, which
+ * have no .git), then `git rev-parse`. With none of them the version is the package version alone.
+ * An explicit NEXT_PUBLIC_APP_VERSION wins.
+ */
+function appVersion(): string {
+  if (process.env.NEXT_PUBLIC_APP_VERSION) return process.env.NEXT_PUBLIC_APP_VERSION;
+  const pkg = JSON.parse(fs.readFileSync(path.join(__dirname, "package.json"), "utf8")) as { version: string };
+  let sha = (process.env.VERCEL_GIT_COMMIT_SHA || process.env.BUILD_GIT_SHA || "").trim();
+  if (!sha) {
+    try {
+      sha = execFileSync("git", ["rev-parse", "--short", "HEAD"], {
+        cwd: __dirname,
+        stdio: ["ignore", "pipe", "ignore"],
+      })
+        .toString()
+        .trim();
+    } catch {
+      sha = "";
+    }
+  }
+  return sha ? `${pkg.version}+${sha.slice(0, 7)}` : pkg.version;
+}
+
 const nextConfig: NextConfig = {
+  env: { NEXT_PUBLIC_APP_VERSION: appVersion() },
   async rewrites() {
     const apiBase =
       process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";

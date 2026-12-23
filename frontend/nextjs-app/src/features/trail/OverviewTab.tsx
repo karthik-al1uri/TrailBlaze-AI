@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { Dog, Footprints, Mountain, Ruler, Star, TrendingUp, Clock, Wind, Droplets, Sun, CloudSnow, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Button, Card, DifficultyBadge, EmptyState, LoadingStatus, Skeleton } from "@/components/ui";
 import {
@@ -11,9 +12,11 @@ import {
   type Trail,
   type WeatherResponse,
 } from "@/lib/api";
+import { COPY } from "@/lib/copy";
 import { useAppStore } from "@/store/app";
 import { estimateHikingTime, formatDay } from "./format";
 import { LazySection } from "./LazySection";
+import RouteThumbnail from "./RouteThumbnail";
 import { Section } from "./Section";
 import { useSessionApi } from "./sessionCache";
 import { useNarrative, usePhotos, useWeather } from "./useOverviewData";
@@ -30,30 +33,52 @@ function Stat({ icon: Icon, label, value, cap }: { icon: LucideIcon; label: stri
   );
 }
 
-const photoAttribution = (p: { url: string; description?: string }): string | null =>
-  /unsplash/i.test(p.url) ? "Photo from Unsplash" : null; // TODO: verify: the photos API has no credit field yet
-
-function Hero({ trail }: { trail: MapTrail }) {
-  const photos = usePhotos(trail);
-  if (photos.state === "loading") {
-    return (
-      <div aria-busy="true">
-        <LoadingStatus>Loading photo…</LoadingStatus>
-        <Skeleton className="h-40 w-full rounded-lg" />
-      </div>
-    );
+/** "Photo: Unsplash" from the image host, when the API gives no credit. */
+function sourceHost(url: string): string | null {
+  try {
+    const host = new URL(url).hostname.replace(/^(www|images|source|cdn)\./, "");
+    return /unsplash/i.test(host) ? "Unsplash" : host;
+  } catch {
+    return null;
   }
-  const photo = photos.data?.photos?.[0];
-  if (!photo) return null;
-  const credit = photoAttribution(photo);
+}
+
+/**
+ * Photos are secondary and lazy: fetched when the section scrolls into view. A photo whose image
+ * fails to load is dropped (never a broken image), and with none left the section disappears.
+ * Every shown photo carries a credit; the licence is shown when the API sends one.
+ * TODO: verify: the photos API has no credit or licence field yet, so the credit falls back to the
+ * image host and the licence is missing. Stage 4.5 builds the real photo pipeline.
+ */
+function PhotosSection({ trail, inView }: { trail: MapTrail; inView: boolean }) {
+  const photos = usePhotos(trail, inView);
+  const [failed, setFailed] = useState<Set<string>>(() => new Set());
+  const shown = (photos.data?.photos ?? []).filter((p) => !failed.has(p.thumb_url || p.url)).slice(0, 3);
+  if (shown.length === 0) return null;
   return (
-    <figure data-testid="trail-photo" className="overflow-hidden rounded-lg border border-border bg-surface-2">
-      {/* eslint-disable-next-line @next/next/no-img-element -- third-party photo URLs, not optimizable here */}
-      <img src={photo.thumb_url || photo.url} alt={`${trail.name}`} className="h-40 w-full object-cover" />
-      {(credit || photo.description) && (
-        <figcaption className="px-3 py-1 text-xs text-muted">{credit ?? photo.description}</figcaption>
-      )}
-    </figure>
+    <section aria-label={shown.length === 1 ? "Photo near this trail" : "Photos near this trail"} className="space-y-2">
+      <h3 className="text-base font-semibold text-text">{shown.length === 1 ? "Photo near this trail" : "Photos near this trail"}</h3>
+      {shown.map((photo) => {
+        const src = photo.thumb_url || photo.url;
+        const host = sourceHost(photo.url);
+        const credit = photo.credit || (host ? `Photo: ${host}` : null);
+        return (
+          <figure key={src} data-testid="trail-photo" className="overflow-hidden rounded-lg border border-border bg-surface-2">
+            {/* eslint-disable-next-line @next/next/no-img-element -- third-party photo URLs, not optimizable here */}
+            <img
+              src={src}
+              alt={photo.description || `Photo near ${trail.name}`}
+              loading="lazy"
+              onError={() => setFailed((f) => new Set(f).add(src))}
+              className="h-40 w-full object-cover"
+            />
+            <figcaption className="px-3 py-1 text-xs text-muted">
+              {[credit, photo.license].filter(Boolean).join(" · ")}
+            </figcaption>
+          </figure>
+        );
+      })}
+    </section>
   );
 }
 
@@ -220,6 +245,7 @@ function SimilarSection({ trail, inView }: { trail: MapTrail; inView: boolean })
       emptyText="We couldn't find trails like this one."
       skeleton="h-24"
       testId="similar"
+      unavailableNote={{ title: COPY.similarUnavailableTitle, text: COPY.similarUnavailableText }}
     >
       {(list) => (
         <div className="flex gap-2 overflow-x-auto pb-1">
@@ -309,7 +335,7 @@ export default function OverviewTab({ trail, recordLoading }: { trail: MapTrail;
 
   return (
     <div className="space-y-4 p-4">
-      <Hero trail={trail} />
+      <RouteThumbnail trail={trail} />
 
       <dl className="grid grid-cols-2 gap-2" aria-label="Key stats">
         {hasLength && <Stat icon={Ruler} label="Distance" value={`${trail.length_miles?.toFixed(1)} mi`} />}
@@ -350,6 +376,7 @@ export default function OverviewTab({ trail, recordLoading }: { trail: MapTrail;
 
       <LazySection>{(inView) => <SimilarSection trail={trail} inView={inView} />}</LazySection>
       <LazySection>{(inView) => <NearbySection trail={trail} inView={inView} />}</LazySection>
+      <LazySection minHeight="min-h-2">{(inView) => <PhotosSection trail={trail} inView={inView} />}</LazySection>
     </div>
   );
 }

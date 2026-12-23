@@ -2,8 +2,10 @@
 
 import dynamic from "next/dynamic";
 import { ArrowLeft } from "lucide-react";
-import { EmptyState, IconButton, LoadingStatus, Skeleton, useToast } from "@/components/ui";
-import { trailRef } from "@/lib/api";
+import { EmptyState, ErrorState, IconButton, LoadingStatus, Skeleton, useToast } from "@/components/ui";
+import { looksLikeTrailId, trailRef } from "@/lib/api";
+import { COPY } from "@/lib/copy";
+import { resolveTrailParam } from "./useDeepLink";
 import { useAppStore } from "@/store/app";
 
 const TrailDetail = dynamic(() => import("./TrailDetail"), {
@@ -26,6 +28,7 @@ export default function DetailPanel() {
   const selected = useAppStore((s) => s.selectedTrail);
   const pending = useAppStore((s) => s.detailPending);
   const missing = useAppStore((s) => s.detailMissing);
+  const failure = useAppStore((s) => s.detailError);
   const favorites = useAppStore((s) => s.favorites);
   const compare = useAppStore((s) => s.compareTrails);
   const closeTrail = useAppStore((s) => s.closeTrail);
@@ -60,7 +63,17 @@ export default function DetailPanel() {
       ) : (
         <>
           <BackBar onBack={closeTrail} />
-          {missing ? (
+          {failure ? (
+            <ErrorState
+              title={failure.kind === "offline" ? COPY.offlineTitle : "Couldn't open that trail"}
+              message={failure.message}
+              onRetry={() => {
+                if (!pending) return;
+                if (looksLikeTrailId(pending)) resolveTrailParam(pending);
+                else useAppStore.getState().retryTrails?.();
+              }}
+            />
+          ) : missing ? (
             <EmptyState
               title="We couldn't find that trail"
               text="The link may be old. Go back to browse all trails."

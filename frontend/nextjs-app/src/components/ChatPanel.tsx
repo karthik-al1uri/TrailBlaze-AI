@@ -1,12 +1,12 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { Send, Bot, User, Mic, MicOff, Globe, CalendarDays } from "lucide-react";
+import { Send, Bot, User, Mic, MicOff, Globe, CalendarDays, TriangleAlert, WifiOff } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import { Button, Chip, IconButton } from "@/components/ui";
 import { COPY } from "@/lib/copy";
 import { useChatSend } from "@/features/ask/useChat";
-import { useAppStore } from "@/store/app";
+import { useAppStore, type ChatNotice } from "@/store/app";
 
 interface SpeechRecognitionLike {
   lang: string;
@@ -25,11 +25,58 @@ interface ChatPanelProps {
   onPlanTrip: () => void;
 }
 
+/** Seconds left until `retryAt` (epoch ms), ticking once a second; 0 when there is no wait. */
+function useCountdown(retryAt: number): number {
+  const [now, setNow] = useState(() => Date.now());
+  useEffect(() => {
+    if (!retryAt) return;
+    const tick = () => setNow(Date.now());
+    tick();
+    const id = setInterval(tick, 500);
+    return () => clearInterval(id);
+  }, [retryAt]);
+  return retryAt ? Math.max(0, Math.ceil((retryAt - now) / 1000)) : 0;
+}
+
+/**
+ * A failed send: a system notice (not an assistant bubble) with Retry. A rate limit shows the
+ * server's message in a warning notice and enables Retry when the Retry-After wait is over.
+ */
+function NoticeBar({ notice, onRetry }: { notice: ChatNotice; onRetry: () => void }) {
+  const wait = useCountdown(notice.retryAt);
+  const limited = notice.kind === "rate_limited";
+  const Icon = notice.kind === "offline" ? WifiOff : TriangleAlert;
+  return (
+    <div
+      role={limited ? "status" : "alert"}
+      data-testid="chat-notice"
+      data-kind={notice.kind}
+      className={`flex items-start gap-3 rounded-lg border px-3 py-2 ${
+        limited ? "border-warning bg-warning-subtle" : "border-border bg-surface-2"
+      }`}
+    >
+      <Icon className={`mt-0.5 size-5 shrink-0 ${limited ? "text-warning" : "text-muted"}`} aria-hidden="true" />
+      <div className="min-w-0 flex-1 space-y-2">
+        <p className="text-sm text-text">{notice.message}</p>
+        {limited && wait > 0 && (
+          <p className="text-sm font-semibold text-text" data-testid="chat-countdown">
+            Try again in {wait} s
+          </p>
+        )}
+        <Button variant="secondary" size="sm" onClick={onRetry} disabled={wait > 0} data-testid="chat-retry">
+          Retry
+        </Button>
+      </div>
+    </div>
+  );
+}
+
 /** The Ask AI tab: one header, the conversation, and the input pinned to the bottom. */
 export default function ChatPanel({ onPlanTrip }: ChatPanelProps) {
   const messages = useAppStore((s) => s.chatMessages);
   const isLoading = useAppStore((s) => s.chatLoading);
   const waking = useAppStore((s) => s.chatWaking);
+  const notice = useAppStore((s) => s.chatNotice);
   const openTrailRef = useAppStore((s) => s.openTrailRef);
   const send = useChatSend();
   const [input, setInput] = useState("");
@@ -41,7 +88,7 @@ export default function ChatPanel({ onPlanTrip }: ChatPanelProps) {
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages]);
+  }, [messages, notice]);
 
   const handleSend = async () => {
     const query = input.trim();
@@ -142,6 +189,8 @@ export default function ChatPanel({ onPlanTrip }: ChatPanelProps) {
             )}
           </div>
         ))}
+
+        {notice && !isLoading && <NoticeBar notice={notice} onRetry={() => void send(notice.query, notice.language, true)} />}
 
         {isLoading && (
           <div role="status" className="flex justify-start gap-2">

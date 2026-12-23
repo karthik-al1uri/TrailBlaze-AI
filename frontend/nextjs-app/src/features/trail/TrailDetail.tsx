@@ -2,6 +2,7 @@
 
 import dynamic from "next/dynamic";
 import { useState } from "react";
+import ErrorBoundary from "@/components/ErrorBoundary";
 import { LoadingStatus, Skeleton, Tabs } from "@/components/ui";
 import { trailRef, type MapTrail } from "@/lib/api";
 import DetailHeader from "./DetailHeader";
@@ -65,7 +66,7 @@ export default function TrailDetail({ trail: selected, onClose, isFavorite, onTo
         tabIndex={0}
         data-testid={`detail-panel-${id}`}
       >
-        {node}
+        <ErrorBoundary action="retry">{node}</ErrorBoundary>
       </div>
     );
 
