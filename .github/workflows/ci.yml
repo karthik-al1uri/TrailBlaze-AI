@@ -67,6 +67,7 @@ jobs:
           cache-dependency-path: frontend/nextjs-app/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - run: npm run test:unit
       - name: No arbitrary z-index or font-size values (design system sections 3 and 4)
         run: |
           if grep -rnF -e 'z-[' -e 'text-[' src; then
