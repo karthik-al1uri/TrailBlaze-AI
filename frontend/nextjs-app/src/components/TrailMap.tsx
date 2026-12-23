@@ -7,10 +7,10 @@ import { Loader2 } from "lucide-react";
 import {
   fetchGeometry,
   geometryPaths,
-  isNotFound,
   type TrailReference,
   type MapTrail,
 } from "@/lib/api";
+import { COPY } from "@/lib/copy";
 
 const CO_CENTER: [number, number] = [39.55, -105.78];
 const CO_ZOOM = 7;
@@ -420,12 +420,21 @@ export default function TrailMap({
     let cancelled = false;
     setLoading(true);
     fetchGeometry([selectedTrail])
-      .then((data) => {
+      .then((res) => {
         if (cancelled || !mapRef.current) return;
+        if (res.status === "error") {
+          setRouteNotice(
+            res.kind === "not_found"
+              ? COPY.routeNotFound
+              : COPY.routeFailed
+          );
+          return;
+        }
+        const data = res.data;
         const trail = data.trails[0];
         const paths = trail ? geometryPaths(trail) : [];
         if (!paths.length) {
-          setRouteNotice("No mapped route for this trail yet.");
+          setRouteNotice(COPY.routeNotFound);
           return;
         }
 
@@ -476,14 +485,6 @@ export default function TrailMap({
           routeLayersRef.current.push(thm);
         });
       })
-      .catch((err) => {
-        if (cancelled) return;
-        setRouteNotice(
-          isNotFound(err)
-            ? "No mapped route for this trail yet."
-            : "Couldn't load the route. Try selecting the trail again."
-        );
-      })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
@@ -500,8 +501,9 @@ export default function TrailMap({
 
     setLoading(true);
     fetchGeometry(highlightedTrails)
-      .then((data) => {
-        if (!mapRef.current) return;
+      .then((res) => {
+        if (!mapRef.current || res.status === "error") return;
+        const data = res.data;
         const bounds = L.latLngBounds([]);
         let hasBounds = false;
 
@@ -529,7 +531,6 @@ export default function TrailMap({
 
         if (hasBounds) m.fitBounds(bounds, { padding: [50, 50], maxZoom: 14 });
       })
-      .catch(() => {})
       .finally(() => setLoading(false));
   }, [highlightedTrails, selectedTrail]);
 
@@ -540,7 +541,7 @@ export default function TrailMap({
         Map tiles: {mapAttribution}
       </p>
       {loading && (
-        <div className="absolute top-4 right-4 bg-white/95 backdrop-blur rounded-lg shadow-lg px-3 py-2 z-[1000] flex items-center gap-2">
+        <div className="absolute top-4 right-4 bg-white/95 backdrop-blur rounded-lg shadow-lg px-3 py-2 z-map-controls flex items-center gap-2">
           <Loader2 className="w-4 h-4 text-emerald-600 animate-spin" />
           <span className="text-sm text-gray-600">Loading trail...</span>
         </div>
@@ -548,7 +549,7 @@ export default function TrailMap({
       {!loading && routeNotice && (
         <div
           role="status"
-          className="absolute top-4 right-4 bg-white/95 backdrop-blur rounded-lg shadow-lg pl-3 pr-1 py-1 z-[1000] flex items-center gap-1"
+          className="absolute top-4 right-4 bg-white/95 backdrop-blur rounded-lg shadow-lg pl-3 pr-1 py-1 z-map-controls flex items-center gap-1"
         >
           <span className="text-sm text-gray-600">{routeNotice}</span>
           <button
@@ -561,7 +562,7 @@ export default function TrailMap({
         </div>
       )}
       {/* Trail count overlay */}
-      <div className="absolute bottom-8 left-3 bg-white/90 backdrop-blur rounded-lg shadow px-3 py-1.5 z-[1000]">
+      <div className="absolute bottom-8 left-3 bg-white/90 backdrop-blur rounded-lg shadow px-3 py-1.5 z-map-controls">
         <span className="text-[11px] text-gray-600 font-medium">
           {featuredTrails.length} trails on map
         </span>

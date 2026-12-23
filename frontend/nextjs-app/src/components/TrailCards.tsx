@@ -66,11 +66,10 @@ export default function TrailCards({ trails, weatherContext, title, onTrailClick
       if (photos[trailRef(t)]) return;
       fetchPhotos(t, t.nearby_city || "")
         .then((res) => {
-          if (res.photos.length > 0) {
-            setPhotos((prev) => ({ ...prev, [trailRef(t)]: res.photos[0].thumb_url }));
+          if (res.status === "ok" && res.data.photos.length > 0) {
+            setPhotos((prev) => ({ ...prev, [trailRef(t)]: res.data.photos[0].thumb_url }));
           }
-        })
-        .catch(() => {});
+        });
     });
   }, [trails]);
 
@@ -79,12 +78,12 @@ export default function TrailCards({ trails, weatherContext, title, onTrailClick
     toFetch.forEach((t) => {
       if (ratings[trailRef(t)]) return;
       fetchReviewSummary(trailRef(t))
-        .then((summary) => {
+        .then((res) => {
+          const summary = res.status === "ok" ? res.data : null;
           if (summary && summary.total_reviews > 0) {
             setRatings((prev) => ({ ...prev, [trailRef(t)]: summary }));
           }
-        })
-        .catch(() => {});
+        });
     });
   }, [trails]);
 
@@ -144,6 +143,7 @@ export default function TrailCards({ trails, weatherContext, title, onTrailClick
             return (
               <div
                 key={`${trailRef(t)}-${i}`}
+                data-testid="trail-card"
                 onClick={() => onTrailClick?.(t)}
                 className={`flex gap-2.5 bg-white rounded-xl p-2 border border-gray-100 cursor-pointer hover:shadow-md hover:border-emerald-200 transition-all group snap-start shrink-0 w-[260px] md:w-auto md:shrink ${
                   matches === false ? "opacity-40" : ""

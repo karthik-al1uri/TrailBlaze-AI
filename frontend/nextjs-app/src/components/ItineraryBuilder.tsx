@@ -3,6 +3,8 @@
 import { useState } from "react";
 import { X, Loader2, CalendarDays, Sparkles, Copy, Check } from "lucide-react";
 import { generateItinerary } from "@/lib/api";
+import { COPY } from "@/lib/copy";
+import { ErrorState } from "@/components/ui";
 
 interface ItineraryBuilderProps {
   onClose: () => void;
@@ -19,17 +21,23 @@ export default function ItineraryBuilder({ onClose, defaultRegion }: ItineraryBu
   const [loading, setLoading] = useState(false);
   const [result, setResult] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleGenerate = async () => {
     setLoading(true);
     setResult(null);
+    setError(null);
     const data = await generateItinerary(
       days,
       difficulty || undefined,
       region || undefined,
       interests || undefined
     );
-    setResult(data.itinerary);
+    if (data.status === "error") {
+      setError(data.kind === "rate_limited" ? data.message : COPY.itineraryFailed);
+    } else {
+      setResult(data.data.itinerary);
+    }
     setLoading(false);
   };
 
@@ -121,6 +129,15 @@ export default function ItineraryBuilder({ onClose, defaultRegion }: ItineraryBu
                   className="w-full mt-1.5 px-3 py-2 text-sm border border-gray-200 rounded-lg bg-gray-50 focus:outline-none focus:ring-2 focus:ring-emerald-500"
                 />
               </div>
+
+              {error && (
+                <ErrorState
+                  role="alert"
+                  title="Couldn't build the itinerary"
+                  message={error}
+                  onRetry={handleGenerate}
+                />
+              )}
 
               <button
                 onClick={handleGenerate}

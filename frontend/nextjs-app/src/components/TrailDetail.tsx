@@ -33,7 +33,6 @@ import {
   trailRef,
   fetchWeather,
   fetchGeometry,
-  isNotFound,
   fetchNearbyTrails,
   fetchBestDayPrediction,
   fetchCrowdPrediction,
@@ -63,6 +62,7 @@ import {
   type CrowdPrediction,
   type SeasonalHeatmap,
 } from "@/lib/api";
+import { dataOr } from "@/lib/apiFetch";
 import ElevationProfile from "@/components/ElevationProfile";
 
 /** Naismith's rule: 5 km/h + 1 hr per 600m ascent */
@@ -214,6 +214,8 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
   const [wildlife, setWildlife] = useState<WildlifeObservation[]>([]);
   const [submittedCondition, setSubmittedCondition] = useState<string | null>(null);
   const [showToast, setShowToast] = useState(false);
+  const [conditionError, setConditionError] = useState<string | null>(null);
+  const [reviewError, setReviewError] = useState<string | null>(null);
   const [reviews, setReviews] = useState<Review[]>([]);
   const [reviewSummary, setReviewSummary] = useState<ReviewSummary | null>(null);
   const [showReviewForm, setShowReviewForm] = useState(false);
@@ -237,8 +239,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
   useEffect(() => {
     setPhotoLoading(true);
     fetchPhotos(trail, trail.nearby_city || "")
-      .then((res) => setPhotos(res.photos))
-      .catch(() => setPhotos([]))
+      .then((res) => setPhotos(dataOr(res, null)?.photos ?? []))
       .finally(() => setPhotoLoading(false));
   }, [tref, trail.nearby_city]);
 
@@ -246,16 +247,14 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
     if (!trail.lat || !trail.lng) return;
     setWeatherLoading(true);
     fetchWeather(trail.lat, trail.lng, trail.nearby_city || trail.name)
-      .then(setWeather)
-      .catch(() => setWeather(null))
+      .then((res) => setWeather(dataOr(res, null)))
       .finally(() => setWeatherLoading(false));
   }, [trail.lat, trail.lng, trail.nearby_city, tref]);
 
   useEffect(() => {
     if (trail.lat && trail.lng) {
       fetchWildlifeNearTrail(trail.lat, trail.lng, 2)
-        .then(setWildlife)
-        .catch(() => setWildlife([]));
+        .then((res) => setWildlife(dataOr(res, [])));
     } else {
       setWildlife([]);
     }
@@ -264,8 +263,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
   useEffect(() => {
     if (trail.name) {
       fetchTrailConditions(tref)
-        .then(setConditions)
-        .catch(() => setConditions([]));
+        .then((res) => setConditions(dataOr(res, [])));
     } else {
       setConditions([]);
     }
@@ -274,8 +272,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
   useEffect(() => {
     if (trail.lat && trail.lng) {
       fetchNearbyTrails(trail.lat, trail.lng, 5, trail)
-        .then(setNearbyTrails)
-        .catch(() => setNearbyTrails([]));
+        .then((res) => setNearbyTrails(dataOr(res, [])));
     } else {
       setNearbyTrails([]);
     }
@@ -288,12 +285,13 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
     fetchGeometry([trail])
       .then((res) => {
         if (cancelled) return;
-        const profile = res.trails[0]?.elevation_profile ?? [];
+        if (res.status === "error") {
+          setElevationStatus(res.kind === "not_found" ? "none" : "failed");
+          return;
+        }
+        const profile = res.data.trails[0]?.elevation_profile ?? [];
         setElevationData(profile);
         setElevationStatus(profile.length >= 2 ? "ready" : "none");
-      })
-      .catch((err) => {
-        if (!cancelled) setElevationStatus(isNotFound(err) ? "none" : "failed");
       });
     return () => { cancelled = true; };
   }, [tref]);
@@ -303,8 +301,8 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
     setReviewSummary(null);
     setShowReviewForm(false);
     setReviewsLimit(5);
-    fetchReviews(tref, 5).then(setReviews).catch(() => setReviews([]));
-    fetchReviewSummary(tref).then(setReviewSummary).catch(() => setReviewSummary(null));
+    fetchReviews(tref, 5).then((res) => setReviews(dataOr(res, [])));
+    fetchReviewSummary(tref).then((res) => setReviewSummary(dataOr(res, null)));
   }, [tref]);
 
   useEffect(() => {
@@ -313,8 +311,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
       return;
     }
     fetchBestDayPrediction(tref)
-      .then(setBestDay)
-      .catch(() => setBestDay(null));
+      .then((res) => setBestDay(dataOr(res, null)));
   }, [tref]);
 
   useEffect(() => {
@@ -323,8 +320,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
       return;
     }
     fetchCrowdPrediction(tref)
-      .then(setCrowdPrediction)
-      .catch(() => setCrowdPrediction(null));
+      .then((res) => setCrowdPrediction(dataOr(res, null)));
   }, [tref]);
 
   useEffect(() => {
@@ -333,15 +329,16 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
       return;
     }
     fetchSeasonalHeatmap(tref)
-      .then(setSeasonalHeatmap)
-      .catch(() => setSeasonalHeatmap(null));
+      .then((res) => setSeasonalHeatmap(dataOr(res, null)));
   }, [tref]);
 
   useEffect(() => {
     if (trail.lat && trail.lng) {
       fetchSunTimes(trail.lat, trail.lng)
-        .then((res) => setSunTimes(res.error ? null : res))
-        .catch(() => setSunTimes(null));
+        .then((res) => {
+          const t = dataOr(res, null);
+          setSunTimes(t && !t.error ? t : null);
+        });
     } else {
       setSunTimes(null);
     }
@@ -350,16 +347,14 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
   useEffect(() => {
     setSimilarTrails([]);
     fetchSimilarTrails(tref, 4)
-      .then(setSimilarTrails)
-      .catch(() => setSimilarTrails([]));
+      .then((res) => setSimilarTrails(dataOr(res, [])));
   }, [tref]);
 
   useEffect(() => {
     const mgr = (trail.manager || "").toLowerCase();
     if (mgr.includes("national park") || mgr.includes("nps")) {
       fetchNPSAlerts("romo")
-        .then((res) => setNpsAlerts(res.alerts))
-        .catch(() => setNpsAlerts([]));
+        .then((res) => setNpsAlerts(dataOr(res, null)?.alerts ?? []));
     } else {
       setNpsAlerts([]);
     }
@@ -374,15 +369,22 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
       ? `${Math.round(weather.current.temp_f)}°F, ${weather.current.weather_desc}, wind ${Math.round(weather.current.wind_mph)}mph`
       : "";
     fetchNarrative(trail.name, weatherSummary, season)
-      .then((res) => setNarrative(res.narrative || null))
-      .catch(() => setNarrative(null))
+      .then((res) =>
+        // A rate limit shows the server's friendly text; other failures show nothing.
+        setNarrative(
+          res.status === "error"
+            ? res.kind === "rate_limited" ? res.message : null
+            : res.data.narrative || null
+        )
+      )
       .finally(() => setNarrativeLoading(false));
   }, [tref, weather]);
 
   const handleReviewSubmit = async () => {
     if (reviewRating === 0) return;
     setReviewSubmitting(true);
-    const ok = await submitReview({
+    setReviewError(null);
+    const result = await submitReview({
       trail_name: trail.name,
       ...(trail.trail_id ? { trail_id: trail.trail_id } : {}),
       rating: reviewRating,
@@ -391,7 +393,9 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
       hike_date: reviewHikeDate || undefined,
       difficulty_felt: reviewDiffFelt || undefined,
     });
-    if (ok) {
+    if (result.status === "error") {
+      setReviewError(result.message);
+    } else {
       setShowReviewForm(false);
       setReviewRating(0);
       setReviewTitle("");
@@ -402,8 +406,8 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
         fetchReviews(tref, reviewsLimit),
         fetchReviewSummary(tref),
       ]);
-      setReviews(updatedReviews);
-      setReviewSummary(updatedSummary);
+      setReviews(dataOr(updatedReviews, []));
+      setReviewSummary(dataOr(updatedSummary, null));
     }
     setReviewSubmitting(false);
   };
@@ -412,7 +416,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
     const newLimit = reviewsLimit + 5;
     setReviewsLimit(newLimit);
     const more = await fetchReviews(tref, newLimit);
-    setReviews(more);
+    if (more.status !== "error") setReviews(more.data);
   };
 
   const timeAgo = (dateStr: string): string => {
@@ -439,10 +443,16 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
 
   const handleConditionSubmit = async (condition: string) => {
     setSubmittedCondition(condition);
-    await submitTrailCondition(trail, condition);
+    const sent = await submitTrailCondition(trail, condition);
+    if (sent.status === "error") {
+      setConditionError(sent.message);
+      setSubmittedCondition(null);
+      return;
+    }
+    setConditionError(null);
     setShowToast(true);
     const updated = await fetchTrailConditions(tref);
-    setConditions(updated);
+    if (updated.status !== "error") setConditions(updated.data);
     setTimeout(() => {
       setSubmittedCondition(null);
       setShowToast(false);
@@ -1010,6 +1020,11 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
             ))}
           </div>
 
+          {conditionError && (
+            <p role="alert" className="text-center text-[11px] text-red-600 mt-2">
+              {conditionError}
+            </p>
+          )}
           {showToast && (
             <p className="text-center text-[11px] text-green-600 mt-2 animate-pulse">
               Thanks for reporting! ✓
@@ -1360,6 +1375,9 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
                   <option value="Harder than expected">Harder</option>
                 </select>
               </div>
+              {reviewError && (
+                <p role="alert" className="text-[11px] text-red-600">{reviewError}</p>
+              )}
               <button
                 onClick={handleReviewSubmit}
                 disabled={reviewRating === 0 || reviewSubmitting}

@@ -1,0 +1,30 @@
+/**
+ * Fixed user-facing copy for data states. Nothing here mentions servers,
+ * ports, APIs, status codes or stack traces. Server text is only ever shown
+ * for rate limits (the 429 `detail`), and only when the server sent one.
+ */
+export type ApiErrorKind =
+  | "offline"
+  | "server"
+  | "rate_limited"
+  | "unavailable"
+  | "not_found"
+  | "bad_request";
+
+export const ERROR_COPY: Record<ApiErrorKind, string> = {
+  offline: "Can't reach TrailBlaze. Check your connection and try again.",
+  server: "Something went wrong on our end. Please try again.",
+  rate_limited: "Too many requests right now. Please try again in a little while.",
+  unavailable: "The assistant is unavailable right now. Try again in a minute.",
+  not_found: "We couldn't find that.",
+  bad_request: "That request didn't work. Please check it and try again.",
+};
+
+export const COPY = {
+  trailListErrorTitle: "Can't reach TrailBlaze",
+  trailListLoading: "Loading trails…",
+  assistantWaking: "Waking up the assistant…",
+  routeNotFound: "This trail has no mapped route yet.",
+  routeFailed: "Couldn't load the route. Please try again.",
+  itineraryFailed: "Couldn't build the itinerary. Please try again.",
+} as const;

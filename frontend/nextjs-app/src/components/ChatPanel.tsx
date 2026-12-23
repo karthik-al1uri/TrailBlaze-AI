@@ -3,7 +3,8 @@
 import { useState, useRef, useEffect } from "react";
 import { Send, Mountain, Bot, User, Calendar, Mic, MicOff, Globe } from "lucide-react";
 import ReactMarkdown from "react-markdown";
-import { sendChat, isWarmupPending, warmupAssistant, generateItinerary, ApiError, type ChatResponse, type TrailReference } from "@/lib/api";
+import { sendChat, isWarmupPending, warmupAssistant, generateItinerary, type TrailReference } from "@/lib/api";
+import { COPY } from "@/lib/copy";
 
 interface Message {
   role: "user" | "assistant";
@@ -70,7 +71,14 @@ export default function ChatPanel({
     }
 
     try {
-      const res: ChatResponse = await sendChat(query, sessionId, chatLang);
+      const result = await sendChat(query, sessionId, chatLang);
+
+      if (result.status === "error") {
+        // Only a rate limit shows the server's own words; everything else uses fixed copy.
+        setMessages((prev) => [...prev, { role: "assistant", content: result.message }]);
+        return;
+      }
+      const res = result.data;
 
       if (res.session_id && onSessionCreated) {
         onSessionCreated(res.session_id);
@@ -93,17 +101,6 @@ export default function ChatPanel({
           res.weather_context || undefined
         );
       }
-    } catch (err) {
-      const rateLimited = err instanceof ApiError && err.status === 429;
-      setMessages((prev) => [
-        ...prev,
-        {
-          role: "assistant",
-          content: rateLimited
-            ? err.message
-            : "Sorry, I couldn't reach TrailBlaze right now. Please try again in a moment.",
-        },
-      ]);
     } finally {
       setIsLoading(false);
       setWaking(false);
@@ -235,12 +232,19 @@ export default function ChatPanel({
             onClick={async () => {
               setItineraryLoading(true);
               setMessages((prev) => [...prev, { role: "user", content: "Build me a 3-day hiking itinerary" }]);
-              try {
-                const res = await generateItinerary(3);
-                setMessages((prev) => [...prev, { role: "assistant", content: res.itinerary }]);
-              } catch {
-                setMessages((prev) => [...prev, { role: "assistant", content: "Failed to generate itinerary." }]);
-              }
+              const res = await generateItinerary(3);
+              setMessages((prev) => [
+                ...prev,
+                {
+                  role: "assistant",
+                  content:
+                    res.status === "error"
+                      ? res.kind === "rate_limited"
+                        ? res.message
+                        : COPY.itineraryFailed
+                      : res.data.itinerary,
+                },
+              ]);
               setItineraryLoading(false);
             }}
             disabled={isLoading || itineraryLoading}

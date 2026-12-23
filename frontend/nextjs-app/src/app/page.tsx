@@ -11,6 +11,9 @@ import { warmupAssistant, fetchFeaturedTrails, fetchTrailsByRegion, fetchIsochro
 import TrailComparison from "@/components/TrailComparison";
 import ItineraryBuilder from "@/components/ItineraryBuilder";
 import ConditionsFeed from "@/components/ConditionsFeed";
+import { dataOr, useApi } from "@/lib/apiFetch";
+import { COPY } from "@/lib/copy";
+import { ErrorState, Skeleton, LoadingStatus } from "@/components/ui";
 
 const TrailMap = dynamic(() => import("@/components/TrailMap"), { ssr: false });
 
@@ -104,7 +107,8 @@ export default function Home() {
     const trailParam = params.get("trail");
     if (trailParam) {
       if (looksLikeTrailId(trailParam)) {
-        fetchTrailById(trailParam).then((t) => {
+        fetchTrailById(trailParam).then((res) => {
+          const t = dataOr(res, null);
           if (t?.resolved_from && t.trail_id) {
             setFavorites((cur) => swapFavorite(cur, trailParam, t.trail_id as string));
             window.history.replaceState(null, "", `?trail=${encodeURIComponent(t.trail_id)}`);
@@ -130,7 +134,8 @@ export default function Home() {
     if (!favoritesLoaded || checkedAliases.current) return;
     checkedAliases.current = true;
     favorites.filter(looksLikeTrailId).forEach((id) => {
-      fetchTrailById(id).then((t) => {
+      fetchTrailById(id).then((res) => {
+        const t = dataOr(res, null);
         if (t?.resolved_from && t.trail_id && t.trail_id !== id) renameFavorite(id, t.trail_id);
       });
     });
@@ -228,11 +233,15 @@ export default function Home() {
   };
 
   // Load ALL trails on mount and when filter changes
-  useEffect(() => {
+  const featured = useApi(`featured:${filterDifficulty ?? ""}`, () =>
     fetchFeaturedTrails(10000, filterDifficulty)
-      .then((res) => setFeaturedTrails(res.trails))
-      .catch(() => {});
-  }, [filterDifficulty]);
+  );
+  const featuredData = featured.data;
+  useEffect(() => {
+    if (featuredData) setFeaturedTrails(featuredData.trails);
+  }, [featuredData]);
+  const trailsLoading = featured.state === "loading" && featuredTrails.length === 0;
+  const trailsFailed = featured.state === "error";
 
   // Point-in-polygon ray casting (no npm package)
   function pointInPolygon(point: [number, number], polygon: number[][]): boolean {
@@ -267,15 +276,20 @@ export default function Home() {
       const lng = parseFloat(geoData[0].lon);
 
       const result = await fetchIsochrone(lat, lng, isoDuration);
-      if (result.error) {
-        setIsoError(result.error);
+      if (result.status === "error") {
+        setIsoError(result.message);
         setIsoPolygon(null);
         setIsoApproximate(false);
         setIsoMessage(null);
-      } else if (result.polygon) {
-        setIsoPolygon(result.polygon);
-        setIsoApproximate(result.approximate ?? false);
-        setIsoMessage(result.message ?? null);
+      } else if (result.data.error) {
+        setIsoError(result.data.error);
+        setIsoPolygon(null);
+        setIsoApproximate(false);
+        setIsoMessage(null);
+      } else if (result.data.polygon) {
+        setIsoPolygon(result.data.polygon);
+        setIsoApproximate(result.data.approximate ?? false);
+        setIsoMessage(result.data.message ?? null);
       }
     } catch (err) {
       setIsoError("Failed to calculate drive time area.");
@@ -327,7 +341,7 @@ export default function Home() {
   const handleSurpriseMe = async () => {
     setSurpriseLoading(true);
     try {
-      const result = await fetchSurpriseTrail(filterDifficulty);
+      const result = dataOr(await fetchSurpriseTrail(filterDifficulty), null);
       if (result?.trail) {
         setHighlightedTrails([result.trail]);
         setWeatherContext(result.tagline);
@@ -392,20 +406,19 @@ export default function Home() {
     if (activeRegion === region) {
       setActiveRegion(null);
       setMapBounds([[37.0, -109.1], [41.0, -102.0]]);
-      fetchFeaturedTrails(10000, filterDifficulty)
-        .then((res) => setFeaturedTrails(res.trails))
-        .catch(() => {});
+      featured.retry();
     } else {
       setActiveRegion(region);
       setMapBounds(REGION_BOUNDS[region]);
       try {
-        const trails = await fetchTrailsByRegion(
+        const res = await fetchTrailsByRegion(
           region,
           filterDifficulty || undefined,
           undefined,
           200
         );
-        setFeaturedTrails(trails.map((t) => ({
+        // On failure keep the current list; only a real answer replaces it.
+        if (res.status !== "error") setFeaturedTrails(res.data.map((t) => ({
           trail_id: t.trail_id,
           source: t.source,
           name: t.name,
@@ -417,7 +430,7 @@ export default function Home() {
           trailblaze_score: t.trailblaze_score,
         })));
       } catch {
-        // silently ignore fetch failures
+        // unreachable: fetchers never throw
       }
     }
     setClusterTrails(null);
@@ -551,8 +564,8 @@ export default function Home() {
             <ConditionsFeed
               onTrailClick={(ref) => {
                 if (looksLikeTrailId(ref)) {
-                  fetchTrailById(ref).then((t) =>
-                    setSelectedTrail(t ?? { trail_id: ref, name: ref, review_count: 0 })
+                  fetchTrailById(ref).then((res) =>
+                    setSelectedTrail(dataOr(res, null) ?? { trail_id: ref, name: ref, review_count: 0 })
                   );
                 } else {
                   handleCardClick({ name: ref });
@@ -675,7 +688,13 @@ export default function Home() {
 
         {/* Cluster indicator + trail count */}
         <div className="px-4 py-2 text-[11px] font-medium text-gray-400 uppercase tracking-wider bg-gray-50/50 flex items-center justify-between">
-          <span>{sidebarTrails.length} trails {clusterTrails ? "in cluster" : "found"}</span>
+          <span data-testid="results-count">
+            {trailsLoading
+              ? COPY.trailListLoading
+              : trailsFailed && !clusterTrails
+                ? "Trails unavailable"
+                : `${sidebarTrails.length} trails ${clusterTrails ? "in cluster" : "found"}`}
+          </span>
           {clusterTrails && (
             <button
               onClick={() => setClusterTrails(null)}
@@ -688,6 +707,27 @@ export default function Home() {
 
         {/* Trail List */}
         <div className="flex-1 overflow-y-auto">
+          {trailsLoading && (
+            <div className="space-y-3 px-3 py-3" data-testid="trail-list-loading">
+              <LoadingStatus>{COPY.trailListLoading}</LoadingStatus>
+              {Array.from({ length: 6 }).map((_, i) => (
+                <div key={i} className="flex gap-3">
+                  <Skeleton className="size-16 shrink-0" />
+                  <div className="flex-1 space-y-2 py-1">
+                    <Skeleton className="h-4 w-3/4" />
+                    <Skeleton className="h-3 w-1/2" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
+          {trailsFailed && !clusterTrails && featured.error && (
+            <ErrorState
+              title={COPY.trailListErrorTitle}
+              message={featured.error.message}
+              onRetry={featured.retry}
+            />
+          )}
           {highlightedTrails.length > 0 && !clusterTrails && (
             <div className="border-b-2 border-emerald-100">
               <TrailCards
@@ -698,7 +738,7 @@ export default function Home() {
               />
             </div>
           )}
-          <TrailCards
+          {!trailsFailed && !trailsLoading && <TrailCards
             trails={sidebarTrails.map((t) => ({
               trail_id: t.trail_id,
               source: t.source,
@@ -716,12 +756,12 @@ export default function Home() {
             fitnessProfile={fitnessFilterOn ? fitnessProfile : undefined}
             favorites={favorites}
             onToggleFavorite={toggleFavorite}
-          />
+          />}
         </div>
       </div>
 
       {/* Map — takes remaining space */}
-      <div className="flex-1 h-full relative">
+      <div className="flex-1 h-full relative isolate z-map">
         <TrailMap
           featuredTrails={featuredTrails}
           selectedTrail={selectedTrail}

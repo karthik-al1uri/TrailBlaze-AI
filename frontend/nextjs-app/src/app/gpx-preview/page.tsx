@@ -1,9 +1,11 @@
 "use client";
 
 import { useSearchParams } from "next/navigation";
-import { useEffect, useState, Suspense } from "react";
+import { Suspense } from "react";
 import dynamic from "next/dynamic";
 import { looksLikeTrailId } from "@/lib/api";
+import { apiFetch, useApi } from "@/lib/apiFetch";
+import { ErrorState } from "@/components/ui";
 
 const RouteMap = dynamic(() => import("@/components/RouteMap"), {
   ssr: false,
@@ -26,24 +28,14 @@ interface TrailGeometry {
 function GPXPreviewContent() {
   const params = useSearchParams();
   const trailName = params.get("trail") || "";
-  const [geometry, setGeometry] = useState<TrailGeometry | null>(null);
-  const [loading, setLoading] = useState(true);
-
-  useEffect(() => {
-    if (!trailName) {
-      setLoading(false);
-      return;
-    }
-    const q = looksLikeTrailId(trailName) ? "ids" : "names";
-    fetch(`/api/geometry?${q}=${encodeURIComponent(trailName)}`)
-      .then((r) => r.json())
-      .then((d) => {
-        const trails = d.trails || [];
-        setGeometry(trails.length > 0 ? trails[0] : null);
-        setLoading(false);
-      })
-      .catch(() => setLoading(false));
-  }, [trailName]);
+  const q = looksLikeTrailId(trailName) ? "ids" : "names";
+  const route = useApi(trailName ? `gpx-preview:${q}:${trailName}` : null, () =>
+    apiFetch<{ trails?: TrailGeometry[] }>(`/api/geometry?${q}=${encodeURIComponent(trailName)}`, {
+      timeoutMs: 30000,
+    })
+  );
+  const geometry = route.data?.trails?.[0] ?? null;
+  const loading = route.state === "loading";
 
   const handleDownload = () => {
     window.open(
@@ -85,7 +77,15 @@ function GPXPreviewContent() {
           </div>
         )}
 
-        {!loading && !geometry && (
+        {route.state === "error" && route.error && (
+          <ErrorState
+            title="Couldn't load the route"
+            message={route.error.message}
+            onRetry={route.retry}
+          />
+        )}
+
+        {!loading && route.state !== "error" && !geometry && (
           <div className="h-96 bg-gray-900 rounded-xl flex items-center justify-center">
             <p className="text-gray-500">
               No route data available for this trail

@@ -7,10 +7,10 @@ import L from "leaflet";
 import {
   fetchGpxData,
   type TrailRefLike,
-  isNotFound,
   type GpxDataResponse,
   type GpxElevationPoint,
 } from "@/lib/api";
+import { COPY } from "@/lib/copy";
 
 interface GpxViewerModalProps {
   trail: TrailRefLike;
@@ -59,15 +59,16 @@ export default function GpxViewerModal({ trail, onClose }: GpxViewerModalProps) 
     setError(null);
     fetchGpxData(trail)
       .then((result) => {
-        if (!cancelled) setData(result);
-      })
-      .catch((err) => {
         if (cancelled) return;
-        setError(
-          isNotFound(err)
-            ? { message: "No mapped route is available for this trail yet.", retryable: false }
-            : { message: "Couldn't load the route. The route service may be busy.", retryable: true }
-        );
+        if (result.status === "error") {
+          setError(
+            result.kind === "not_found"
+              ? { message: COPY.routeNotFound, retryable: false }
+              : { message: COPY.routeFailed, retryable: true }
+          );
+          return;
+        }
+        setData(result.data);
       })
       .finally(() => {
         if (!cancelled) setLoading(false);

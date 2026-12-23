@@ -1,17 +1,106 @@
 @import "tailwindcss";
 
-:root {
-  --color-primary: #2d6a4f;
-  --color-primary-light: #40916c;
-  --color-primary-dark: #1b4332;
-  --color-accent: #f59e0b;
-  --color-bg: #f8fafc;
+@theme static {
+  /* Color tokens (light). Dark values override these variables below. */
+  --color-bg: #f5f6f5;
   --color-surface: #ffffff;
-  --color-text: #1e293b;
-  --color-text-muted: #64748b;
-  --color-border: #e2e8f0;
-  --color-user-bubble: #2d6a4f;
-  --color-assistant-bubble: #f1f5f9;
+  --color-surface-2: #eceeec;
+  --color-border: #d8dcd9;
+  --color-border-strong: #7d857f;
+  --color-text: #17201b;
+  --color-muted: #4f5852;
+  --color-accent: #2d6a4f;
+  --color-accent-hover: #245a42;
+  --color-accent-subtle: #e2f0e8;
+  --color-on-accent: #ffffff;
+  --color-success: #1c6b40;
+  --color-success-subtle: #e3f3e9;
+  --color-warning: #875600;
+  --color-warning-subtle: #fcf1d8;
+  --color-danger: #b42318;
+  --color-danger-subtle: #fdeceb;
+
+  /* Type scale: five sizes (size / line height) */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 2rem;
+
+  /* Radii: sm = controls, lg = containers */
+  --radius-sm: 8px;
+  --radius-lg: 16px;
+
+  /* Elevation */
+  --shadow-1: 0 1px 3px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.08);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 0.16), 0 2px 6px rgb(0 0 0 / 0.1);
+}
+
+/* z-index scale: the only allowed values (design system section 3) */
+:root {
+  --z-map: 0;
+  --z-map-controls: 10;
+  --z-sheet: 20;
+  --z-nav: 30;
+  --z-toast: 40;
+  --z-modal: 50;
+}
+@utility z-map { z-index: var(--z-map); }
+@utility z-map-controls { z-index: var(--z-map-controls); }
+@utility z-sheet { z-index: var(--z-sheet); }
+@utility z-nav { z-index: var(--z-nav); }
+@utility z-toast { z-index: var(--z-toast); }
+@utility z-modal { z-index: var(--z-modal); }
+
+/* Dark: system preference unless the user forced light */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-bg: #0e1210;
+    --color-surface: #161b18;
+    --color-surface-2: #212823;
+    --color-border: #323a35;
+    --color-border-strong: #78827b;
+    --color-text: #e7ece8;
+    --color-muted: #a5aea8;
+    --color-accent: #62c294;
+    --color-accent-hover: #7ccfa6;
+    --color-accent-subtle: #1b3327;
+    --color-on-accent: #08160f;
+    --color-success: #5fcb8c;
+    --color-success-subtle: #173323;
+    --color-warning: #f0b649;
+    --color-warning-subtle: #3a2c10;
+    --color-danger: #f4877d;
+    --color-danger-subtle: #3d1a17;
+    color-scheme: dark;
+  }
+}
+
+/* Dark: forced */
+:root[data-theme="dark"] {
+  --color-bg: #0e1210;
+  --color-surface: #161b18;
+  --color-surface-2: #212823;
+  --color-border: #323a35;
+  --color-border-strong: #78827b;
+  --color-text: #e7ece8;
+  --color-muted: #a5aea8;
+  --color-accent: #62c294;
+  --color-accent-hover: #7ccfa6;
+  --color-accent-subtle: #1b3327;
+  --color-on-accent: #08160f;
+  --color-success: #5fcb8c;
+  --color-success-subtle: #173323;
+  --color-warning: #f0b649;
+  --color-warning-subtle: #3a2c10;
+  --color-danger: #f4877d;
+  --color-danger-subtle: #3d1a17;
+  color-scheme: dark;
 }
 
 * {
@@ -25,6 +114,23 @@ html, body {
   font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
   background: var(--color-bg);
   color: var(--color-text);
+}
+
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Motion off globally; .motion-essential (spinners only) keeps running. Skeleton pulse is static. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.motion-essential),
+  *:not(.motion-essential)::before,
+  *:not(.motion-essential)::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Mapbox overrides */

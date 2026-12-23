@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Activity } from "lucide-react";
+import { ErrorState } from "@/components/ui";
 import { fetchRecentConditions, type RecentCondition } from "@/lib/api";
 
 const CONDITION_STYLES: Record<string, { bg: string; text: string; dot: string }> = {
@@ -34,13 +35,34 @@ interface ConditionsFeedProps {
 export default function ConditionsFeed({ onTrailClick }: ConditionsFeedProps) {
   const [conditions, setConditions] = useState<RecentCondition[]>([]);
   const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
+  const [attempt, setAttempt] = useState(0);
 
   useEffect(() => {
-    fetchRecentConditions(12).then((data) => {
-      setConditions(data);
+    let current = true;
+    fetchRecentConditions(12).then((res) => {
+      if (!current) return;
+      setError(res.status === "error" ? res.message : null);
+      setConditions(res.status === "error" ? [] : res.data);
       setLoading(false);
     });
-  }, []);
+    return () => {
+      current = false;
+    };
+  }, [attempt]);
+
+  if (error) {
+    return (
+      <ErrorState
+        title="Couldn't load conditions"
+        message={error}
+        onRetry={() => {
+          setLoading(true);
+          setAttempt((n) => n + 1);
+        }}
+      />
+    );
+  }
 
   if (loading) {
     return (
