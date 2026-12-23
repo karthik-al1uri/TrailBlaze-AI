@@ -139,14 +139,45 @@ const WEATHER = {
   hiking_advisory: "Good conditions.",
 };
 
+// Shapes match GET /api/trails/best-day|crowd|seasonal (backend/app/routes/trails.py); the real handlers
+// call Open-Meteo, so specs that do not test them must never depend on it.
+const DAYS = ["2030-01-01", "2030-01-02", "2030-01-03"];
+const BEST_DAY = {
+  trail_id: null,
+  trail_name: "Mock Trail",
+  best_date: DAYS[0],
+  score: 90,
+  reason: "Mild and dry.",
+  daily_scores: DAYS.map((date, i) => ({ date, score: 90 - i * 10 })),
+};
+const CROWD = {
+  trail_id: null,
+  trail_name: "Mock Trail",
+  target_date: DAYS[0],
+  score: 30,
+  level: "Moderate",
+  best_time: "Anytime",
+  weekly_forecast: DAYS.map((date) => ({ date, score: 30, level: "Moderate" })),
+};
+const SEASONAL = {
+  trail_id: null,
+  trail_name: "Mock Trail",
+  best_months: [6, 7, 8, 9],
+  worst_months: [12, 1, 2],
+  monthly_scores: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [String(i + 1), i >= 5 && i <= 8 ? 85 : 40])),
+};
+
 /**
- * Mock everything external to the app's own pages: the weather endpoint (the backend calls Open-Meteo),
+ * Mock everything external to the app's own pages: the weather, best-day, crowd and seasonal endpoints (the backend calls Open-Meteo),
  * the warm-up ping, iNaturalist (wildlife) and Nominatim (place search). Combined with mockAi and
  * stubTiles this makes a spec independent of the network, so it runs the same on a dev database
  * and on the offline CI seed.
  */
 export async function mockExternal(page: Page) {
   await page.route("**/api/weather**", (route) => json(route, WEATHER));
+  await page.route("**/api/trails/best-day/**", (route) => json(route, BEST_DAY));
+  await page.route("**/api/trails/crowd/**", (route) => json(route, CROWD));
+  await page.route("**/api/trails/seasonal/**", (route) => json(route, SEASONAL));
   await page.route("**/api/warmup", (route) => json(route, { status: "ok" }));
   await page.route(/api\.inaturalist\.org/, (route) => json(route, { results: [] }));
   await page.route(/nominatim\.openstreetmap\.org/, (route) => json(route, []));

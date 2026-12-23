@@ -7,6 +7,7 @@ import logging
 from typing import Optional, List
 
 import requests
+from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, Query
 from pydantic import BaseModel
 
@@ -98,7 +99,7 @@ async def get_weather(
     }
 
     try:
-        resp = requests.get(OPEN_METEO_URL, params=params, timeout=10)
+        resp = await run_in_threadpool(requests.get, OPEN_METEO_URL, params=params, timeout=10)
         resp.raise_for_status()
         data = resp.json()
     except Exception as e:

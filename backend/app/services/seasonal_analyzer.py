@@ -4,6 +4,7 @@ from datetime import date
 from typing import Any, Dict, Optional
 
 import requests
+from starlette.concurrency import run_in_threadpool
 
 ARCHIVE_URL = "https://archive-api.open-meteo.com/v1/archive"
 
@@ -83,7 +84,9 @@ def _apply_review_seasonality(monthly_scores: Dict[int, int], review_month_count
 async def analyze_seasonal_scores(
     db, trail_name: str, lat: float, lng: float, trail_id: Optional[str] = None
 ) -> Dict[str, Any]:
-    weather_monthly = _fetch_weather_monthly(lat, lng, year=date.today().year - 1)
+    weather_monthly = await run_in_threadpool(
+        _fetch_weather_monthly, lat, lng, year=date.today().year - 1
+    )
 
     base_scores: Dict[int, int] = {}
     for month in range(1, 13):

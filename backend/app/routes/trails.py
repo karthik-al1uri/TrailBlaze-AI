@@ -4,6 +4,7 @@ import re
 from typing import Optional, List
 import requests
 from fastapi import APIRouter, Query, HTTPException
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from backend.app.database import get_db
@@ -298,7 +299,9 @@ async def get_best_day_for_trail(trail_ref: str):
     }
 
     try:
-        resp = requests.get("https://api.open-meteo.com/v1/forecast", params=params, timeout=10)
+        resp = await run_in_threadpool(
+            requests.get, "https://api.open-meteo.com/v1/forecast", params=params, timeout=10
+        )
         resp.raise_for_status()
         data = resp.json()
     except Exception as e:
@@ -370,7 +373,9 @@ async def get_crowd_prediction(trail_ref: str, date: Optional[str] = None):
 
     forecast_days = []
     try:
-        resp = requests.get("https://api.open-meteo.com/v1/forecast", params=params, timeout=10)
+        resp = await run_in_threadpool(
+            requests.get, "https://api.open-meteo.com/v1/forecast", params=params, timeout=10
+        )
         resp.raise_for_status()
         data = resp.json().get("daily", {})
         dates = data.get("time", [])

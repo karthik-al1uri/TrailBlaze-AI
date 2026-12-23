@@ -333,3 +333,56 @@ async def test_conditions_and_reviews_timestamps_are_utc_z(api, db):
     posted_c = (await api.post("/api/conditions/report", json={"trail_name": "Columbine Trail", "trail_id": USF, "condition": "Icy"})).json()
     posted_r = (await api.post("/api/reviews", json={"trail_name": "Columbine Trail", "trail_id": USF, "rating": 4})).json()
     assert _is_utc_z(posted_c["reported_at"]) and _is_utc_z(posted_r["reported_at"])
+
+
+# --- event loop must not be blocked by slow external calls -------------------
+
+SLOW = 1.5
+
+
+def _slow_get(url, params=None, timeout=None, **kw):
+    import time
+    time.sleep(SLOW)  # runs in a worker thread when the handler is non-blocking
+    return _Resp({"daily": {
+        "time": ["2026-12-23", "2026-12-24"], "temperature_2m_max": [60, 50],
+        "temperature_2m_mean": [30, 31], "precipitation_sum": [0, 0],
+        "snowfall_sum": [0, 0], "wind_speed_10m_max": [5, 5]}, "current": {}})
+
+
+async def _featured_while(api, monkeypatch, path):
+    import asyncio
+    import time
+    monkeypatch.setattr(trails.requests, "get", _slow_get)
+    t0 = time.perf_counter()
+    done = {}
+
+    async def hit(name, url):
+        r = await api.get(url)
+        done[name] = time.perf_counter() - t0
+        return r
+
+    slow, fast = await asyncio.gather(
+        hit("slow", path), hit("fast", "/api/trails/featured?limit=5"))
+    assert slow.status_code == 200 and fast.status_code == 200
+    assert done["slow"] >= SLOW
+    assert done["fast"] < SLOW * 0.6, done  # would be >= SLOW if the loop were blocked
+
+
+@pytest.mark.asyncio
+async def test_best_day_does_not_block_event_loop(api, monkeypatch):
+    await _featured_while(api, monkeypatch, f"/api/trails/best-day/{USF}")
+
+
+@pytest.mark.asyncio
+async def test_crowd_does_not_block_event_loop(api, monkeypatch):
+    await _featured_while(api, monkeypatch, f"/api/trails/crowd/{USF}")
+
+
+@pytest.mark.asyncio
+async def test_seasonal_does_not_block_event_loop(api, monkeypatch):
+    await _featured_while(api, monkeypatch, f"/api/trails/seasonal/{USF}")
+
+
+@pytest.mark.asyncio
+async def test_weather_does_not_block_event_loop(api, monkeypatch):
+    await _featured_while(api, monkeypatch, "/api/weather?lat=39&lng=-105")
