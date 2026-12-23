@@ -48,7 +48,7 @@ export default function LayersSheet({ onClose }: { onClose: () => void }) {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-modal flex items-end bg-black/50"
+      className="scrim-fade fixed inset-0 z-modal flex items-end bg-scrim"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -60,7 +60,7 @@ export default function LayersSheet({ onClose }: { onClose: () => void }) {
         aria-label="Map layers"
         data-testid="layers-sheet"
         onKeyDown={trap}
-        className="w-full rounded-t-lg bg-surface p-4 pb-6 text-text shadow-2"
+        className="sheet-up w-full rounded-t-lg bg-surface p-4 pb-6 text-text shadow-2"
       >
         <div className="mb-3 flex items-center justify-between">
           <h2 className="text-lg font-semibold">Map layers</h2>

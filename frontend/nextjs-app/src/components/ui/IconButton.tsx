@@ -22,7 +22,7 @@ export function IconButton({
       type={type}
       aria-pressed={pressed}
       className={cn(
-        "inline-flex size-11 shrink-0 items-center justify-center rounded-sm transition-colors duration-200 ease-out hover:bg-surface-2 disabled:cursor-not-allowed disabled:opacity-60",
+        "inline-flex size-11 shrink-0 items-center justify-center rounded-sm transition-[color,background-color,transform] duration-200 ease-out hover:bg-surface-2 active:scale-95 disabled:cursor-not-allowed disabled:opacity-60",
         pressed ? "text-accent" : "text-text",
         className,
       )}

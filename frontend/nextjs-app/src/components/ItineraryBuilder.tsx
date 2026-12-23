@@ -35,7 +35,7 @@ export default function ItineraryBuilder({ open, onClose, defaultRegion, default
     if (data.status === "error") {
       // Rate limit, unavailable assistant and offline have their own fixed copy; other failures get the generic line.
       const own = data.kind === "rate_limited" || data.kind === "unavailable" || data.kind === "offline";
-      setError(own ? data.message : COPY.itineraryFailed);
+      setError(own ? data.message : COPY.itineraryFailedDetail);
     } else {
       setResult(data.data.itinerary);
     }
@@ -101,7 +101,7 @@ export default function ItineraryBuilder({ open, onClose, defaultRegion, default
             </div>
 
             {error && (
-              <ErrorState role="alert" title="Couldn't build the itinerary" message={error} onRetry={handleGenerate} />
+              <ErrorState role="alert" title={COPY.itineraryFailedTitle} message={error} onRetry={handleGenerate} />
             )}
 
             <Button onClick={handleGenerate} loading={loading} className="w-full" data-testid="itinerary-generate">

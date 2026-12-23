@@ -14,7 +14,7 @@ export default function BottomNav() {
     <nav
       aria-label="Main"
       style={{ height: NAV_HEIGHT, paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
-      className="fixed inset-x-0 bottom-0 z-nav flex border-t border-border bg-surface"
+      className="fixed inset-x-0 bottom-0 z-nav flex border-t md:hidden border-border bg-surface"
     >
       {(Object.keys(TAB_LABEL) as AppTab[]).map((tab) => {
         const Icon = TAB_ICON[tab];

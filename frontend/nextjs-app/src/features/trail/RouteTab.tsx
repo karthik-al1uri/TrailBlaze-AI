@@ -12,7 +12,15 @@ import { estimateHikingTime } from "./format";
 import { downloadGpx, loadRoute, type RouteData } from "./routeData";
 import { useSessionApi } from "./sessionCache";
 
-function Figure({ icon: Icon, label, value }: { icon: typeof Ruler; label: string; value: string }) {
+/** The mapped route and the catalog length disagree when they differ by more than this share of the listed length. */
+export const LENGTH_MISMATCH = 0.25;
+
+export function lengthsDiffer(mapped: number | null | undefined, listed: number | null | undefined): boolean {
+  if (typeof mapped !== "number" || typeof listed !== "number" || !(mapped > 0) || !(listed > 0)) return false;
+  return Math.abs(mapped - listed) / listed > LENGTH_MISMATCH;
+}
+
+function Figure({ icon: Icon, label, value, hint }: { icon: typeof Ruler; label: string; value: string; hint?: string }) {
   return (
     <div className="rounded-lg border border-border bg-surface p-3">
       <dt className="flex items-center gap-1 text-xs text-muted">
@@ -20,6 +28,7 @@ function Figure({ icon: Icon, label, value }: { icon: typeof Ruler; label: strin
         {label}
       </dt>
       <dd className="mt-1 text-base font-semibold text-text">{value}</dd>
+      {hint && <dd className="text-xs text-muted">{hint}</dd>}
     </div>
   );
 }
@@ -72,15 +81,22 @@ export default function RouteTab({ trail }: { trail: MapTrail }) {
       {data && (
         <>
           <dl className="grid grid-cols-3 gap-2" aria-label="Route stats">
-            <Figure icon={Ruler} label="Distance" value={`${data.distanceMi.toFixed(1)} mi`} />
+            <Figure icon={Ruler} label="Mapped route" value={`${data.distanceMi.toFixed(1)} mi`} />
             {gain !== null && gain > 0 && (
               <Figure icon={TrendingUp} label="Elevation gain" value={`${Math.round(gain).toLocaleString("en-US")} ft`} />
             )}
             {(() => {
               const t = estimateHikingTime(distance, gain);
-              return t ? <Figure icon={Clock} label="Estimated time" value={t} /> : null;
+              return t ? <Figure icon={Clock} label="Estimated time" value={t} hint="from mapped route" /> : null;
             })()}
           </dl>
+
+          {lengthsDiffer(data.distanceMi, trail.length_miles) && (
+            <p data-testid="length-note" className="text-xs text-muted">
+              The mapped route ({data.distanceMi.toFixed(1)} mi) differs from the listed length ({(trail.length_miles as number).toFixed(1)} mi).
+              It may combine nearby sections with the same name.
+            </p>
+          )}
 
           <section aria-label="Elevation profile" className="space-y-2">
             <h3 className="text-base font-semibold text-text">Elevation profile</h3>

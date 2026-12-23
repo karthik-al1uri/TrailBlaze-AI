@@ -77,7 +77,7 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
 
   return createPortal(
     <div
-      className="fixed inset-0 z-modal flex bg-black/50 md:items-center md:justify-center md:p-4"
+      className="scrim-fade fixed inset-0 z-modal flex bg-scrim md:items-center md:justify-center md:p-4"
       onMouseDown={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
@@ -90,7 +90,7 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
         tabIndex={-1}
         onKeyDown={trap}
         className={cn(
-          "flex h-full w-full flex-col bg-surface text-text shadow-2 md:h-auto md:max-h-full md:max-w-lg md:rounded-lg",
+          "modal-in flex h-full w-full flex-col bg-surface text-text shadow-2 md:h-auto md:max-h-full md:max-w-lg md:rounded-lg",
           className,
         )}
       >

@@ -20,7 +20,7 @@ import { Section } from "./Section";
 import { useSessionApi } from "./sessionCache";
 import { useNarrative, usePhotos, useWeather } from "./useOverviewData";
 
-function Stat({ icon: Icon, label, value, cap }: { icon: LucideIcon; label: string; value: string; cap?: boolean }) {
+function Stat({ icon: Icon, label, value, cap, hint }: { icon: LucideIcon; label: string; value: string; cap?: boolean; hint?: string }) {
   return (
     <div className="rounded-lg border border-border bg-surface p-3">
       <dt className="flex items-center gap-1 text-xs text-muted">
@@ -28,6 +28,7 @@ function Stat({ icon: Icon, label, value, cap }: { icon: LucideIcon; label: stri
         {label}
       </dt>
       <dd className={`mt-1 text-base font-semibold text-text${cap ? " capitalize" : ""}`}>{value}</dd>
+      {hint && <dd className="text-xs text-muted">{hint}</dd>}
     </div>
   );
 }
@@ -361,9 +362,9 @@ export default function OverviewTab({ trail, recordLoading }: { trail: MapTrail;
       <RouteThumbnail trail={trail} />
 
       <dl className="grid grid-cols-2 gap-2" aria-label="Key stats">
-        {hasLength && <Stat icon={Ruler} label="Distance" value={`${trail.length_miles?.toFixed(1)} mi`} />}
+        {hasLength && <Stat icon={Ruler} label="Listed length" value={`${trail.length_miles?.toFixed(1)} mi`} />}
         {hasGain && <Stat icon={TrendingUp} label="Elevation gain" value={`${Math.round(trail.elevation_gain_ft as number).toLocaleString("en-US")} ft`} />}
-        {est && <Stat icon={Clock} label="Estimated time" value={est} />}
+        {est && <Stat icon={Clock} label="Estimated time" value={est} hint={hasLength ? "from listed length" : undefined} />}
         {trail.surface && <Stat icon={Footprints} label="Surface" value={trail.surface} cap />}
         {trail.dogs && <Stat icon={Dog} label="Dogs" value={trail.dogs} cap />}
         {trail.manager && <Stat icon={Mountain} label="Managed by" value={trail.manager} />}

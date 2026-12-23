@@ -14,7 +14,7 @@ export interface MapLayers {
 
 export const MAP_LAYERS_KEY = "trailblaze_map_layers";
 
-export const DEFAULT_MAP_LAYERS: MapLayers = { base: "map", trails: true, routes: false, crowds: false };
+export const DEFAULT_MAP_LAYERS: MapLayers = { base: "topo", trails: true, routes: false, crowds: false };
 
 export const BASE_ORDER: MapBase[] = ["map", "topo", "satellite"];
 

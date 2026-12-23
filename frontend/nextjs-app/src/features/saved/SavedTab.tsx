@@ -3,14 +3,15 @@
 import { useState } from "react";
 import { Heart } from "lucide-react";
 import TrailComparison from "@/components/TrailComparison";
-import { Button, EmptyState, TrailCard } from "@/components/ui";
+import { Button, EmptyState, ErrorState, TrailCard } from "@/components/ui";
 import { trailRef } from "@/lib/api";
+import { COPY } from "@/lib/copy";
 import { MAX_COMPARE, useAppStore } from "@/store/app";
 import { useFavorites } from "./useFavorites";
 import { useSavedTrails } from "./useSavedTrails";
 
 export default function SavedTab() {
-  const saved = useSavedTrails();
+  const { trails: saved, unresolved, removed, retry } = useSavedTrails();
   const loaded = useAppStore((s) => s.favoritesLoaded);
   const selected = useAppStore((s) => s.selectedTrail);
   const compare = useAppStore((s) => s.compareTrails);
@@ -30,7 +31,20 @@ export default function SavedTab() {
   return (
     <div className="h-full overflow-y-auto">
       <h2 className="px-4 pb-1 pt-3 text-lg font-semibold text-text">Saved</h2>
-      {loaded && rows.length === 0 && (
+      {unresolved.length > 0 && (
+        <ErrorState
+          headingLevel={3}
+          title={COPY.offlineTitle}
+          message={`${unresolved.length === 1 ? "1 saved trail" : `${unresolved.length} saved trails`} can't be shown right now. ${COPY.offlineHint}`}
+          onRetry={retry}
+        />
+      )}
+      {removed.length > 0 && (
+        <p className="px-4 pt-1 text-sm text-muted">
+          {removed.length === 1 ? "1 saved trail is" : `${removed.length} saved trails are`} no longer in the trail database.
+        </p>
+      )}
+      {loaded && rows.length === 0 && unresolved.length === 0 && removed.length === 0 && (
         <EmptyState icon={<Heart />} title="No saved trails yet" text="Tap ♡ on a trail to keep it here." />
       )}
       {rows.length > 0 && (

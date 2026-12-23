@@ -35,5 +35,6 @@ export const COPY = {
   geocodeFailed: "Couldn't look up that place. Check your connection and try again.",
   geocodeNotFound: "Location not found. Try a more specific address.",
   driveFailed: "Couldn't work out that drive-time area. Please try again.",
-  itineraryFailed: "Couldn't build the itinerary. Please try again.",
+  itineraryFailedTitle: "Couldn't build the itinerary",
+  itineraryFailedDetail: "Please try again in a moment.",
 } as const;

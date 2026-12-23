@@ -7,6 +7,7 @@ import ReportProblem from "@/features/feedback/ReportProblem";
 import AppVersion from "@/features/shell/AppVersion";
 import { useIsDesktop } from "@/features/shell/useMediaQuery";
 import { useAuth } from "@/lib/auth";
+import ThemeControl from "./ThemeControl";
 
 const FitnessPanel = dynamic(() => import("./FitnessPanel"), {
   ssr: false,
@@ -34,6 +35,11 @@ export default function MeTab() {
       <Card>
         <h3 className="mb-2 text-base font-semibold text-text">Fitness profile</h3>
         <FitnessPanel />
+      </Card>
+
+      <Card>
+        <h3 className="mb-2 text-base font-semibold text-text">Theme</h3>
+        <ThemeControl />
       </Card>
 
       <Card>

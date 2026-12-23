@@ -39,7 +39,7 @@ export default function DetailPanel() {
   if (!selected && !pending) return null;
 
   return (
-    <div data-testid="detail-panel" className="slide-over absolute inset-0 flex flex-col bg-surface">
+    <div id="detail-panel" tabIndex={-1} data-testid="detail-panel" className="slide-over absolute inset-0 flex flex-col bg-surface">
       {selected ? (
         <TrailDetail
           key={trailRef(selected)}
@@ -65,6 +65,7 @@ export default function DetailPanel() {
           <BackBar onBack={closeTrail} />
           {failure ? (
             <ErrorState
+              headingLevel={2}
               title={failure.kind === "offline" ? COPY.offlineTitle : "Couldn't open that trail"}
               message={failure.message}
               onRetry={() => {
@@ -75,6 +76,7 @@ export default function DetailPanel() {
             />
           ) : missing ? (
             <EmptyState
+              headingLevel={2}
               title="We couldn't find that trail"
               text="The link may be old. Go back to browse all trails."
             />

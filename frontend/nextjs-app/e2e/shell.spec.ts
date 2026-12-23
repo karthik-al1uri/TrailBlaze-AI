@@ -41,9 +41,31 @@ test.describe("app shell @ci", () => {
     await expect(page.getByRole("region", { name: "Map" })).toHaveCount(1);
     await expect(page.getByRole("heading", { level: 1, name: "TrailBlaze" })).toHaveCount(1);
     await expect(page.getByRole("link", { name: "Skip to map" })).toBeAttached();
-    await expect(page.getByRole("link", { name: "Skip to results" })).toBeAttached();
+    await expect(page.getByRole("link", { name: "Skip to content" })).toBeAttached();
     const arbitraryZ = await page.evaluate(() => document.querySelectorAll('[class*="z-["]').length);
     expect(arbitraryZ).toBe(0);
+  });
+
+  test("Skip to content lands on the active tab panel on every tab, and on the detail when it is open", async ({ page }) => {
+    await page.goto("/");
+    for (const tab of ["explore", "saved", "ask", "me"] as const) {
+      await page.getByTestId(`tab-${tab}`).click();
+      const link = page.getByRole("link", { name: "Skip to content" });
+      // The target exists on this tab.
+      const href = (await link.getAttribute("href")) as string;
+      expect(href).toBe(`#app-panel-${tab}`);
+      await expect(page.locator(href)).toHaveCount(1);
+      await link.focus();
+      await page.keyboard.press("Enter");
+      await expect(page.locator(href)).toBeFocused();
+    }
+    await page.goto("/?trail=cotrex:28996873");
+    await expect(page.getByTestId("detail-panel")).toBeVisible();
+    const link = page.getByRole("link", { name: "Skip to content" });
+    await expect(link).toHaveAttribute("href", "#detail-panel");
+    await link.focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("detail-panel")).toBeFocused();
   });
 
   test("tabs switch, update the URL and survive a reload", async ({ page }) => {

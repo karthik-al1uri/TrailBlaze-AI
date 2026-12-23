@@ -96,7 +96,7 @@ test.describe("flows @ci", () => {
     await detailTab(page, "route").click();
     await expect(detailTab(page, "route")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("elevation-profile")).toBeVisible({ timeout: 20_000 });
-    await expect(page.getByTestId("detail-panel-route").getByText("Distance")).toBeVisible();
+    await expect(page.getByTestId("detail-panel-route").getByText("Mapped route", { exact: true })).toBeVisible();
     // The selected trail's segments plus the start and end dots are vector layers on the map.
     await expect.poll(() => lines.count(), { timeout: 20_000 }).toBeGreaterThanOrEqual(3);
     await expectNoSeriousA11y(page);

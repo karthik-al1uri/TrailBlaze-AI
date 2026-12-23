@@ -94,21 +94,23 @@ test.describe("map layers @ci", () => {
     await expect(page.getByRole("button", { name: /dark|theme/i })).toHaveCount(0);
   });
 
-  test("defaults: Map base, Trails on, Routes and Crowds off, no stored value yet", async ({ page }, testInfo) => {
+  test("defaults: Topo base, Trails on, Routes and Crowds off, no stored value yet", async ({ page }, testInfo) => {
     const mobile = isMobile(testInfo);
     const urls = recordRequests(page);
     await open(page);
     expect(await page.evaluate((k) => localStorage.getItem(k), LAYERS_KEY)).toBeNull();
     const scope = await openControls(page, mobile);
     await expect(scope.getByRole("radiogroup", { name: "Base map" })).toBeVisible();
-    await expect(scope.getByRole("radio", { name: "Map" })).toBeChecked();
+    await expect(scope.getByRole("radio", { name: "Topo" })).toBeChecked();
     await expect(scope.getByRole("button", { name: "Trails" })).toHaveAttribute("aria-pressed", "true");
     await expect(scope.getByRole("button", { name: "Routes" })).toHaveAttribute("aria-pressed", "false");
     await expect(scope.getByRole("button", { name: "Crowds" })).toHaveAttribute("aria-pressed", "false");
     await closeControls(page, mobile);
-    expect(urls.some((u) => /tile\.openstreetmap\.org/.test(u))).toBe(true);
+    expect(urls.some((u) => /tile\.opentopomap\.org/.test(u))).toBe(true);
     expect(urls.some((u) => /waymarkedtrails/.test(u))).toBe(false);
-    expect(urls.some((u) => /opentopomap|arcgisonline/.test(u))).toBe(false);
+    expect(urls.some((u) => /tile\.openstreetmap\.org|arcgisonline/.test(u))).toBe(false);
+    expect(await markerCount(page)).toBeGreaterThan(0);
+    await expect(page.locator(".crowd-dot")).toHaveCount(0);
   });
 
   test("the base switch changes the tile host", async ({ page }, testInfo) => {
@@ -192,8 +194,23 @@ test.describe("map layers @ci", () => {
     await page.addInitScript((k) => localStorage.setItem(k, '{"base":"mapbox","trails":"yes"}'), LAYERS_KEY);
     await open(page);
     const scope = await openControls(page, mobile);
-    await expect(scope.getByRole("radio", { name: "Map" })).toBeChecked();
+    await expect(scope.getByRole("radio", { name: "Topo" })).toBeChecked();
     await expect(scope.getByRole("button", { name: "Trails" })).toHaveAttribute("aria-pressed", "true");
+  });
+
+  test("a saved Map choice wins over the Topo default", async ({ page }, testInfo) => {
+    const mobile = isMobile(testInfo);
+    const urls = recordRequests(page);
+    await page.addInitScript(
+      (k) => localStorage.setItem(k, JSON.stringify({ base: "map", trails: true, routes: false, crowds: false })),
+      LAYERS_KEY,
+    );
+    await open(page);
+    const scope = await openControls(page, mobile);
+    await expect(scope.getByRole("radio", { name: "Map" })).toBeChecked();
+    await closeControls(page, mobile);
+    expect(urls.some((u) => /tile\.openstreetmap\.org/.test(u))).toBe(true);
+    expect(urls.some((u) => /opentopomap/.test(u))).toBe(false);
   });
 
   test("radio group: arrow keys move the base map", async ({ page }, testInfo) => {
@@ -405,7 +422,7 @@ test.describe("map accessibility @ci", () => {
       });
 
     await page.keyboard.press("Tab");
-    expect((await active()).label).toBe("Skip to results");
+    expect((await active()).label).toBe("Skip to content");
     await page.keyboard.press("Tab");
     expect((await active()).label).toBe("Skip to map");
     await page.keyboard.press("Tab");

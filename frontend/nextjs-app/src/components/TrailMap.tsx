@@ -41,8 +41,13 @@ function token(name: string, fallback: string): string {
   return getComputedStyle(document.documentElement).getPropertyValue(name).trim() || fallback;
 }
 
+/** Class for a route stroke/dot: CSS colors it from the difficulty token, so it follows a theme change. */
+function routeClass(part: string, d?: string): string {
+  return `route-${part} route-${difficultyKey(d)}`;
+}
+
 function getDiffColor(d?: string) {
-  return token(difficultyVar(d), "#4f5852");
+  return token(difficultyVar(d), "#4f5852"); // light value of the token, used only before styles load
 }
 
 function esc(value: string | undefined | null): string {
@@ -153,7 +158,16 @@ function panelInsets(m: L.Map): { left: number; bottom: number } {
   if (panel) {
     const r = panel.getBoundingClientRect();
     if (window.innerWidth >= 768) left = Math.max(0, r.right - mapEl.left);
-    else bottom = Math.max(0, mapEl.bottom - r.top);
+    else {
+      // Use the sheet's TARGET height for its current snap, not its measured one: right after a trail
+      // opens the sheet is still animating toward "half", and a fit against the in-between height
+      // would draw the route under the finished sheet.
+      const snap = panel.getAttribute("data-snap");
+      const gap = Math.max(0, window.innerHeight - r.bottom); // the bottom nav under the sheet
+      const target =
+        snap === "peek" ? 120 : snap === "half" ? window.innerHeight / 2 : snap === "full" ? window.innerHeight - 48 - gap : r.height;
+      bottom = Math.max(0, mapEl.bottom - (window.innerHeight - gap - target));
+    }
   }
   return { left, bottom };
 }
@@ -258,6 +272,9 @@ export default function TrailMap({
   });
   /** Bounds of the route currently drawn (all segments), for refits. */
   const routeBoundsRef = useRef<L.LatLngBounds | null>(null);
+  /** The user dragged, zoomed or tapped the map since the route was drawn: no automatic refit then. */
+  const userMovedRef = useRef(false);
+  const refitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pinKeyRef = useRef<string | null>(null);
   const selectedRef = useRef<MapTrail | null>(selectedTrail);
   useEffect(() => {
@@ -308,12 +325,19 @@ export default function TrailMap({
       if (icon) keepFocusVisible(m, icon);
     };
     container.addEventListener("focusin", onFocusIn);
+    const onUser = () => {
+      userMovedRef.current = true;
+    };
+    const userEvents = ["pointerdown", "wheel", "keydown", "touchstart"] as const;
+    userEvents.forEach((ev) => container.addEventListener(ev, onUser, { passive: true }));
 
     mapRef.current = m;
     const tiles = tileRefs.current;
     return () => {
       container.removeEventListener("scroll", unscroll);
       container.removeEventListener("focusin", onFocusIn);
+      userEvents.forEach((ev) => container.removeEventListener(ev, onUser));
+      if (refitTimerRef.current) clearTimeout(refitTimerRef.current);
       m.remove();
       mapRef.current = null;
       for (const k of Object.keys(tiles) as MapBase[]) delete tiles[k];
@@ -386,10 +410,10 @@ export default function TrailMap({
 
     const layer = L.geoJSON(geoJsonData, {
       style: {
-        color: token("--color-accent", "#2d6a4f"),
+        // Colors come from the .iso-area class (tokens), so they follow the theme.
+        className: "iso-area",
         weight: 2,
         opacity: 0.8,
-        fillColor: token("--color-accent", "#2d6a4f"),
         fillOpacity: 0.12,
       },
     }).addTo(m);
@@ -502,8 +526,7 @@ export default function TrailMap({
         const base = Math.max(4, Math.round(((t.review_count ?? 1) / maxReviews) * 24));
         const dot = L.circleMarker([t.lat!, t.lng!], {
           radius: base,
-          color: "transparent",
-          fillColor: token("--color-warning", "#875600"),
+          stroke: false,
           fillOpacity: 0.1,
           interactive: false,
           className: "crowd-dot",
@@ -603,9 +626,9 @@ export default function TrailMap({
 
         // Route outline + line, one polyline per segment
         pathLatLngs.forEach((latlngs) => {
-          const outline = L.polyline(latlngs, { color: "white", weight: 8, opacity: 0.6 }).addTo(m);
+          const outline = L.polyline(latlngs, { color: token("--color-surface", "#ffffff"), weight: 8, opacity: 0.6, className: "route-halo" }).addTo(m);
           const line = L.polyline(latlngs, {
-            color, weight: 4, opacity: 0.95,
+            color, weight: 4, opacity: 0.95, className: routeClass("line", routeTrail.difficulty),
             lineCap: "round", lineJoin: "round",
           }).addTo(m);
           routeLayersRef.current.push(outline, line);
@@ -613,13 +636,15 @@ export default function TrailMap({
 
         // Start dot (hollow) on the longest path
         const s = L.circleMarker(longest[0], {
-          radius: 7, color, fillColor: "white", fillOpacity: 1, weight: 3,
+          radius: 7, color, fillColor: token("--color-surface", "#ffffff"), fillOpacity: 1, weight: 3,
+          className: routeClass("start", routeTrail.difficulty),
         }).addTo(m);
         routeLayersRef.current.push(s);
         // End dot (filled)
         if (longest.length > 1) {
           const e = L.circleMarker(longest[longest.length - 1], {
-            radius: 7, color: "white", fillColor: color, fillOpacity: 1, weight: 3,
+            radius: 7, color: token("--color-surface", "#ffffff"), fillColor: color, fillOpacity: 1, weight: 3,
+            className: routeClass("end", routeTrail.difficulty),
           }).addTo(m);
           routeLayersRef.current.push(e);
         }
@@ -628,6 +653,12 @@ export default function TrailMap({
         const bounds = L.latLngBounds(pathLatLngs.flat());
         routeBoundsRef.current = bounds;
         fitClearOfPanel(m, bounds);
+        // Safety net: once the sheet has finished moving, fit again unless the user has moved the map.
+        userMovedRef.current = false;
+        if (refitTimerRef.current) clearTimeout(refitTimerRef.current);
+        refitTimerRef.current = setTimeout(() => {
+          if (!userMovedRef.current && routeBoundsRef.current === bounds) fitClearOfPanel(m, bounds);
+        }, 260);
 
         // Trailheads
         data.trailheads.forEach((th) => {
@@ -636,10 +667,10 @@ export default function TrailMap({
               className: "",
               iconSize: [22, 22],
               iconAnchor: [11, 11],
-              html: `<div style="width:22px;height:22px;border-radius:50%;background:#1e40af;border:2px solid white;box-shadow:0 2px 6px rgba(0,0,0,0.3);display:flex;align-items:center;justify-content:center;font-size:10px;color:white;font-weight:700;">P</div>`,
+              html: `<div style="width:22px;height:22px;border-radius:50%;background:var(--color-accent);border:2px solid var(--color-surface);box-shadow:var(--shadow-1);display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--color-on-accent);font-weight:600;">P</div>`,
             }),
           })
-            .bindPopup(`<b>${th.name}</b><br/><span style="font-size:11px;color:#64748b;">Trailhead / Parking</span>`, { closeButton: false })
+            .bindPopup(`<b>${esc(th.name)}</b><br/><span style="font-size:12px;color:var(--color-muted);">Trailhead / Parking</span>`, { closeButton: false })
             .addTo(m);
           routeLayersRef.current.push(thm);
         });
@@ -692,8 +723,8 @@ export default function TrailMap({
             const latlngs: [number, number][] = p.map(
               (c) => [c[1], c[0]] as [number, number]
             );
-            const outline = L.polyline(latlngs, { color: "white", weight: 7, opacity: 0.5 }).addTo(m);
-            const line = L.polyline(latlngs, { color, weight: 4, opacity: 0.9 }).addTo(m);
+            const outline = L.polyline(latlngs, { color: token("--color-surface", "#ffffff"), weight: 7, opacity: 0.5, className: "route-halo" }).addTo(m);
+            const line = L.polyline(latlngs, { color, weight: 4, opacity: 0.9, className: routeClass("line", ref?.difficulty) }).addTo(m);
             routeLayersRef.current.push(outline, line);
             latlngs.forEach((ll) => { bounds.extend(ll); hasBounds = true; });
           });

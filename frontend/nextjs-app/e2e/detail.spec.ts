@@ -254,7 +254,7 @@ test.describe("trail detail: Overview", () => {
       expect(text).not.toMatch(/(^|\s)-\d+\s*(min|hr)/);
     }
     await tab(page, "overview").click();
-    const est = page.getByTestId("detail-panel-overview").getByText("Estimated time").locator("xpath=following-sibling::dd");
+    const est = page.getByTestId("detail-panel-overview").getByText("Estimated time").locator("xpath=following-sibling::dd[1]");
     await expect(est).toBeVisible();
     expect((await est.innerText()).trim().startsWith("-")).toBe(false);
   });
@@ -283,7 +283,7 @@ test.describe("trail detail: Route", () => {
     expect(last).toBeLessThanOrEqual(4.0);
     // 11 mapped segments: the gaps between them are shown as breaks.
     expect(await page.getByTestId("elevation-break").count()).toBeGreaterThanOrEqual(2);
-    await expect(page.getByTestId("detail-panel-route").getByText("Distance").locator("xpath=following-sibling::dd")).toContainText("4.0 mi");
+    await expect(page.getByTestId("detail-panel-route").getByText("Mapped route", { exact: true }).locator("xpath=following-sibling::dd[1]")).toContainText("4.0 mi");
 
     const downloadPromise = page.waitForEvent("download");
     await page.getByTestId("gpx-download").click();

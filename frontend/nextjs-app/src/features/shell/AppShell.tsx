@@ -2,6 +2,7 @@
 
 import { useEffect, type MouseEvent } from "react";
 import { SignInSheet, ToastProvider } from "@/components/ui";
+import { useIsClient } from "@/components/ui/useIsClient";
 import { warmupAssistant } from "@/lib/api";
 import { installClientErrorHandlers } from "@/lib/clientErrors";
 import { useTrailsLoader } from "@/features/explore/useTrails";
@@ -30,6 +31,9 @@ export default function AppShell() {
   useFavoritesSync();
   useDeepLink();
   const isDesktop = useIsDesktop();
+  const activeTab = useAppStore((s) => s.activeTab);
+  const hasDetail = useAppStore((s) => !!s.selectedTrail || !!s.detailPending);
+  const hydrated = useIsClient();
 
   useEffect(() => {
     installClientErrorHandlers();
@@ -40,12 +44,13 @@ export default function AppShell() {
     void warmupAssistant();
   }, []);
 
-  function skipToResults(e: MouseEvent) {
+  // The target is the open trail detail, else the active tab's panel.
+  const contentId = hasDetail ? "detail-panel" : `app-panel-${activeTab}`;
+
+  function skipToContent(e: MouseEvent) {
     e.preventDefault();
     const s = useAppStore.getState();
-    if (s.activeTab !== "explore") s.setActiveTab("explore");
-    if (s.selectedTrail || s.detailPending) s.closeTrail();
-    focusId("results");
+    focusId(s.selectedTrail || s.detailPending ? "detail-panel" : `app-panel-${s.activeTab}`);
   }
 
   return (
@@ -54,8 +59,8 @@ export default function AppShell() {
         className="relative h-dvh w-full overflow-hidden bg-bg text-text"
         style={{ "--sheet-bottom": NAV_HEIGHT } as React.CSSProperties}
       >
-        <a href="#results" onClick={skipToResults} className={SKIP}>
-          Skip to results
+        <a href={`#${contentId}`} onClick={skipToContent} className={SKIP}>
+          Skip to content
         </a>
         <a
           href="#map"
@@ -85,7 +90,8 @@ export default function AppShell() {
           <AppPanel isDesktop={isDesktop} />
         </main>
 
-        {!isDesktop && <BottomNav />}
+        {/* Before hydration the hook reports mobile, so on first paint CSS (md:hidden) picks the nav; after it, only the matching one is rendered. */}
+        {(!hydrated || !isDesktop) && <BottomNav />}
         <SignInSheet />
       </div>
     </ToastProvider>

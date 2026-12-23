@@ -203,4 +203,72 @@ test.describe("@shots screenshots", () => {
     await page.waitForTimeout(300);
     await shot("24", "map-marker-focus");
   });
+  // Dark mode (phase 8): Explore, detail, Ask, Me and the Layers sheet, with the forced attribute.
+  test("dark mode", async ({ page }, testInfo) => {
+    const project = testInfo.project.name;
+    const isMobile = project === "mobile";
+    const dir = shotsDir as string;
+    fs.mkdirSync(dir, { recursive: true });
+    const shot = (nn: string, name: string) =>
+      page.screenshot({ path: path.join(dir, `${project}-dark-${nn}-${name}.png`) });
+
+    await page.addInitScript(() => localStorage.setItem("trailblaze_theme", "dark"));
+    await stubTiles(page);
+    await mockAi(page);
+    await page.route("**/api/chat", (route) =>
+      route.fulfill({
+        status: 200,
+        contentType: "application/json",
+        body: JSON.stringify({
+          answer: "Try **Mesa Trail** for an easy walk with **flat footing** and big views.\n\n- Start early\n- Bring water",
+          session_id: "dark-shots",
+          trails_referenced: [],
+        }),
+      }),
+    );
+    await page.goto("/");
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
+    await expect(page.getByTestId("trail-card").first()).toBeAttached({ timeout: 30_000 });
+    await expect(page.locator(".leaflet-marker-icon").first()).toBeAttached({ timeout: 30_000 });
+    if (isMobile) {
+      await page.getByTestId("sheet-handle").click();
+      await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "half");
+    }
+    await page.waitForTimeout(800);
+    await shot("01", "explore");
+
+    await page.goto("/?trail=cotrex:28996873");
+    await expect(page.getByTestId("trail-detail")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("ai-summary")).toContainText("mocked");
+    await page.waitForTimeout(1500);
+    await shot("02", "detail");
+    if (isMobile) {
+      await page.getByTestId("sheet-handle").click();
+      await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "full");
+    }
+    await page.getByTestId("detail-tab-route").click();
+    await expect(page.getByTestId("elevation-profile")).toBeVisible({ timeout: 20_000 });
+    await page.waitForTimeout(1500);
+    await shot("03", "detail-route");
+
+    await page.goto("/?tab=ask");
+    await page.getByTestId("chat-input").fill("An easy hike?");
+    await page.getByTestId("chat-send").click();
+    await expect(page.getByTestId("chat-message")).toHaveCount(3);
+    await page.waitForTimeout(500);
+    await shot("04", "ask");
+
+    await page.goto("/?tab=me");
+    await expect(page.getByTestId("report-problem")).toBeVisible();
+    await page.waitForTimeout(500);
+    await shot("05", "me");
+
+    if (isMobile) {
+      await page.goto("/");
+      await page.getByTestId("layers-button").click();
+      await expect(page.getByTestId("layers-sheet")).toBeVisible();
+      await page.waitForTimeout(500);
+      await shot("06", "layers-sheet");
+    }
+  });
 });
