@@ -1,0 +1,54 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1418" height="530" viewBox="0 0 1418 530" font-family="'Helvetica Neue', Helvetica, Arial, sans-serif" role="img" aria-label="accounts-and-access">
+<defs><marker id="h" viewBox="0 0 9 7" refX="9" refY="3.5" markerWidth="9" markerHeight="7" markerUnits="userSpaceOnUse" orient="auto"><path d="M0,0 L9,3.5 L0,7 z" fill="#000"/></marker></defs>
+<rect x="0" y="0" width="1418" height="530" fill="#fff"/>
+<rect x="40" y="30" width="1338" height="156" fill="none" stroke="#000" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="52" y="58" font-size="20" font-weight="700">Part A: Sign-in</text>
+<rect x="64" y="78" width="270" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="199.0" y="117.0" font-size="18" font-weight="700" text-anchor="middle">Google sign-in</text>
+<text x="199.0" y="135.0" font-size="13" text-anchor="middle" fill="#222">popup, Google accounts only</text>
+<rect x="404" y="78" width="270" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="539.0" y="108.0" font-size="18" font-weight="700" text-anchor="middle">ID token</text>
+<text x="539.0" y="126.0" font-size="13" text-anchor="middle" fill="#222">issued at sign-in,</text>
+<text x="539.0" y="144.0" font-size="13" text-anchor="middle" fill="#222">sent with each request</text>
+<rect x="744" y="78" width="270" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="879.0" y="108.0" font-size="18" font-weight="700" text-anchor="middle">Token check</text>
+<text x="879.0" y="126.0" font-size="13" text-anchor="middle" fill="#222">backend verifies signature,</text>
+<text x="879.0" y="144.0" font-size="13" text-anchor="middle" fill="#222">audience, issuer, provider</text>
+<rect x="1084" y="78" width="270" height="84" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="1219.0" y="108.0" font-size="18" font-weight="700" text-anchor="middle">User record</text>
+<text x="1219.0" y="126.0" font-size="13" text-anchor="middle" fill="#222">created on first sign-in;</text>
+<text x="1219.0" y="144.0" font-size="13" text-anchor="middle" fill="#222">AI access off by default</text>
+<path d="M334,120 L404,120" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<path d="M674,120 L744,120" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<path d="M1014,120 L1084,120" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<rect x="40" y="260" width="1338" height="202" fill="none" stroke="#000" stroke-width="1.5" stroke-dasharray="7 5"/>
+<text x="52" y="288" font-size="20" font-weight="700">Part B: Access levels</text>
+<rect x="64" y="308" width="270" height="130" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="199.0" y="352.0" font-size="18" font-weight="700" text-anchor="middle">Open</text>
+<text x="199.0" y="370.0" font-size="13" text-anchor="middle" fill="#222">Browse and search trails</text>
+<text x="199.0" y="388.0" font-size="13" text-anchor="middle" fill="#222">Trail details</text>
+<text x="199.0" y="406.0" font-size="13" text-anchor="middle" fill="#222">Report a problem</text>
+<rect x="404" y="308" width="270" height="130" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="539.0" y="352.0" font-size="18" font-weight="700" text-anchor="middle">Signed in</text>
+<text x="539.0" y="370.0" font-size="13" text-anchor="middle" fill="#222">Reviews, condition reports</text>
+<text x="539.0" y="388.0" font-size="13" text-anchor="middle" fill="#222">AI answer feedback</text>
+<text x="539.0" y="406.0" font-size="13" text-anchor="middle" fill="#222">Request AI access</text>
+<rect x="744" y="308" width="270" height="130" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="879.0" y="352.0" font-size="18" font-weight="700" text-anchor="middle">AI enabled</text>
+<text x="879.0" y="370.0" font-size="13" text-anchor="middle" fill="#222">Ask AI</text>
+<text x="879.0" y="388.0" font-size="13" text-anchor="middle" fill="#222">Itinerary builder</text>
+<text x="879.0" y="406.0" font-size="13" text-anchor="middle" fill="#222">Set by the admin</text>
+<rect x="1084" y="308" width="270" height="130" rx="6" fill="#fff" stroke="#000" stroke-width="1.5"/>
+<text x="1219.0" y="352.0" font-size="18" font-weight="700" text-anchor="middle">Admin</text>
+<text x="1219.0" y="370.0" font-size="13" text-anchor="middle" fill="#222">Dashboard</text>
+<text x="1219.0" y="388.0" font-size="13" text-anchor="middle" fill="#222">Verified email on</text>
+<text x="1219.0" y="406.0" font-size="13" text-anchor="middle" fill="#222">the admin allowlist</text>
+<path d="M334,373 L404,373" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<text x="369.0" y="365" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">sign in</text>
+<path d="M674,373 L744,373" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<text x="709.0" y="347" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">admin</text>
+<text x="709.0" y="365" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">enables</text>
+<path d="M879,162 L879,225 L539,225 L539,308" fill="none" stroke="#000" stroke-width="1.5" marker-end="url(#h)"/>
+<text x="709.0" y="218" font-size="13" text-anchor="middle" fill="#000" stroke="#fff" stroke-width="4" paint-order="stroke">valid token</text>
+<text x="40" y="502" font-size="20" font-family="'Times New Roman', Times, Georgia, serif">Figure 3: Accounts and access. A verified Google token identifies the user; four levels control what each person can do.</text>
+</svg>
