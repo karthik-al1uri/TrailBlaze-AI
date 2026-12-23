@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import L from "leaflet";
 import "leaflet.markercluster";
 import { Loader2 } from "lucide-react";
@@ -14,6 +15,10 @@ import {
 import { COPY } from "@/lib/copy";
 import { difficultyKey } from "@/features/explore/filters";
 import { loadGeometry } from "@/features/trail/geometry";
+import { BASE_LAYERS, BASE_ORDER, ROUTES_TILE_URL, type MapBase, type MapLayers } from "@/features/map/layers";
+import MapAttribution from "@/features/map/MapAttribution";
+import MapControls from "@/features/map/MapControls";
+import { useIsDesktop } from "@/features/shell/useMediaQuery";
 
 const CO_CENTER: [number, number] = [39.55, -105.78];
 const CO_ZOOM = 7;
@@ -139,7 +144,8 @@ function tooltipHtml(trail: MapTrail): string {
  * Fit bounds so the route is not hidden by the app panel: on desktop the 400px panel covers the
  * left edge, on mobile the bottom sheet covers the bottom. Measured from the panel itself.
  */
-function fitClearOfPanel(m: L.Map, bounds: L.LatLngBounds) {
+/** Pixels of the map covered by the app panel (left, desktop) or the bottom sheet (bottom, mobile). */
+function panelInsets(m: L.Map): { left: number; bottom: number } {
   const panel = document.querySelector('[data-testid="app-panel"]');
   const mapEl = m.getContainer().getBoundingClientRect();
   let left = 0;
@@ -149,6 +155,41 @@ function fitClearOfPanel(m: L.Map, bounds: L.LatLngBounds) {
     if (window.innerWidth >= 768) left = Math.max(0, r.right - mapEl.left);
     else bottom = Math.max(0, mapEl.bottom - r.top);
   }
+  return { left, bottom };
+}
+
+/**
+ * Leaflet pans a focused marker into the whole map, which can be under the panel, the sheet or the
+ * controls, and the browser also scrolls the clipped container to reveal it. Both are undone here:
+ * the container never scrolls, and the focused marker is panned (no animation, so the path is
+ * predictable) into the part of the map that is actually visible.
+ */
+function keepFocusVisible(m: L.Map, icon: HTMLElement) {
+  const c = m.getContainer();
+  c.scrollLeft = 0;
+  c.scrollTop = 0;
+  const { left, bottom } = panelInsets(m);
+  const mapEl = c.getBoundingClientRect();
+  const r = icon.getBoundingClientRect();
+  const pad = 8;
+  const minX = mapEl.left + left + pad;
+  const maxX = mapEl.right - 64; // zoom and layer controls on the right
+  const minY = mapEl.top + 64; // layer bar / Layers button on top
+  const maxY = mapEl.bottom - bottom - 64; // count pill and attribution
+  let dx = 0;
+  let dy = 0;
+  if (r.left < minX) dx = r.left - minX;
+  else if (r.right > maxX) dx = r.right - maxX;
+  if (r.top < minY) dy = r.top - minY;
+  else if (r.bottom > maxY) dy = r.bottom - maxY;
+  if (dx || dy) m.panBy([dx, dy], { animate: false });
+}
+
+// Leaflet's own focus pan ignores the panel and the controls; keepFocusVisible replaces it.
+(L.Marker.prototype as unknown as { _panOnFocus: () => void })._panOnFocus = () => {};
+
+function fitClearOfPanel(m: L.Map, bounds: L.LatLngBounds) {
+  const { left, bottom } = panelInsets(m);
   m.fitBounds(bounds, {
     paddingTopLeft: [left + 32, 48],
     paddingBottomRight: [32, bottom + 32],
@@ -174,6 +215,8 @@ interface TrailMapProps {
   isochronePolygon?: { type: string; coordinates: number[][][] } | null;
   /** The polygon is a distance circle, not a real drive-time area. */
   approximateArea?: boolean;
+  /** Which base map and overlays are on (the switches live in the layer bar, in the store). */
+  layers: MapLayers;
 }
 
 export default function TrailMap({
@@ -188,6 +231,7 @@ export default function TrailMap({
   routeFitNonce = 0,
   isochronePolygon = null,
   approximateArea = false,
+  layers,
 }: TrailMapProps) {
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
@@ -199,7 +243,15 @@ export default function TrailMap({
   const markerCacheRef = useRef<WeakMap<MapTrail, L.Marker>>(new WeakMap());
   const heatRef = useRef<L.LayerGroup | null>(null);
   const handlersRef = useRef({ onTrailClick, onAreaSelect });
-  const layerControlRef = useRef<L.Control.Layers | null>(null);
+  const tileRefs = useRef<Partial<Record<MapBase, L.TileLayer>>>({});
+  const routesRef = useRef<L.TileLayer | null>(null);
+  const layersRef = useRef(layers);
+  useEffect(() => {
+    layersRef.current = layers;
+  });
+  const isDesktop = useIsDesktop();
+  /** The element inside Leaflet's top-right corner that the layer bar renders into. */
+  const [controlsHost, setControlsHost] = useState<HTMLElement | null>(null);
   const isoLayerRef = useRef<L.GeoJSON | null>(null);
   useEffect(() => {
     handlersRef.current = { onTrailClick, onAreaSelect };
@@ -216,7 +268,6 @@ export default function TrailMap({
   const selectedLng = selectedTrail?.lng;
   const [loading, setLoading] = useState(false);
   const [routeNotice, setRouteNotice] = useState<string | null>(null);
-  const [mapAttribution, setMapAttribution] = useState("© OpenTopoMap contributors");
 
   // Initialize map
   useEffect(() => {
@@ -224,106 +275,88 @@ export default function TrailMap({
     const m = L.map(mapContainer.current, {
       center: CO_CENTER,
       zoom: CO_ZOOM,
-      zoomControl: false, // added top-right below: the left edge belongs to the panel
+      zoomControl: false, // added below, after the layer bar
+      attributionControl: false, // credits are our own readable strip (MapAttribution)
       scrollWheelZoom: true,
       zoomAnimation: true,
       markerZoomAnimation: true,
     });
-    // Base layers — Topo is default
-    const streetLayer = L.tileLayer(
-      "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png",
-      { attribution: "© OpenStreetMap contributors", maxZoom: 19 }
-    );
-    const topoLayer = L.tileLayer(
-      "https://{s}.tile.opentopomap.org/{z}/{x}/{y}.png",
-      { attribution: "© OpenTopoMap contributors", maxZoom: 17 }
-    );
-    topoLayer.addTo(m); // DEFAULT layer
-    const satelliteLayer = L.tileLayer(
-      "https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}",
-      { attribution: "© ESRI World Imagery", maxZoom: 19 }
-    );
-    const usgsTopo = L.tileLayer(
-      "https://basemap.nationalmap.gov/arcgis/rest/services/USGSTopo/MapServer/tile/{z}/{y}/{x}",
-      { attribution: "© USGS National Map", maxZoom: 16 }
-    );
 
-    // Optional Mapbox GL JS satellite layer (only when token is set)
-    const mapboxToken = process.env.NEXT_PUBLIC_MAPBOX_TOKEN;
-    const mapboxLayer = mapboxToken
-      ? L.tileLayer(
-          `https://api.mapbox.com/styles/v1/mapbox/satellite-streets-v12/tiles/{z}/{x}/{y}@2x?access_token=${mapboxToken}`,
-          {
-            attribution: "© Mapbox © OpenStreetMap",
-            maxZoom: 22,
-            tileSize: 512,
-            zoomOffset: -1,
-          }
-        )
-      : null;
-
-    // Overlay — hiking routes
-    const hikingRoutes = L.tileLayer(
-      "https://tile.waymarkedtrails.org/hiking/{z}/{x}/{y}.png",
-      { attribution: "© WaymarkedTrails", opacity: 0.7 }
-    );
-    hikingRoutes.addTo(m); // ON by default
-
-    // 3D Terrain — hillshade overlay from Stamen/Stadia
-    const terrainHillshade = L.tileLayer(
-      "https://tiles.stadiamaps.com/tiles/stamen_terrain/{z}/{x}/{y}{r}.png",
-      { attribution: "© Stadia Maps / Stamen", opacity: 0.5, maxZoom: 18 }
-    );
-
-    // Fire Risk — NIFC Active Fire Perimeters WMS
-    const fireRisk = (L.tileLayer as unknown as { wms: typeof L.tileLayer.wms }).wms(
-      "https://services3.arcgis.com/T4QMspbfLg3qTGWY/arcgis/rest/services/NIFC_Perimeters_YearToDate/FeatureServer/0/query",
-      {
-        layers: "0",
-        format: "image/png",
-        transparent: true,
-        attribution: "© NIFC",
-        opacity: 0.6,
-      }
-    );
-
-    // Avalanche Zones — CAIC avalanche forecast zones overlay
-    const avalancheZones = L.tileLayer(
-      "https://tiles.stadiamaps.com/tiles/stamen_toner_lines/{z}/{x}/{y}{r}.png",
-      { attribution: "© Stadia Maps", opacity: 0.3, maxZoom: 18 }
-    );
-
-    // Layer control (Trail Pins overlay added later when cluster is created)
-    const baseLayers: Record<string, L.TileLayer> = {
-      "Street": streetLayer,
-      "Topo": topoLayer,
-      "Satellite": satelliteLayer,
-      "USGS Topo": usgsTopo,
-    };
-    if (mapboxLayer) {
-      baseLayers["Mapbox Satellite"] = mapboxLayer;
-    }
-    const lc = L.control.layers(
-      baseLayers,
-      {
-        "Hiking Routes": hikingRoutes,
-        "3D Terrain": terrainHillshade,
-        "🔥 Fire Risk": fireRisk,
-        "🏔️ Avalanche Zones": avalancheZones,
-      },
-      { position: "topright", collapsed: window.innerWidth < 768 }
-    ).addTo(m);
-    layerControlRef.current = lc;
+    // Top-right corner: our layer bar first, then Leaflet's zoom buttons (restyled to 44px in globals.css).
+    const bar = new L.Control({ position: "topright" });
+    const host = L.DomUtil.create("div", "trail-map-controls");
+    bar.onAdd = () => host;
+    bar.addTo(m);
     L.control.zoom({ position: "topright" }).addTo(m);
+    L.DomEvent.disableClickPropagation(host);
+    L.DomEvent.disableScrollPropagation(host);
+    // Leaflet pans and zooms on arrow, + and - keys anywhere inside the map; keys typed in the bar are the bar's.
+    host.addEventListener("keydown", (e) => e.stopPropagation());
+    // Controls come before the markers in the DOM, so Tab goes map, layer bar, zoom, then markers.
+    const corner = m.getContainer().querySelector(".leaflet-control-container");
+    if (corner) m.getContainer().insertBefore(corner, m.getContainer().firstChild);
+    setControlsHost(host);
 
-    // Dynamic attribution
-    m.on("baselayerchange", (e: L.LayersControlEvent) => {
-      setMapAttribution((e.layer as L.TileLayer | undefined)?.options?.attribution || "");
-    });
+    const container = m.getContainer();
+    const unscroll = () => {
+      container.scrollLeft = 0;
+      container.scrollTop = 0;
+    };
+    container.addEventListener("scroll", unscroll);
+    const onFocusIn = (e: FocusEvent) => {
+      const icon = (e.target as HTMLElement).closest<HTMLElement>(".leaflet-marker-icon");
+      if (icon) keepFocusVisible(m, icon);
+    };
+    container.addEventListener("focusin", onFocusIn);
 
     mapRef.current = m;
-    return () => { m.remove(); mapRef.current = null; layerControlRef.current = null; };
+    const tiles = tileRefs.current;
+    return () => {
+      container.removeEventListener("scroll", unscroll);
+      container.removeEventListener("focusin", onFocusIn);
+      m.remove();
+      mapRef.current = null;
+      for (const k of Object.keys(tiles) as MapBase[]) delete tiles[k];
+      routesRef.current = null;
+      setControlsHost(null);
+    };
   }, []);
+
+  // Base map: one tile layer on the map at a time, created on first use.
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m) return;
+    for (const id of BASE_ORDER) {
+      const l = tileRefs.current[id];
+      if (id !== layers.base && l && m.hasLayer(l)) m.removeLayer(l);
+    }
+    let layer = tileRefs.current[layers.base];
+    if (!layer) {
+      const def = BASE_LAYERS[layers.base];
+      layer = L.tileLayer(def.url, {
+        maxZoom: def.maxZoom,
+        maxNativeZoom: def.maxNativeZoom,
+        ...(def.subdomains !== undefined ? { subdomains: def.subdomains } : {}),
+      });
+      tileRefs.current[layers.base] = layer;
+    }
+    if (!m.hasLayer(layer)) {
+      layer.addTo(m);
+      layer.bringToBack();
+    }
+  }, [layers.base]);
+
+  // Routes overlay: Waymarked Trails hiking routes.
+  useEffect(() => {
+    const m = mapRef.current;
+    if (!m) return;
+    if (layers.routes) {
+      routesRef.current ??= L.tileLayer(ROUTES_TILE_URL, { opacity: 0.7, maxNativeZoom: 18, maxZoom: 19 });
+      if (!m.hasLayer(routesRef.current)) routesRef.current.addTo(m);
+    } else if (routesRef.current && m.hasLayer(routesRef.current)) {
+      m.removeLayer(routesRef.current);
+    }
+  }, [layers.routes]);
 
   // Respond to mapBounds prop changes (region zoom)
   useEffect(() => {
@@ -391,15 +424,31 @@ export default function TrailMap({
       if (seen.size > 0) handlersRef.current.onAreaSelect?.([...seen]);
     };
     cluster.on("clusterclick clusterkeypress", onCluster as L.LeafletEventHandlerFn);
-    m.addLayer(cluster);
     clusterRef.current = cluster;
-    layerControlRef.current?.addOverlay(cluster, "Trail Pins");
     return () => {
       // The map itself is removed by its own cleanup; just forget the layers (strict mode re-runs effects).
       clusterRef.current = null;
       heatRef.current = null;
     };
   }, []);
+
+  // Trails overlay: the cluster layer is on the map or not.
+  useEffect(() => {
+    const m = mapRef.current;
+    const cluster = clusterRef.current;
+    if (!m || !cluster) return;
+    if (layers.trails && !m.hasLayer(cluster)) m.addLayer(cluster);
+    if (!layers.trails && m.hasLayer(cluster)) m.removeLayer(cluster);
+  }, [layers.trails]);
+
+  // Crowds overlay: shown or hidden without rebuilding it.
+  useEffect(() => {
+    const m = mapRef.current;
+    const heat = heatRef.current;
+    if (!m || !heat) return;
+    if (layers.crowds && !m.hasLayer(heat)) m.addLayer(heat);
+    if (!layers.crowds && m.hasLayer(heat)) m.removeLayer(heat);
+  }, [layers.crowds]);
 
   // Fill it from the filtered list.
   useEffect(() => {
@@ -427,6 +476,13 @@ export default function TrailMap({
         mk.on("add", () => mk.getElement()?.setAttribute("aria-label", name));
         mk.bindTooltip(() => tooltipHtml(trail), { direction: "top", offset: [0, -34], className: "trail-tooltip", sticky: false });
         mk.on("click", () => handlersRef.current.onTrailClick?.(trail));
+        // Leaflet turns Enter on a marker into a "keypress" event only, never a click: open the trail ourselves.
+        mk.on("keypress", (e) => {
+          const key = (e as L.LeafletKeyboardEvent).originalEvent;
+          if (key.key !== "Enter" && key.key !== " ") return;
+          key.preventDefault();
+          handlersRef.current.onTrailClick?.(trail);
+        });
         markerCacheRef.current.set(trail, mk);
       }
       trailByMarkerRef.current.set(marker, trail);
@@ -435,31 +491,40 @@ export default function TrailMap({
     cluster.addLayers(markers);
 
     // Estimated crowds overlay (canvas circles sized by review_count)
-    const lc = layerControlRef.current;
-    const wasOn = heatRef.current ? m.hasLayer(heatRef.current) : false;
     if (heatRef.current) {
-      lc?.removeLayer(heatRef.current);
       m.removeLayer(heatRef.current);
       heatRef.current = null;
     }
     const heatTrails = trails.filter((t) => t.lat && t.lng && (t.review_count ?? 0) > 0);
     if (heatTrails.length > 0) {
       const maxReviews = Math.max(...heatTrails.map((t) => t.review_count ?? 1), 1);
-      const heat = L.layerGroup(
-        heatTrails.map((t) => {
-          const r = Math.max(6, Math.round(((t.review_count ?? 1) / maxReviews) * 28));
-          return L.circleMarker([t.lat!, t.lng!], {
-            radius: r,
-            color: "transparent",
-            fillColor: token("--color-warning", "#875600"),
-            fillOpacity: 0.25,
-            interactive: false,
-          });
-        })
-      );
+      const dots = heatTrails.map((t) => {
+        const base = Math.max(4, Math.round(((t.review_count ?? 1) / maxReviews) * 24));
+        const dot = L.circleMarker([t.lat!, t.lng!], {
+          radius: base,
+          color: "transparent",
+          fillColor: token("--color-warning", "#875600"),
+          fillOpacity: 0.1,
+          interactive: false,
+          className: "crowd-dot",
+        });
+        return { dot, base };
+      });
+      // Small at the state view so thousands of dots do not merge into one blob; full size once zoomed in.
+      const scale = () => {
+        const z = m.getZoom();
+        const f = z <= 8 ? 0.35 : z <= 10 ? 0.65 : 1;
+        for (const { dot, base } of dots) dot.setRadius(Math.max(3, Math.round(base * f)));
+      };
+      const heat = L.layerGroup(dots.map((d) => d.dot));
+      scale();
+      heat.on("add", () => {
+        scale();
+        m.on("zoomend", scale);
+      });
+      heat.on("remove", () => m.off("zoomend", scale));
       heatRef.current = heat;
-      lc?.addOverlay(heat, "Crowd Density");
-      if (wasOn) m.addLayer(heat);
+      if (layersRef.current.crowds) m.addLayer(heat);
     }
   }, [trails]);
 
@@ -478,13 +543,16 @@ export default function TrailMap({
     }
 
     if (selectedKey && selectedLat && selectedLng) {
+      const pinName = `${selectedRef.current?.name ?? "Trail"}, selected`;
       const pin = L.marker([selectedLat, selectedLng], {
         icon: makeSelectedIcon(),
         zIndexOffset: 2000,
-        // Leaflet puts title and alt on the marker element: its accessible name.
-        title: `${selectedRef.current?.name ?? "Trail"}, selected`,
-        alt: `${selectedRef.current?.name ?? "Trail"}, selected`,
-      }).addTo(m);
+        title: pinName,
+        alt: pinName,
+      });
+      // divIcons have no alt text, so the name goes on the element as well as the title.
+      pin.on("add", () => pin.getElement()?.setAttribute("aria-label", pinName));
+      pin.addTo(m);
       selectedPinRef.current = pin;
 
       // Pan to the selected trail, unless its route is already framed.
@@ -639,12 +707,24 @@ export default function TrailMap({
   return (
     <div className="relative w-full h-full flex flex-col">
       {/* isolate: Leaflet's own z-indexes (400+) stay inside, so the overlays below can sit above the markers at z-map-controls. */}
-      <div ref={mapContainer} className="w-full flex-1 isolate" />
-      <p className="absolute left-2 top-2 max-w-[60%] rounded-sm bg-surface/90 px-2 text-xs text-muted select-none md:static md:max-w-none md:rounded-none md:bg-transparent md:px-2 md:text-right">
-        Map tiles: {mapAttribution}
-      </p>
-      {/* Bottom-right, clear of the top-right map controls and above the mobile sheet. */}
-      <div className="absolute bottom-8 right-3 z-map-controls flex flex-col items-end gap-2 max-md:bottom-48">
+      <div
+        ref={mapContainer}
+        role="group"
+        aria-label="Trail map"
+        tabIndex={0}
+        data-testid="trail-map"
+        className="w-full flex-1 isolate"
+      />
+      {controlsHost && createPortal(<MapControls />, controlsHost)}
+      {/* Mobile: top-left, clear of the top-right controls and of the sheet and nav at the bottom. */}
+      {!isDesktop && (
+        <MapAttribution
+          layers={layers}
+          className="absolute left-2 top-1 z-map-controls max-w-[calc(100%-4.5rem)] rounded-sm bg-surface px-2 py-0.5 text-xs text-muted shadow-1"
+        />
+      )}
+      {/* Bottom-right column, clear of the 400px panel on desktop and of the top-right controls. */}
+      <div className="absolute bottom-0 right-0 z-map-controls flex max-w-full flex-col items-end gap-2 p-2 md:max-w-[min(36rem,calc(100%-26.5rem))] max-md:bottom-48 max-md:pr-3">
         {loading && (
           <div role="status" className="flex items-center gap-2 rounded-sm bg-surface px-3 py-2 shadow-1">
             <Loader2 className="size-4 animate-spin text-accent motion-essential" aria-hidden="true" />
@@ -673,7 +753,9 @@ export default function TrailMap({
         )}
         <div className="rounded-sm bg-surface px-3 py-1.5 shadow-1">
           <span role="status" data-testid="map-count" className="text-xs text-muted">
-            {trailsError && trails.length === 0
+            {!layers.trails
+              ? "Trail pins hidden"
+              : trailsError && trails.length === 0
               ? trailsError === "offline"
                 ? COPY.offlineTitle
                 : COPY.trailListLoadFailedTitle
@@ -682,6 +764,9 @@ export default function TrailMap({
                 : `${trails.length.toLocaleString()} trails on map`}
           </span>
         </div>
+        {isDesktop && (
+          <MapAttribution layers={layers} className="rounded-sm bg-surface px-2 py-0.5 text-right text-xs text-muted shadow-1" />
+        )}
       </div>
     </div>
   );

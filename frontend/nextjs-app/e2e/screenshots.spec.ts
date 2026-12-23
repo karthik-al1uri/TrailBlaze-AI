@@ -142,4 +142,48 @@ test.describe("@shots screenshots", () => {
     await page.waitForTimeout(500);
     await shot("05", "me");
   });
+
+  // Map layers (phase 6): default, Satellite with Routes and Crowds on, and the mobile Layers sheet.
+  test("map layers", async ({ page }, testInfo) => {
+    const project = testInfo.project.name;
+    const isMobile = project === "mobile";
+    const dir = shotsDir as string;
+    fs.mkdirSync(dir, { recursive: true });
+    const shot = (nn: string, name: string) =>
+      page.screenshot({ path: path.join(dir, `${project}-${nn}-${name}.png`) });
+
+    await stubTiles(page);
+    await mockAi(page);
+    await page.goto("/");
+    await expect(page.locator(".leaflet-marker-icon").first()).toBeAttached({ timeout: 30_000 });
+    await page.waitForTimeout(800);
+    await shot("20", "map-default");
+
+    const scope = isMobile ? page.getByTestId("layers-sheet") : page.getByTestId("layer-bar");
+    if (isMobile) {
+      await page.getByTestId("layers-button").click();
+      await expect(scope).toBeVisible();
+      await page.waitForTimeout(300);
+      await shot("22", "map-layers-sheet");
+    }
+    await scope.getByTestId("base-satellite").click();
+    await scope.getByTestId("overlay-routes").click();
+    await scope.getByTestId("overlay-crowds").click();
+    if (isMobile) {
+      await page.waitForTimeout(300);
+      await shot("23", "map-layers-sheet-satellite");
+      await page.getByTestId("layers-close").click();
+    }
+    await page.waitForTimeout(800);
+    await shot("21", "map-satellite-routes");
+
+    // Keyboard focus on a marker, from the map.
+    await page.getByTestId("trail-map").focus();
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press("Tab");
+      if (await page.evaluate(() => document.activeElement?.classList.contains("leaflet-marker-icon") ?? false)) break;
+    }
+    await page.waitForTimeout(300);
+    await shot("24", "map-marker-focus");
+  });
 });

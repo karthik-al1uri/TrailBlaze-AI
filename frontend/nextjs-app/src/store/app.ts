@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { trailRef, type IsochroneResponse, type MapTrail, type TrailReference } from "@/lib/api";
 import type { ApiErrorKind } from "@/lib/copy";
 import type { SheetSnap } from "@/components/ui/Sheet";
+import { DEFAULT_MAP_LAYERS, readMapLayers, writeMapLayers, type MapBase, type MapLayers, type MapOverlay } from "@/features/map/layers";
 import type { DifficultyKey, LengthBucket, SortKey } from "@/features/explore/filters";
 
 export type AppTab = "explore" | "saved" | "ask" | "me";
@@ -124,6 +125,10 @@ interface AppState {
   mapBounds: [[number, number], [number, number]] | null;
   /** Bumped by the Route tab's "Show on map"; the map refits the drawn route when it changes. */
   routeFitNonce: number;
+  /** Base map and overlay switches (persisted in localStorage). */
+  mapLayers: MapLayers;
+  /** The stored selection has been read; the map mounts after this so it never flashes the default. */
+  mapLayersReady: boolean;
 
   difficulties: DifficultyKey[];
   lengths: LengthBucket[];
@@ -164,6 +169,9 @@ interface AppState {
   setTrailsLoad: (load: TrailsLoad, retry?: (() => void) | null) => void;
   setMapBounds: (b: [[number, number], [number, number]] | null) => void;
   requestRouteFit: () => void;
+  loadMapLayers: () => void;
+  setMapBase: (base: MapBase) => void;
+  toggleMapOverlay: (overlay: MapOverlay) => void;
   /** Filter Explore to the trails of a map cluster and show them. */
   openArea: (trails: MapTrail[]) => void;
   clearArea: () => void;
@@ -223,6 +231,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   area: null,
   mapBounds: null,
   routeFitNonce: 0,
+  mapLayers: DEFAULT_MAP_LAYERS,
+  mapLayersReady: false,
 
   difficulties: [],
   lengths: [],
@@ -282,6 +292,18 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setTrailsLoad: (load, retry) =>
     set((s) => ({ trailsLoad: load, retryTrails: retry === undefined ? s.retryTrails : retry })),
   setMapBounds: (mapBounds) => set({ mapBounds }),
+  loadMapLayers: () => set({ mapLayers: readMapLayers(), mapLayersReady: true }),
+  setMapBase: (base) => {
+    const next = { ...get().mapLayers, base };
+    writeMapLayers(next);
+    set({ mapLayers: next });
+  },
+  toggleMapOverlay: (overlay) => {
+    const cur = get().mapLayers;
+    const next = { ...cur, [overlay]: !cur[overlay] };
+    writeMapLayers(next);
+    set({ mapLayers: next });
+  },
   requestRouteFit: () => set((s) => ({ routeFitNonce: s.routeFitNonce + 1 })),
   openArea: (trails) =>
     set({

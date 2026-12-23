@@ -1,5 +1,6 @@
 "use client";
 
+import { useEffect } from "react";
 import dynamic from "next/dynamic";
 import { useExploreTrails } from "@/features/explore/useExploreTrails";
 import { useAppStore } from "@/store/app";
@@ -23,6 +24,14 @@ export default function MapView() {
   const trailsKind = useAppStore((s) => s.trailsLoad.kind);
   const selectTrail = useAppStore((s) => s.selectTrail);
   const openArea = useAppStore((s) => s.openArea);
+  const layers = useAppStore((s) => s.mapLayers);
+  const layersReady = useAppStore((s) => s.mapLayersReady);
+  const loadMapLayers = useAppStore((s) => s.loadMapLayers);
+  // Read the saved layer choice before the map mounts, so it never flashes the default.
+  useEffect(() => {
+    loadMapLayers();
+  }, [loadMapLayers]);
+  if (!layersReady) return null;
   return (
     <TrailMap
       trails={shown}
@@ -36,6 +45,7 @@ export default function MapView() {
       routeFitNonce={routeFitNonce}
       isochronePolygon={polygon}
       approximateArea={!!polygon && approximate}
+      layers={layers}
     />
   );
 }

@@ -18,7 +18,11 @@ const SKIP =
 
 function focusId(id: string) {
   // Wait a frame so a tab switch has rendered the target.
-  requestAnimationFrame(() => document.getElementById(id)?.focus());
+  requestAnimationFrame(() => {
+    const el = document.getElementById(id);
+    // The map section hands focus to the focusable map itself, so the next Tab is the layer bar.
+    (el?.querySelector<HTMLElement>('[data-testid="trail-map"]') ?? el)?.focus();
+  });
 }
 
 export default function AppShell() {
