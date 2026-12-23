@@ -94,7 +94,7 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
           className,
         )}
       >
-        <header className="flex items-center gap-1 border-b border-border px-1">
+        <div className="flex items-center gap-1 border-b border-border px-1">
           <IconButton aria-label="Back" onClick={onClose} className="md:hidden">
             <ArrowLeft className="size-5" aria-hidden="true" />
           </IconButton>
@@ -104,7 +104,7 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
           <IconButton aria-label="Close" onClick={onClose} className="max-md:hidden">
             <X className="size-5" aria-hidden="true" />
           </IconButton>
-        </header>
+        </div>
         <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
       </div>
     </div>,

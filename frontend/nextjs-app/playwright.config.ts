@@ -5,6 +5,8 @@ export default defineConfig({
   testDir: "./e2e",
   outputDir: "./test-results",
   reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
+  // The crawl (200 trails, ~4 min) only runs through `npm run e2e:crawl`, which sets E2E_CRAWL.
+  grepInvert: process.env.E2E_CRAWL ? undefined : /@crawl/,
   timeout: 60_000,
   expect: { timeout: 10_000 },
   use: {

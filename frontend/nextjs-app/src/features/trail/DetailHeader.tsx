@@ -1,6 +1,6 @@
 "use client";
 
-import { ArrowLeft, GitCompare, Heart, Share2 } from "lucide-react";
+import { ArrowLeft, Flag, GitCompare, Heart, Share2 } from "lucide-react";
 import { DifficultyBadge, IconButton } from "@/components/ui";
 import type { MapTrail } from "@/lib/api";
 
@@ -19,10 +19,11 @@ export interface DetailHeaderProps {
   onToggleFavorite: () => void;
   onShare: () => void;
   onCompare: () => void;
+  onReport: () => void;
 }
 
-/** Back, name (h2), difficulty, source, and the Save / Share / Compare actions. */
-export default function DetailHeader({ trail, isFavorite, isComparing, onBack, onToggleFavorite, onShare, onCompare }: DetailHeaderProps) {
+/** Back, name (h2), difficulty, source, and the Save / Share / Compare / Report actions. */
+export default function DetailHeader({ trail, isFavorite, isComparing, onBack, onToggleFavorite, onShare, onCompare, onReport }: DetailHeaderProps) {
   const source = trail.source ? SOURCE_LABEL[trail.source.toLowerCase()] ?? trail.source : null;
   const place = trail.nearby_city || trail.location?.split(",")[0];
   return (
@@ -53,6 +54,9 @@ export default function DetailHeader({ trail, isFavorite, isComparing, onBack, o
             data-testid="compare-trail"
           >
             <GitCompare className="size-5" aria-hidden="true" />
+          </IconButton>
+          <IconButton aria-label="Report a problem with this trail" onClick={onReport} data-testid="detail-report-problem">
+            <Flag className="size-5" aria-hidden="true" />
           </IconButton>
         </div>
       </div>

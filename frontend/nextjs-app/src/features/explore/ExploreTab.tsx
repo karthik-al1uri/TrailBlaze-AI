@@ -425,7 +425,7 @@ export default function ExploreTab() {
           if (first) anchor = { index: first.index, offset: top - first.start };
         }}
         // min-h-2: at peek the sheet leaves no room; a zero-height scroller would render no rows.
-        className="relative min-h-2 flex-1 overflow-y-auto border-t border-border"
+        className={`relative min-h-2 flex-1 border-t border-border ${loading || failed ? "overflow-hidden" : "overflow-y-auto"}`}
       >
         <div ref={preRef}>
         {fitnessOn && hiddenByFitness > 0 && (

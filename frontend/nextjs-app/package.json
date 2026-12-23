@@ -8,6 +8,8 @@
     "start": "next start",
     "lint": "eslint .",
     "e2e": "playwright test",
+    "e2e:ci": "playwright test --grep @ci",
+    "e2e:crawl": "E2E_CRAWL=1 playwright test --grep @crawl --project=desktop",
     "shots": "playwright test --grep @shots"
   },
   "dependencies": {

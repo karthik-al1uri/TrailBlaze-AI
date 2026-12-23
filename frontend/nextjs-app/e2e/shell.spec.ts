@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./fixtures";
-import { mockAi } from "./mocks";
+import { mockAi, mockExternal, stubTiles } from "./mocks";
 
 // App shell behaviour (Stage 3 phase 2). Hits the real backend for the trail list;
 // no AI endpoint is called. Map tiles are not stubbed here because nothing asserts on them.
@@ -26,10 +26,12 @@ async function openFirstTrail(page: Page): Promise<string> {
   return new URL(page.url()).searchParams.get("trail") as string;
 }
 
-test.describe("app shell", () => {
+test.describe("app shell @ci", () => {
   // Opening a trail calls narrate and similar (rate limited, paid): never the real ones.
   test.beforeEach(async ({ page }) => {
     await mockAi(page);
+    await mockExternal(page);
+    await stubTiles(page);
   });
 
   test("landmarks, headings and no arbitrary z-index", async ({ page }) => {

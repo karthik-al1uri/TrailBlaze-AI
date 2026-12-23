@@ -27,7 +27,7 @@ export interface ClientErrorReport {
 
 export const MAX_REPORTS = 10;
 const ENDPOINT = "/api/client-errors";
-const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "dev";
+export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "dev";
 
 const sent = new Set<string>();
 let count = 0;
@@ -38,7 +38,8 @@ const IGNORED = [/^Script error\.?$/i, /ResizeObserver loop/i];
 
 const clip = (s: string, n: number) => (s.length > n ? s.slice(0, n) : s);
 
-function pageInfo(): { page: string; trail_id?: string } {
+/** The page (path plus only the trail and tab params) and the trail id, as every report sends them. */
+export function pageInfo(): { page: string; trail_id?: string } {
   const url = new URL(window.location.href);
   const keep = new URLSearchParams();
   for (const k of ["trail", "tab"]) {

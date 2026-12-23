@@ -3,6 +3,7 @@
 import dynamic from "next/dynamic";
 import { useState } from "react";
 import ErrorBoundary from "@/components/ErrorBoundary";
+import ReportProblem from "@/features/feedback/ReportProblem";
 import { LoadingStatus, Skeleton, Tabs } from "@/components/ui";
 import { trailRef, type MapTrail } from "@/lib/api";
 import DetailHeader from "./DetailHeader";
@@ -46,6 +47,7 @@ export interface TrailDetailProps {
 export default function TrailDetail({ trail: selected, onClose, isFavorite, onToggleFavorite, onShare, onCompare, isComparing }: TrailDetailProps) {
   const { trail, loading } = useTrailRecord(selected);
   const [active, setActive] = useState<DetailTab>("overview");
+  const [reporting, setReporting] = useState(false);
   const [visited, setVisited] = useState<Set<DetailTab>>(() => new Set<DetailTab>(["overview"]));
   const prefix = `detail-${trailRef(trail).replace(/[^A-Za-z0-9_-]/g, "_")}`;
 
@@ -80,6 +82,7 @@ export default function TrailDetail({ trail: selected, onClose, isFavorite, onTo
         onToggleFavorite={onToggleFavorite}
         onShare={onShare}
         onCompare={onCompare}
+        onReport={() => setReporting(true)}
       />
       <Tabs idPrefix={prefix} testIdPrefix="detail-tab" tabs={TABS} value={active} onValueChange={show} label="Trail sections" className="shrink-0" />
       <div className="min-h-0 flex-1 overflow-y-auto">
@@ -88,6 +91,7 @@ export default function TrailDetail({ trail: selected, onClose, isFavorite, onTo
         {panel("conditions", <ConditionsTab trail={trail} />)}
         {panel("reviews", <ReviewsTab trail={trail} />)}
       </div>
+      <ReportProblem open={reporting} onClose={() => setReporting(false)} trailId={trail.trail_id ?? undefined} />
     </div>
   );
 }

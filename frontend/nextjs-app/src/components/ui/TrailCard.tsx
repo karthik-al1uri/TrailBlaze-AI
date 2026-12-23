@@ -16,6 +16,7 @@ export function DifficultyBadge({ difficulty }: { difficulty?: string }) {
   };
   return (
     <span
+      data-testid="difficulty-badge"
       className={cn(
         "inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-semibold",
         style.className,

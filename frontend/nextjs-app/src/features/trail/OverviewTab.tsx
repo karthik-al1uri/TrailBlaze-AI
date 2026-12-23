@@ -15,7 +15,6 @@ import {
 import { COPY } from "@/lib/copy";
 import { useAppStore } from "@/store/app";
 import { estimateHikingTime, formatDay } from "./format";
-import { LazySection } from "./LazySection";
 import RouteThumbnail from "./RouteThumbnail";
 import { Section } from "./Section";
 import { useSessionApi } from "./sessionCache";
@@ -44,7 +43,7 @@ function sourceHost(url: string): string | null {
 }
 
 /**
- * Photos are secondary and lazy: fetched when the section scrolls into view. A photo whose image
+ * Photos are secondary: fetched only after "Show similar and nearby trails" is clicked. A photo whose image
  * fails to load is dropped (never a broken image), and with none left the section disappears.
  * Every shown photo carries a credit; the licence is shown when the API sends one.
  * TODO: verify: the photos API has no credit or licence field yet, so the credit falls back to the
@@ -326,6 +325,30 @@ function NearbySection({ trail, inView }: { trail: MapTrail; inView: boolean }) 
   );
 }
 
+/**
+ * Similar trails, Nearby trails and photos load only after an explicit click, so nothing beyond the
+ * four opening calls fires on its own, however short the Overview is. Cached per trail afterwards.
+ */
+function MoreTrails({ trail }: { trail: MapTrail }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="space-y-4">
+      {!open && (
+        <Button variant="secondary" onClick={() => setOpen(true)} aria-expanded={false} data-testid="show-more-trails" className="w-full">
+          Show similar and nearby trails
+        </Button>
+      )}
+      {open && (
+        <>
+          <SimilarSection trail={trail} inView />
+          <NearbySection trail={trail} inView />
+          <PhotosSection trail={trail} inView />
+        </>
+      )}
+    </div>
+  );
+}
+
 export default function OverviewTab({ trail, recordLoading }: { trail: MapTrail; recordLoading: boolean }) {
   const est = estimateHikingTime(trail.length_miles, trail.elevation_gain_ft);
   const hasLength = typeof trail.length_miles === "number" && trail.length_miles > 0;
@@ -374,9 +397,7 @@ export default function OverviewTab({ trail, recordLoading }: { trail: MapTrail;
 
       <WeatherSection trail={trail} enabled={enabled} />
 
-      <LazySection>{(inView) => <SimilarSection trail={trail} inView={inView} />}</LazySection>
-      <LazySection>{(inView) => <NearbySection trail={trail} inView={inView} />}</LazySection>
-      <LazySection minHeight="min-h-2">{(inView) => <PhotosSection trail={trail} inView={inView} />}</LazySection>
+      <MoreTrails trail={trail} />
     </div>
   );
 }

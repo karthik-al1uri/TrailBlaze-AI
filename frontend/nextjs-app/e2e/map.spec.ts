@@ -1,7 +1,7 @@
 import AxeBuilder from "@axe-core/playwright";
 import type { Locator } from "@playwright/test";
 import { test, expect, type Page } from "./fixtures";
-import { mockAi, stubTiles } from "./mocks";
+import { mockAi, mockExternal, stubTiles } from "./mocks";
 
 // Map layers and accessibility (Stage 3 phase 6). Real backend for the trail list; AI mocked;
 // tiles stubbed but every request is still observable through page.on("request").
@@ -18,6 +18,7 @@ function recordRequests(page: Page): string[] {
 async function open(page: Page, path = "/") {
   await stubTiles(page);
   await mockAi(page);
+  await mockExternal(page);
   await page.goto(path);
   await expect(page.getByTestId("trail-map")).toBeVisible();
   await expect(page.locator(".leaflet-marker-icon").first()).toBeAttached({ timeout: 30_000 });
@@ -74,7 +75,7 @@ const mapZoom = (page: Page) =>
 
 const markerCount = (page: Page) => page.locator(".leaflet-marker-icon").count();
 
-test.describe("map layers", () => {
+test.describe("map layers @ci", () => {
   test("Fire, Avalanche, Mapbox and 3D Terrain are gone, with Leaflet's own layer control", async ({ page }, testInfo) => {
     const mobile = isMobile(testInfo);
     const urls = recordRequests(page);
@@ -209,7 +210,7 @@ test.describe("map layers", () => {
   });
 });
 
-test.describe("mobile Layers sheet", () => {
+test.describe("mobile Layers sheet @ci", () => {
   test.beforeEach(({}, testInfo) => {
     test.skip(!isMobile(testInfo), "mobile only");
   });
@@ -283,7 +284,7 @@ test.describe("mobile Layers sheet", () => {
 });
 
 for (const width of [1440, 800]) {
-  test.describe(`desktop layer bar at ${width}px`, () => {
+  test.describe(`desktop layer bar at ${width}px @ci`, () => {
     test.use({ viewport: { width, height: 800 } });
     test.beforeEach(({}, testInfo) => {
       test.skip(isMobile(testInfo), "desktop only");
@@ -303,7 +304,7 @@ for (const width of [1440, 800]) {
   });
 }
 
-test.describe("attribution", () => {
+test.describe("attribution @ci", () => {
   test("is visible, 12px or larger, readable and credits the active layers and the data sources", async ({ page }, testInfo) => {
     const mobile = isMobile(testInfo);
     await open(page);
@@ -371,7 +372,7 @@ test.describe("attribution", () => {
   });
 });
 
-test.describe("map accessibility", () => {
+test.describe("map accessibility @ci", () => {
   test("the map is a focusable, named group inside <main>; headings do not skip", async ({ page }) => {
     await open(page);
     const map = page.getByTestId("trail-map");

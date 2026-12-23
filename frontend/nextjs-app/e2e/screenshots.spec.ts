@@ -1,7 +1,7 @@
 import { test, expect, type Page } from "./fixtures";
 import fs from "node:fs";
 import path from "node:path";
-import { mockAi } from "./mocks";
+import { captureFeedback, mockAi } from "./mocks";
 
 // 1x1 transparent PNG, served for every map tile request so tests never reach tile servers.
 const BLANK_PNG = Buffer.from(
@@ -139,8 +139,25 @@ test.describe("@shots screenshots", () => {
 
     await page.getByTestId("tab-me").click();
     await expect(page.getByTestId("me-signin")).toBeVisible();
+    await expect(page.getByTestId("report-problem")).toBeVisible();
     await page.waitForTimeout(500);
-    await shot("05", "me");
+    await shot("05", "me"); // mobile: the version badge sits under the credits; desktop: in the panel footer
+    await expect(page.getByTestId("app-version")).toBeVisible();
+
+    // Report a problem: empty, filled, and the server's rate-limit message (never sent to the backend).
+    await captureFeedback(page, {
+      status: 429,
+      headers: { "Retry-After": "60" },
+      body: { detail: "Too many reports. Please try again later.", limit: "5/minute" },
+    });
+    await page.getByTestId("report-problem").click();
+    await expect(page.getByRole("dialog", { name: "Report a problem" })).toBeVisible();
+    await page.waitForTimeout(300);
+    await shot("26", "report-problem");
+    await page.getByLabel("What went wrong?").fill("The route line did not show up after I tapped Show on map.");
+    await page.getByTestId("report-send").click();
+    await expect(page.getByTestId("report-error")).toBeVisible();
+    await shot("27", "report-problem-error");
   });
 
   // Map layers (phase 6): default, Satellite with Routes and Crowds on, and the mobile Layers sheet.

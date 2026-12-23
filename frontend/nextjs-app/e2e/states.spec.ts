@@ -1,7 +1,8 @@
 import { test, expect, type Page } from "./fixtures";
 import fs from "node:fs";
 import path from "node:path";
-import { captureClientErrors, mockAi, stubTiles } from "./mocks";
+import { showMoreTrails } from "./helpers";
+import { captureClientErrors, mockAi, mockExternal, stubTiles } from "./mocks";
 
 // Honest states (Stage 3 phase 5): backend unreachable, unavailable assistant, rate limits,
 // offline-aware forms, the route thumbnail and client error reports. The AI endpoints are mocked
@@ -14,6 +15,7 @@ const json = (body: unknown) => JSON.stringify(body);
 
 test.beforeEach(async ({ page }) => {
   await stubTiles(page);
+  await mockExternal(page); // weather, warm-up, iNaturalist and Nominatim never reach the network; tests override as needed
 });
 
 type Mode = "up" | "proxy" | "html" | "abort";
@@ -49,14 +51,6 @@ async function raiseSheet(page: Page) {
   }
 }
 
-async function fullSheet(page: Page) {
-  const panel = page.getByTestId("app-panel");
-  while ((await panel.getAttribute("data-snap")) !== "full" && (await page.getByTestId("sheet-handle").isVisible())) {
-    await page.getByTestId("sheet-handle").click();
-    await page.waitForTimeout(300);
-  }
-}
-
 async function openFirstCard(page: Page) {
   await expect(page.getByTestId("trail-card").first()).toBeAttached({ timeout: 30_000 });
   await raiseSheet(page);
@@ -71,7 +65,7 @@ async function sendChat(page: Page, text: string) {
   await page.getByTestId("chat-send").click();
 }
 
-test.describe("backend unreachable", () => {
+test.describe("backend unreachable @ci", () => {
   for (const mode of ["proxy", "html", "abort"] as const) {
     test(`list and map pill say "Can't reach TrailBlaze" and Retry recovers (${mode})`, async ({ page }) => {
       await mockAi(page);
@@ -224,7 +218,7 @@ test.describe("backend unreachable", () => {
   });
 });
 
-test.describe("assistant states", () => {
+test.describe("assistant states @ci", () => {
   test("chat 503 shows an unavailable notice (not an answer) and Retry resends the question", async ({ page }) => {
     await mockAi(page);
     let up = false;
@@ -312,8 +306,7 @@ test.describe("assistant states", () => {
     );
     await page.goto(`/?trail=${encodeURIComponent(MESA)}`);
     await expect(page.getByTestId("trail-detail")).toBeVisible({ timeout: 20_000 });
-    await fullSheet(page);
-    await page.getByTestId("similar").scrollIntoViewIfNeeded();
+    await showMoreTrails(page);
     const similar = page.getByTestId("similar");
     await expect(similar.getByText("Similar trails unavailable")).toBeVisible({ timeout: 20_000 });
     await expect(similar.getByTestId("error-retry")).toHaveCount(0);
@@ -321,6 +314,21 @@ test.describe("assistant states", () => {
     expect(errors).toEqual([]);
   });
 });
+
+/**
+ * Scroll the Overview's scroller to its end and wait until it really is at the end. Lazy sections
+ * grow the page as they come into view, so one jump to the bottom can land short: repeat until stable.
+ */
+async function scrollOverviewToEnd(page: Page) {
+  const scroller = page.locator("[data-testid=detail-panel-overview]").locator("xpath=ancestor::div[contains(@class,'overflow-y-auto')][1]");
+  await expect(async () => {
+    const atEnd = await scroller.evaluate((el) => {
+      el.scrollTop = el.scrollHeight;
+      return Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) < 2;
+    });
+    expect(atEnd).toBe(true);
+  }).toPass({ timeout: 10_000 });
+}
 
 test.describe("route thumbnail", () => {
   test("shows the route drawn from the geometry, with an accessible name", async ({ page }) => {
@@ -356,7 +364,7 @@ test.describe("route thumbnail", () => {
     expect(geometryCalls).toBe(1); // the map and the thumbnail share one (cached) answer
   });
 
-  test("photos are secondary: no photo call on open, one when the Photos section scrolls into view", async ({ page }) => {
+  test("photos are secondary: no photo call on open, one after Show similar and nearby trails", async ({ page }) => {
     await mockAi(page);
     const photoCalls: string[] = [];
     await page.route("**/api/photos**", (route) => {
@@ -377,9 +385,8 @@ test.describe("route thumbnail", () => {
     await expect(page.getByTestId("route-thumbnail")).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(1500);
     expect(photoCalls).toHaveLength(0);
-    await fullSheet(page);
-    await page.getByTestId("detail-panel-overview").evaluate((el) => el.scrollIntoView(false));
-    await page.locator("[data-testid=detail-panel-overview]").locator("xpath=ancestor::div[contains(@class,'overflow-y-auto')][1]").evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await showMoreTrails(page);
+    await scrollOverviewToEnd(page);
     await expect(page.getByTestId("trail-photo")).toBeVisible({ timeout: 10_000 });
     expect(photoCalls).toHaveLength(1);
   });
@@ -400,8 +407,8 @@ test.describe("photos", () => {
     await page.route("https://ok.example.test/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
     await page.goto(`/?trail=${encodeURIComponent(MESA)}`);
     await expect(page.getByTestId("route-thumbnail")).toBeVisible({ timeout: 20_000 });
-    await fullSheet(page);
-    await page.locator("[data-testid=detail-panel-overview]").locator("xpath=ancestor::div[contains(@class,'overflow-y-auto')][1]").evaluate((el) => (el.scrollTop = el.scrollHeight));
+    await showMoreTrails(page);
+    await scrollOverviewToEnd(page);
   }
 
   test("a photo that fails to load is dropped; the valid one shows with a credit and no broken image", async ({ page }) => {
@@ -419,14 +426,15 @@ test.describe("photos", () => {
   });
 
   test("when no photo loads the whole section is gone", async ({ page }) => {
+    const deadImageFailed = page.waitForEvent("requestfailed", { predicate: (r) => r.url().includes("dead.example.test"), timeout: 15_000 });
     await openWithPhotos(page, [{ url: "https://dead.example.test/a.jpg", description: "Dead" }]);
-    await page.waitForTimeout(1500);
+    await deadImageFailed; // the image was requested and failed: the photo must now be dropped
     await expect(page.getByTestId("trail-photo")).toHaveCount(0);
     await expect(page.getByRole("heading", { name: /Photos? near this trail/ })).toHaveCount(0);
   });
 });
 
-test.describe("client error reports", () => {
+test.describe("client error reports @ci", () => {
   test("a window error is reported once with the expected fields and no user text", async ({ page }) => {
     await mockAi(page);
     const reports = await captureClientErrors(page);

@@ -85,3 +85,77 @@ export async function mockAi(page: Page): Promise<AiMocks> {
     },
   };
 }
+
+/** A POST /api/feedback body, as the page sent it. */
+export type FeedbackBody = Record<string, unknown>;
+
+/** Capture feedback reports (answering 201) so the request never reaches the backend. Later calls replace earlier ones. */
+export async function captureFeedback(page: Page, reply: { status?: number; body?: unknown; headers?: Record<string, string> } = {}) {
+  const reports: FeedbackBody[] = [];
+  await page.route("**/api/feedback", (route) => {
+    try {
+      reports.push(route.request().postDataJSON());
+    } catch {
+      reports.push({ unparsable: route.request().postData() ?? "" });
+    }
+    return route.fulfill({
+      status: reply.status ?? 201,
+      contentType: "application/json",
+      headers: reply.headers,
+      body: JSON.stringify(reply.body ?? { ok: true }),
+    });
+  });
+  return reports;
+}
+
+const WEATHER = {
+  location: "Trail area",
+  lat: 38.85,
+  lng: -104.88,
+  current: {
+    temp_f: 61,
+    feels_like_f: 59,
+    humidity_pct: 40,
+    weather_code: 1,
+    weather_desc: "Mostly clear",
+    weather_icon: "S",
+    wind_mph: 6,
+    wind_gusts_mph: 11,
+    uv_index: 5,
+  },
+  forecast: [0, 1, 2].map((i) => ({
+    date: `2030-01-0${i + 1}`,
+    weather_code: 1,
+    weather_desc: "Mostly clear",
+    weather_icon: "S",
+    temp_high_f: 64 - i,
+    temp_low_f: 40,
+    precipitation_sum_in: 0,
+    snowfall_sum_in: 0,
+    wind_max_mph: 9,
+    precipitation_prob: 5,
+  })),
+  safety_notes: [],
+  hiking_advisory: "Good conditions.",
+};
+
+/**
+ * Mock everything external to the app's own pages: the weather endpoint (the backend calls Open-Meteo),
+ * the warm-up ping, iNaturalist (wildlife) and Nominatim (place search). Combined with mockAi and
+ * stubTiles this makes a spec independent of the network, so it runs the same on a dev database
+ * and on the offline CI seed.
+ */
+export async function mockExternal(page: Page) {
+  await page.route("**/api/weather**", (route) => json(route, WEATHER));
+  await page.route("**/api/warmup", (route) => json(route, { status: "ok" }));
+  await page.route(/api\.inaturalist\.org/, (route) => json(route, { results: [] }));
+  await page.route(/nominatim\.openstreetmap\.org/, (route) => json(route, []));
+}
+
+/** Tiles, AI routes, elevation and every external service mocked. Use in specs that must not touch the network. */
+export async function mockAll(page: Page): Promise<AiMocks> {
+  await stubTiles(page);
+  const ai = await mockAi(page);
+  await mockExternal(page);
+  return ai;
+}

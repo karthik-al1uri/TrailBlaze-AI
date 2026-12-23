@@ -67,6 +67,12 @@ jobs:
           cache-dependency-path: frontend/nextjs-app/package-lock.json
       - run: npm ci
       - run: npm run lint
+      - name: No arbitrary z-index or font-size values (design system sections 3 and 4)
+        run: |
+          if grep -rnF -e 'z-[' -e 'text-[' src; then
+            echo "Arbitrary z-[...] or text-[...] values are banned: use the tokens in globals.css." >&2
+            exit 1
+          fi
       - run: npm run build
 
   e2e:

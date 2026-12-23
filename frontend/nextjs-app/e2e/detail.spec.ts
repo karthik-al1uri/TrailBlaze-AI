@@ -145,24 +145,38 @@ test.describe("trail detail: calls on open", () => {
     expect(api.calls.map((c) => c.path)).toEqual([]);
   });
 
-  test("Similar and Nearby trails load only when scrolled into view", async ({ page }) => {
-    await mockAi(page);
-    await waitForList(page);
-    const api = trackApi(page);
-    let similar = 0;
-    await page.route("**/api/trails/similar/**", (route) => {
-      similar += 1;
-      return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ similar_trails: [] }) });
+  // A short Overview used to put Similar in view on its own (cotrex:31761 on the dev database). Now nothing
+  // beyond the opening calls fires until the button is clicked, however short the page is.
+  for (const id of [MESA, "cotrex:31761"]) {
+    test(`@ci ${id}: opens with at most 4 calls; Similar, Nearby and Photos load only after the button`, async ({ page }) => {
+      const res = await page.request.get(`/api/trails/by-id/${encodeURIComponent(id)}`);
+      test.skip(!res.ok(), `${id} is not in this database`);
+      await mockAi(page);
+      const api = trackApi(page);
+      let similar = 0;
+      await page.route("**/api/trails/similar/**", (route) => {
+        similar += 1;
+        return route.fulfill({ status: 200, contentType: "application/json", body: JSON.stringify({ similar_trails: [] }) });
+      });
+      await openDeepLink(page, id);
+      await expect(page.getByTestId("ai-summary")).toContainText("A mocked two-sentence preview");
+      await page.waitForLoadState("networkidle");
+      await page.waitForTimeout(3000); // the budget is "within 3 s of opening, without user action"
+      const opening = api.calls.filter((c) => !/\/api\/trails\/featured$|\/api\/conditions\/recent$/.test(c.path));
+      expect(opening.length, opening.map((c) => c.path).join("\n")).toBeLessThanOrEqual(4);
+      expect(similar).toBe(0);
+      expect(api.count(/trails\/nearby|\/api\/photos/)).toBe(0);
+
+      const button = page.getByTestId("show-more-trails");
+      await expect(button).toHaveAttribute("aria-expanded", "false");
+      expect((await button.boundingBox())?.height).toBeGreaterThanOrEqual(44);
+      await fullSheet(page);
+      await button.click();
+      await expect.poll(() => similar).toBe(1);
+      await expect.poll(() => api.count(/trails\/nearby/)).toBe(1);
+      await expect(page.getByTestId("similar")).toBeVisible();
     });
-    await page.getByTestId("trail-card").first().getByRole("button").first().click();
-    await expect(detail(page)).toBeVisible();
-    await page.waitForTimeout(1500);
-    expect(similar).toBe(0);
-    expect(api.count(/trails\/nearby/)).toBe(0);
-    await page.getByTestId("nearby").scrollIntoViewIfNeeded();
-    await expect.poll(() => similar).toBe(1);
-    await expect.poll(() => api.count(/trails\/nearby/)).toBe(1);
-  });
+  }
 });
 
 test.describe("trail detail: Overview", () => {
