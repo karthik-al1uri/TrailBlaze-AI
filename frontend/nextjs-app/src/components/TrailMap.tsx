@@ -7,6 +7,7 @@ import { Loader2 } from "lucide-react";
 import {
   fetchGeometry,
   geometryPaths,
+  trailRef,
   type TrailReference,
   type MapTrail,
 } from "@/lib/api";
@@ -133,6 +134,28 @@ function tooltipHtml(trail: MapTrail): string {
     </div>`;
 }
 
+/**
+ * Fit bounds so the route is not hidden by the app panel: on desktop the 400px panel covers the
+ * left edge, on mobile the bottom sheet covers the bottom. Measured from the panel itself.
+ */
+function fitClearOfPanel(m: L.Map, bounds: L.LatLngBounds) {
+  const panel = document.querySelector('[data-testid="app-panel"]');
+  const mapEl = m.getContainer().getBoundingClientRect();
+  let left = 0;
+  let bottom = 0;
+  if (panel) {
+    const r = panel.getBoundingClientRect();
+    if (window.innerWidth >= 768) left = Math.max(0, r.right - mapEl.left);
+    else bottom = Math.max(0, mapEl.bottom - r.top);
+  }
+  m.fitBounds(bounds, {
+    paddingTopLeft: [left + 32, 48],
+    paddingBottomRight: [32, bottom + 32],
+    maxZoom: 15,
+    animate: true,
+  });
+}
+
 interface TrailMapProps {
   /** The filtered list: exactly the trails drawn as points. */
   trails?: MapTrail[];
@@ -143,6 +166,8 @@ interface TrailMapProps {
   /** A cluster was clicked at the map's max zoom (it cannot split further). */
   onAreaSelect?: (trails: MapTrail[]) => void;
   mapBounds?: [[number, number], [number, number]] | null;
+  /** Changes when the user asks to see the whole route ("Show on map"). */
+  routeFitNonce?: number;
   isochronePolygon?: { type: string; coordinates: number[][][] } | null;
   /** The polygon is a distance circle, not a real drive-time area. */
   approximateArea?: boolean;
@@ -156,6 +181,7 @@ export default function TrailMap({
   onTrailClick,
   onAreaSelect,
   mapBounds = null,
+  routeFitNonce = 0,
   isochronePolygon = null,
   approximateArea = false,
 }: TrailMapProps) {
@@ -174,6 +200,16 @@ export default function TrailMap({
   useEffect(() => {
     handlersRef.current = { onTrailClick, onAreaSelect };
   });
+  /** Bounds of the route currently drawn (all segments), for refits. */
+  const routeBoundsRef = useRef<L.LatLngBounds | null>(null);
+  const pinKeyRef = useRef<string | null>(null);
+  const selectedRef = useRef<MapTrail | null>(selectedTrail);
+  useEffect(() => {
+    selectedRef.current = selectedTrail;
+  });
+  const selectedKey = selectedTrail ? trailRef(selectedTrail) : null;
+  const selectedLat = selectedTrail?.lat;
+  const selectedLng = selectedTrail?.lng;
   const [loading, setLoading] = useState(false);
   const [routeNotice, setRouteNotice] = useState<string | null>(null);
   const [mapAttribution, setMapAttribution] = useState("© OpenTopoMap contributors");
@@ -432,21 +468,24 @@ export default function TrailMap({
       m.removeLayer(selectedPinRef.current);
       selectedPinRef.current = null;
     }
+    if (pinKeyRef.current !== selectedKey) {
+      pinKeyRef.current = selectedKey;
+      routeBoundsRef.current = null; // a different trail: its route is not framed yet
+    }
 
-    if (selectedTrail?.lat && selectedTrail?.lng) {
-      const pin = L.marker([selectedTrail.lat, selectedTrail.lng], {
+    if (selectedKey && selectedLat && selectedLng) {
+      const pin = L.marker([selectedLat, selectedLng], {
         icon: makeSelectedIcon(),
         zIndexOffset: 2000,
       }).addTo(m);
       selectedPinRef.current = pin;
 
-      // Pan to the selected trail
-      m.setView([selectedTrail.lat, selectedTrail.lng], Math.max(m.getZoom(), 10), {
-        animate: true,
-        duration: 0.5,
-      });
+      // Pan to the selected trail, unless its route is already framed.
+      if (!routeBoundsRef.current) {
+        m.setView([selectedLat, selectedLng], Math.max(m.getZoom(), 10), { animate: true, duration: 0.5 });
+      }
     }
-  }, [selectedTrail]);
+  }, [selectedKey, selectedLat, selectedLng]);
 
   // Draw route polyline for selected trail
   useEffect(() => {
@@ -456,11 +495,13 @@ export default function TrailMap({
     routeLayersRef.current = [];
 
     setRouteNotice(null);
-    if (!selectedTrail) return;
+    routeBoundsRef.current = null;
+    const routeTrail = selectedRef.current;
+    if (!routeTrail || !selectedKey) return;
 
     let cancelled = false;
     setLoading(true);
-    fetchGeometry([selectedTrail])
+    fetchGeometry([routeTrail])
       .then((res) => {
         if (cancelled || !mapRef.current) return;
         if (res.status === "error") {
@@ -479,7 +520,7 @@ export default function TrailMap({
           return;
         }
 
-        const color = getDiffColor(selectedTrail.difficulty);
+        const color = getDiffColor(routeTrail.difficulty);
         const pathLatLngs: [number, number][][] = paths.map((p) =>
           p.map((c) => [c[1], c[0]] as [number, number])
         );
@@ -508,8 +549,10 @@ export default function TrailMap({
           routeLayersRef.current.push(e);
         }
 
-        // Fit bounds to all paths
-        m.fitBounds(L.latLngBounds(pathLatLngs.flat()), { padding: [60, 60], maxZoom: 15 });
+        // Fit bounds to all paths, clear of the panel or sheet
+        const bounds = L.latLngBounds(pathLatLngs.flat());
+        routeBoundsRef.current = bounds;
+        fitClearOfPanel(m, bounds);
 
         // Trailheads
         data.trailheads.forEach((th) => {
@@ -530,7 +573,18 @@ export default function TrailMap({
         if (!cancelled) setLoading(false);
       });
     return () => { cancelled = true; };
-  }, [selectedTrail]);
+  }, [selectedKey]);
+
+  // "Show on map": refit the drawn route once the sheet has finished moving.
+  useEffect(() => {
+    if (routeFitNonce === 0) return;
+    const t = setTimeout(() => {
+      const m = mapRef.current;
+      const b = routeBoundsRef.current;
+      if (m && b) fitClearOfPanel(m, b);
+    }, 300);
+    return () => clearTimeout(t);
+  }, [routeFitNonce]);
 
   // Draw AI highlighted trails
   useEffect(() => {

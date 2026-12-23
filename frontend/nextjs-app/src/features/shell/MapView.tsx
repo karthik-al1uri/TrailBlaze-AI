@@ -18,6 +18,7 @@ export default function MapView() {
   const mapBounds = useAppStore((s) => s.mapBounds);
   const polygon = useAppStore((s) => s.drive.polygon);
   const approximate = useAppStore((s) => s.drive.approximate);
+  const routeFitNonce = useAppStore((s) => s.routeFitNonce);
   const trailsState = useAppStore((s) => s.trailsLoad.state);
   const selectTrail = useAppStore((s) => s.selectTrail);
   const openArea = useAppStore((s) => s.openArea);
@@ -30,6 +31,7 @@ export default function MapView() {
       onTrailClick={selectTrail}
       onAreaSelect={openArea}
       mapBounds={mapBounds}
+      routeFitNonce={routeFitNonce}
       isochronePolygon={polygon}
       approximateArea={!!polygon && approximate}
     />

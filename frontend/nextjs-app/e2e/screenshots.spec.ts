@@ -1,6 +1,7 @@
 import { test, expect, type Page } from "@playwright/test";
 import fs from "node:fs";
 import path from "node:path";
+import { mockAi } from "./mocks";
 
 // 1x1 transparent PNG, served for every map tile request so tests never reach tile servers.
 const BLANK_PNG = Buffer.from(
@@ -40,6 +41,7 @@ test.describe("@shots screenshots", () => {
       page.screenshot({ path: path.join(dir, `${project}-${nn}-${name}.png`) });
 
     await stubTiles(page);
+    await mockAi(page);
     await page.goto("/");
 
     // Explore opens at peek on mobile: the list is behind the handle until the sheet is raised.
@@ -64,8 +66,42 @@ test.describe("@shots screenshots", () => {
       // Trail detail: click the first trail card.
       await card.getByRole("button").first().click();
       await expect(page.getByTestId("detail-panel")).toBeVisible();
+      await expect(page.getByTestId("ai-summary")).toContainText("mocked");
       await page.waitForTimeout(2000);
       await shot("02", "trail-detail");
+      if (isMobile) {
+        await page.getByTestId("sheet-handle").click();
+        await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "full");
+        await page.waitForTimeout(500);
+      }
+      // Each detail tab (Overview first, then Route, Conditions, Reviews).
+      let n = 11;
+      for (const name of ["overview", "route", "conditions", "reviews"] as const) {
+        await page.getByTestId(`detail-tab-${name}`).click();
+        await page.waitForTimeout(name === "overview" ? 1000 : 2500);
+        await shot(String(n++), `detail-${name}`);
+      }
+      // A trail with many segments: the profile spans the whole route and shows breaks.
+      await page.goto("/?trail=cotrex:28996873");
+      await expect(page.getByTestId("trail-detail")).toBeVisible({ timeout: 20_000 });
+      if (isMobile) {
+        await page.getByTestId("sheet-handle").click();
+        await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "full");
+        await page.waitForTimeout(500);
+      }
+      await page.getByTestId("detail-tab-route").click();
+      await expect(page.getByTestId("elevation-profile")).toBeVisible({ timeout: 20_000 });
+      await page.waitForTimeout(1500);
+      await shot("15", "detail-route-mesa");
+      await page.goto("/");
+      await expect(card).toBeAttached({ timeout: 30_000 });
+      await page.getByTestId("tab-explore").click();
+      if (isMobile) {
+        await page.getByTestId("sheet-handle").click();
+        await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "half");
+      }
+      await card.getByRole("button").first().click();
+      await expect(page.getByTestId("detail-panel")).toBeVisible();
       await page.getByTestId("detail-back").first().click();
       await expect(page.getByTestId("detail-panel")).toHaveCount(0);
     }

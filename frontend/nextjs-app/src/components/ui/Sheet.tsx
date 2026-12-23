@@ -10,6 +10,8 @@ const PEEK_PX = 120;
 const FULL_MARGIN_PX = 48;
 const TAP_SLOP_PX = 4;
 const CONTENT_DRAG_SLOP_PX = 8;
+/** A click that follows a drag arrives right after pointerup; after this long it is a real tap. */
+const DRAG_CLICK_WINDOW_MS = 400;
 
 const SNAP_HEIGHT: Record<SheetSnap, string> = {
   peek: "120px",
@@ -49,6 +51,15 @@ export function Sheet({ snap, onSnapChange, label, children, className, "data-te
     active: boolean;
   } | null>(null);
   const justDragged = useRef(false);
+  const dragClearTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  function clearJustDragged() {
+    justDragged.current = false;
+    if (dragClearTimer.current) {
+      clearTimeout(dragClearTimer.current);
+      dragClearTimer.current = null;
+    }
+  }
 
   const cycle = () => onSnapChange(ORDER[(ORDER.indexOf(snap) + 1) % ORDER.length]);
 
@@ -89,7 +100,11 @@ export function Sheet({ snap, onSnapChange, label, children, className, "data-te
     if (!d) return;
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     if (d.moved) {
+      // Swallow the click that follows this drag. If none follows (the pointer moved off the
+      // element), the flag must not eat the next real tap: it clears on the next pointerdown or after a short window.
       justDragged.current = true;
+      if (dragClearTimer.current) clearTimeout(dragClearTimer.current);
+      dragClearTimer.current = setTimeout(clearJustDragged, DRAG_CLICK_WINDOW_MS);
       const px = snapPixels(window.innerHeight, bottomPx());
       const h = Math.min(px.full, Math.max(px.peek, d.startH - (e.clientY - d.startY)));
       const nearest = ORDER.reduce((a, b) => (Math.abs(px[b] - h) < Math.abs(px[a] - h) ? b : a));
@@ -137,6 +152,7 @@ export function Sheet({ snap, onSnapChange, label, children, className, "data-te
         <span aria-hidden="true" className="h-1 w-10 rounded-full bg-border-strong" />
       </button>
       <div
+        onPointerDownCapture={clearJustDragged}
         onPointerDown={(e) => {
           if (!scrollable) begin(e, false);
         }}
@@ -152,7 +168,7 @@ export function Sheet({ snap, onSnapChange, label, children, className, "data-te
         onClickCapture={(e) => {
           // Swallow the click that follows a content drag.
           if (justDragged.current) {
-            justDragged.current = false;
+            clearJustDragged();
             e.stopPropagation();
             e.preventDefault();
           }

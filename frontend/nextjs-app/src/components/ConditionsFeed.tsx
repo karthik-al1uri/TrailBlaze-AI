@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { ErrorState } from "@/components/ui";
 import { fetchRecentConditions, type RecentCondition } from "@/lib/api";
+import { timeAgo } from "@/lib/time";
 
 const CONDITION_STYLES: Record<string, string> = {
   Clear: "bg-success-subtle text-success",
@@ -14,18 +15,6 @@ const CONDITION_STYLES: Record<string, string> = {
 };
 
 const PREVIEW = 5;
-
-/** Age of a report. A clock a little ahead of the server never shows a negative age. */
-export function timeAgo(isoString: string, now: number = Date.now()): string {
-  const diff = now - new Date(isoString).getTime();
-  if (Number.isNaN(diff)) return "";
-  const mins = Math.max(0, Math.floor(diff / 60000));
-  if (mins < 1) return "just now";
-  if (mins < 60) return `${mins}m ago`;
-  const hrs = Math.floor(mins / 60);
-  if (hrs < 24) return `${hrs}h ago`;
-  return `${Math.floor(hrs / 24)}d ago`;
-}
 
 interface ConditionsFeedProps {
   /** Receives the trail_id when the report has one, else the trail name. */

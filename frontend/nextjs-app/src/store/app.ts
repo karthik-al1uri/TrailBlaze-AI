@@ -103,6 +103,8 @@ interface AppState {
   /** trailRefs of the trails in a clicked map cluster ("In this area"). */
   area: string[] | null;
   mapBounds: [[number, number], [number, number]] | null;
+  /** Bumped by the Route tab's "Show on map"; the map refits the drawn route when it changes. */
+  routeFitNonce: number;
 
   difficulties: DifficultyKey[];
   lengths: LengthBucket[];
@@ -140,6 +142,7 @@ interface AppState {
   setTrails: (trails: MapTrail[]) => void;
   setTrailsLoad: (load: TrailsLoad, retry?: (() => void) | null) => void;
   setMapBounds: (b: [[number, number], [number, number]] | null) => void;
+  requestRouteFit: () => void;
   /** Filter Explore to the trails of a map cluster and show them. */
   openArea: (trails: MapTrail[]) => void;
   clearArea: () => void;
@@ -196,6 +199,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   retryTrails: null,
   area: null,
   mapBounds: null,
+  routeFitNonce: 0,
 
   difficulties: [],
   lengths: [],
@@ -252,6 +256,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setTrailsLoad: (load, retry) =>
     set((s) => ({ trailsLoad: load, retryTrails: retry === undefined ? s.retryTrails : retry })),
   setMapBounds: (mapBounds) => set({ mapBounds }),
+  requestRouteFit: () => set((s) => ({ routeFitNonce: s.routeFitNonce + 1 })),
   openArea: (trails) =>
     set({
       area: trails.map(trailRef),

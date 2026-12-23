@@ -6,7 +6,7 @@ import { EmptyState, IconButton, LoadingStatus, Skeleton, useToast } from "@/com
 import { trailRef } from "@/lib/api";
 import { useAppStore } from "@/store/app";
 
-const TrailDetail = dynamic(() => import("@/components/TrailDetail"), {
+const TrailDetail = dynamic(() => import("./TrailDetail"), {
   ssr: false,
   loading: () => <Skeleton className="m-4 h-40" />,
 });
@@ -29,7 +29,6 @@ export default function DetailPanel() {
   const favorites = useAppStore((s) => s.favorites);
   const compare = useAppStore((s) => s.compareTrails);
   const closeTrail = useAppStore((s) => s.closeTrail);
-  const selectTrail = useAppStore((s) => s.selectTrail);
   const toggleFavorite = useAppStore((s) => s.toggleFavorite);
   const toggleCompare = useAppStore((s) => s.toggleCompare);
   const toast = useToast();
@@ -43,7 +42,6 @@ export default function DetailPanel() {
           key={trailRef(selected)}
           trail={selected}
           onClose={closeTrail}
-          onTrailClick={selectTrail}
           isFavorite={favorites.includes(trailRef(selected)) || favorites.includes(selected.name)}
           onToggleFavorite={() => toggleFavorite(trailRef(selected), selected.name)}
           onShare={() => {

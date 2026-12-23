@@ -22,6 +22,8 @@ export interface TabsProps {
    * tabpanel rendered elsewhere can reference them. Omit `children` to render the tablist only.
    */
   idPrefix?: string;
+  /** `data-testid` is `${testIdPrefix}-${id}` (default "tab"; the detail tabs use "detail-tab"). */
+  testIdPrefix?: string;
 }
 
 export function Tabs({
@@ -33,6 +35,7 @@ export function Tabs({
   className,
   panelClassName,
   idPrefix,
+  testIdPrefix = "tab",
 }: TabsProps) {
   const generated = useId();
   const base = idPrefix ?? generated;
@@ -71,7 +74,7 @@ export function Tabs({
               aria-selected={selected}
               aria-controls={panelId(t.id)}
               tabIndex={selected ? 0 : -1}
-              data-testid={`tab-${t.id}`}
+              data-testid={`${testIdPrefix}-${t.id}`}
               onClick={() => onValueChange(t.id)}
               className={cn(
                 "inline-flex h-11 flex-1 items-center justify-center gap-1 border-b-2 px-3 text-sm transition-colors duration-200 ease-out",
