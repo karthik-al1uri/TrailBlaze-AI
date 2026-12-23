@@ -71,7 +71,7 @@ There is **no web scraping** in this repository. Review sites such as AllTrails 
 
 ### Pipeline scripts
 
-**`python -m data_engineering.pipeline.fetch_cotrex [--max-records N]`**: fetch → normalize → chunk, then write `cotrex_trails.json`, `cotrex_trailheads.json` and `cotrex_chunks.json`.
+**`python -m data_engineering.pipeline.fetch_cotrex [--max-records N]`**: fetch → normalize → chunk, then write `cotrex_trails.json`, `cotrex_trailheads.json` and `cotrex_chunks.json` to `data_engineering/datasets/`. These are inspection snapshots: no later step reads them, so they are not committed.
 
 **`python -m data_engineering.pipeline.full_pipeline [--max-records N] [--mongo]`**: eight steps:
 1. Count records.
@@ -87,9 +87,6 @@ There is **no web scraping** in this repository. Review sites such as AllTrails 
 
 | File | Records | Produced by |
 |---|---|---|
-| `cotrex_trails.json` | 1,500 | `fetch_cotrex.py` |
-| `cotrex_trailheads.json` | 1,500 | `fetch_cotrex.py` |
-| `cotrex_chunks.json` | 1,500 | `fetch_cotrex.py` |
 | `trails_enriched.json` | 1,272 (all `source: cotrex`) | `full_pipeline.py` |
 | `chunks_enriched.json` | 1,272 | `full_pipeline.py` |
 | `trailheads.json` | 2,000 | `full_pipeline.py` |
@@ -111,7 +108,6 @@ All read the root `.env` (variables already set in the environment win) and writ
 | `backend/scripts/cache_wildlife_alerts.py` | For each centroid, asks iNaturalist for research-grade observations of black bear, mountain lion and moose in the last 14 days with `radius=1` (the code comment says 1 mile; iNaturalist documents `radius` in km, TODO: verify), then sets `wildlife_alert`, `wildlife_alert_species` and `wildlife_alert_updated_at` on `trails`. `--max-trails N` limits the run. Earlier docs suggested running it every 6 hours (no scheduler is set up in this repo). |
 | `backend/scripts/seed_reviews.py` | Inserts sample reviews for a fixed list of popular Colorado trails into `reviews`. |
 | `backend/scripts/seed_conditions.py` | Inserts recent sample condition reports into `conditions`. |
-| `data_engineering/pipeline/sentiment_analyzer.py` | Runs the Hugging Face `distilbert-base-uncased-finetuned-sst-2-english` sentiment model over each trail's reviews and counts keyword themes (stunning views, crowded parking, wildlife sightings, steep in places, trail conditions, great for dogs). Writes `sentiment_summary` = `{positive_pct, themes, last_analyzed, review_count_analyzed}` to the trail. `--limit` restricts the run. Needs `transformers`, which is not in any requirements file. |
 
 ## FAISS index build: `ai/rag/rebuild_index.py`
 
@@ -125,7 +121,6 @@ Index facts (measured from the committed files):
 - **`lat` and `lng` are filled for 5,144 documents** (COTREX 1,272, USFS 3,241, OSM 549, NPS 82); **570 are empty** (OSM 491, NPS 78, USFS 1). `nearby_city` is empty for all documents. `rebuild_index.py` joins `trail_centroids` by name and copies a centroid only when its `source` matches the trail's (COTREX centroids have no `source` and are matched to COTREX trails). The 570 empty ones are trails whose name's centroid belongs to another source (`trail_centroids` is unique on `name`). Chat retrieval does not use these coordinates; only the weather agent reads the first retrieved document's `lat`/`lng` (see [architecture.md](architecture.md#ai-pipeline-rag)).
 - All 1,272 COTREX documents have an empty `region`; 690 OSM documents (and 7 USFS) have the fallback region "Colorado" (counted in `index.pkl` on 2026-12-22).
 
-`ai/vector_store/faiss_store.py` and `ai/vector_store/sample_trails.py` build a small demo index from sample trails for `ai/run_demo.py` and the tests; the app does not use them.
 
 ## Trail IDs and per-trail locations/geometry
 

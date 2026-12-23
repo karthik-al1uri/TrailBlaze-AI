@@ -41,8 +41,7 @@ There are three requirements files, all with minimum versions only (nothing is p
 | `backend/requirements.txt` | FastAPI backend and its tests | FastAPI, Uvicorn, Motor/PyMongo, httpx, pytest-asyncio |
 | `requirements-deploy.txt` | Docker image (`Dockerfile`) | union of the above minus test tools |
 
-Checked on 2026-12-19: installing `ai/` + `backend/` requirements together, or `requirements-deploy.txt` alone, gives no conflicts (`pip check` passes) and every shared package resolves to the same version. Known gaps:
-- `data_engineering/pipeline/sentiment_analyzer.py` needs `transformers` (and a backend such as PyTorch), which no requirements file lists. Install it separately to run that script.
+Checked on 2026-12-19: installing `ai/` + `backend/` requirements together, or `requirements-deploy.txt` alone, gives no conflicts (`pip check` passes) and every shared package resolves to the same version.
 
 Checked on 2026-12-21: a fresh virtual environment with only `requirements-deploy.txt` (plus `pytest` and `pytest-asyncio`) passes `pip check` and all of `backend/tests` and `ai/tests`, and contains no PyTorch.
 
@@ -56,7 +55,7 @@ There is exactly one env file: `.env` in the repository root. There is no templa
 | `MONGO_URI` | yes (local default `mongodb://127.0.0.1:27017`, from `docker-compose.yml`) | `backend/app/config.py`, `backend/scripts/*`, `ai/rag/rebuild_index.py`, `data_engineering/connectors/mongo_loader.py`, `data_engineering/pipeline/sentiment_analyzer.py` |
 | `ATLAS_MONGO_URI` | no; not read by code yet (kept for the Cloud Run deploy) | nothing |
 | `ANTHROPIC_API_KEY` | no; not read by code yet | nothing |
-| `MONGO_DB_NAME` | no (default `trailblaze`) | `backend/app/config.py`, `backend/scripts/*`, `ai/rag/rebuild_index.py`, `sentiment_analyzer.py` |
+| `MONGO_DB_NAME` | no (default `trailblaze`) | `backend/app/config.py`, `backend/scripts/*`, `ai/rag/rebuild_index.py` |
 | `OPENAI_CHAT_MODEL` | no (default `gpt-4o-mini`) | `ai/langgraph/agents.py`, `routes/narrate.py`, `routes/itineraries.py` |
 | `OPENAI_EMBEDDING_MODEL` | no (default `text-embedding-3-small`; must match the model used to build `ai/index/`) | `backend/app/services/ai_service.py`, `ai/rag/rebuild_index.py`, `ai/vector_store/faiss_store.py` |
 | `NPS_API_KEY` | no (without it the park alerts endpoint returns an error message) | `backend/app/routes/nps.py` |
@@ -107,7 +106,6 @@ python -m backend.scripts.cache_trail_photos --dry-run  # preview; drop --dry-ru
 python -m backend.scripts.cache_wildlife_alerts         # bear/lion/moose alerts on map pins (--max-trails N)
 python -m backend.scripts.seed_reviews                  # sample reviews
 python -m backend.scripts.seed_conditions               # sample condition reports
-python -m data_engineering.pipeline.sentiment_analyzer  # needs transformers; writes sentiment_summary
 ```
 
 An earlier doc said the photo cache takes about 2 minutes (TODO: verify).
@@ -148,9 +146,7 @@ Open http://localhost:3000. API docs (Swagger) are at http://localhost:8000/docs
 | Frontend | open http://localhost:3000 | map with trail pins |
 | Trail search | `curl "http://localhost:8000/api/trails/search/Bear?page_size=3"` | JSON with trails |
 | Chat | ask a question in the chat panel | an answer whose `quality_check.status` is not `mock` |
-| Smoke tests | `bash scripts/test_features.sh` | curl checks against both running servers |
-
-A Postman collection is in `backend/postman-tests/`.
+| API docs | open http://localhost:8000/docs | interactive OpenAPI page |
 
 ## 9. Run the tests
 
@@ -159,12 +155,7 @@ The backend tests read and write MongoDB, so they only ever use a **local** data
 ```bash
 docker compose up -d --wait                 # local MongoDB 7.0 on 127.0.0.1:27017
 
-# The backend tests expect trail and trailhead data (one-time load):
-MONGO_URI=mongodb://127.0.0.1:27017 python -c "
-from data_engineering.connectors.mongo_loader import load_json_file_to_mongo as load
-load('data_engineering/datasets/trails_enriched.json', collection_name='trails')
-load('data_engineering/datasets/trailheads.json', collection_name='trailheads')"
-
+# The test database (trailblaze_test) is seeded automatically on first run.
 pytest ai/tests backend/tests data_engineering/tests
 ```
 

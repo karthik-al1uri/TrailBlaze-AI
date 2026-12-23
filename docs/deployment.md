@@ -25,9 +25,9 @@ Target: backend on Google Cloud Run, database on MongoDB Atlas (M0), frontend on
 | Chat latency | 7.4 to 8.6 s per request (OpenAI bound); `/api/weather` 0.35 s |
 | Atlas | M0 cluster, database `trailblaze`; 37,646 documents restored on 2026-12-22, then the 7 reference collections re-synced in Stage 2.6 (42,373 documents; section 5) |
 
-Stage 2.6 live smoke (revision 00004): verifier SHIP 10/10, details in [progress/stage-2.md](progress/stage-2.md#stage-26-wrap-up-2026-12-22).
+Stage 2.6 live smoke (revision 00004): all 10 checks passed.
 
-Smoke test (live, 2026-12-22, on revision 00002 before Stage 2.5; the Stage 2.5 smoke test, verifier SHIP 10/10 on revision 00003, is in [progress/stage-2.md](progress/stage-2.md)):
+Smoke test (live, 2026-12-22, on revision 00002; the later runs on revisions 00003 and 00004 passed all 10 checks):
 
 | Check | Result |
 |---|---|
@@ -483,7 +483,7 @@ Other settings (env vars, secrets, service account, scaling) are kept from the p
 
 ## 8. Known limits
 
-- Resolved in Stage 2.6: USFS ids (trail-number ids; old `usfs:n-<slug>` ids resolve through `legacy_trail_ids`) and the OSM backfill. 11 of 1,040 OSM trails still have no coordinates. See [progress/stage-2.md](progress/stage-2.md#stage-26-wrap-up-2026-12-22).
+- Resolved in Stage 2.6: USFS ids (trail-number ids; old `usfs:n-<slug>` ids resolve through `legacy_trail_ids`) and the OSM backfill. 11 of 1,040 OSM trails still have no coordinates.
 - GREYROCK (`usfs:946`) has manager "Rio Grande NF" although its route is near Fort Collins (TODO: verify; likely source data). 190 reviews and 18 conditions have no `trail_id` (name matches no trail).
 - USFS routes are fetched on demand from the USFS service. They returned 502 while it was down (Stage 2) and work again as of 2026-12-22 21:20 UTC. If USFS goes down again, the backend returns 502 "Route service unavailable" gracefully.
 - Resolved in Stage 2.5: response compression (gzip, 198 KB for `/featured`) and Artifact Registry image accumulation (cleanup policy keeps 2).

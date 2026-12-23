@@ -227,12 +227,12 @@ Configuration (`backend/app/config.py`) reads environment variables and loads th
 | GET | `/api/conditions/{trail_name}` | reports for one trail. `limit` (default 5). |
 | POST | `/api/reviews` | body `{trail_name, rating (1 to 5), title, body, hike_date, difficulty_felt}`; `difficulty_felt` is checked against a fixed list. |
 | GET | `/api/reviews/{trail_name}` | `limit` (default 10, max 50), `sort` (`newest` default, else oldest first). |
-| GET | `/api/reviews/{trail_name}/summary` | average rating, totals, breakdowns, and the trail's cached `sentiment_summary`. |
+| GET | `/api/reviews/{trail_name}/summary` | average rating, totals, breakdowns, and the trail's `sentiment_summary` if one was stored. |
 | GET | `/api/isochrone/` | `lat`, `lng`, `duration_minutes` (default 60). OpenRouteService `driving-car` isochrone when `ORS_API_KEY` is set; otherwise, or on error, a 32-point circle with `approximate: true` and a message. The frontend calls `/api/isochrone` without the trailing slash. |
 | GET | `/api/nps/alerts` | `park_code` (default `romo`). NPS alerts API (`limit=10`). Returns `{alerts: [{title, description, category, url}], park_code}`, or an `error` if `NPS_API_KEY` is not set. Not cached. |
 | GET | `/api/sun` | `lat`, `lng`. sunrise-sunset.org. Returns `sunrise, sunset, solar_noon, day_length, golden_hour_start`. |
 
-A Postman collection is in `backend/postman-tests/TrailBlaze_API.postman_collection.json`, and `scripts/test_features.sh` runs curl checks against running servers.
+Interactive API docs (OpenAPI) are served by FastAPI at `/docs` on a running backend.
 
 ---
 
@@ -273,7 +273,7 @@ gpx-preview/page.tsx → RouteMap.tsx; download button opens GET /api/geometry/g
 
 ### Features
 
-**Map** (`TrailMap.tsx`). Centered at 39.55, −105.78. Trails load from `GET /api/trails/featured?limit=10000` (re-fetched when the difficulty filter changes). Pins are a single emerald color; tooltips show name, difficulty, distance, nearby city and any wildlife alert. Clusters are emerald circles sized 34, 40 or 48 px by count. Clicking a cluster of 5 or fewer trails opens `ClusterDrawer`; larger clusters load their trails into the sidebar. Base layers: Street (OpenStreetMap), Topo (OpenTopoMap), Satellite (ESRI World Imagery), USGS Topo, plus a Mapbox satellite-streets layer only when `NEXT_PUBLIC_MAPBOX_TOKEN` is set. Overlays: Hiking Routes (WaymarkedTrails), 3D Terrain (Stadia/Stamen terrain tiles), Fire Risk, Avalanche Zones, Trail Pins, and Crowd Density (circles sized by each trail's `review_count`). **"Fire Risk" never draws:** it requests a WMS layer from the NIFC ArcGIS *FeatureServer query* endpoint, which is not a WMS service, and every request returned HTTP 400 in the December 2026 review. **The "Avalanche Zones" overlay loads Stadia `stamen_toner_lines` tiles, not avalanche data**, despite a code comment naming CAIC. A pill at the bottom left of the map shows "N trails on map". On desktop the layer control is always expanded; on mobile it collapses. Known layout and stacking problems are listed in [design-review.md](design-review.md).
+**Map** (`TrailMap.tsx`). Centered at 39.55, −105.78. Trails load from `GET /api/trails/featured?limit=10000` (re-fetched when the difficulty filter changes). Pins are a single emerald color; tooltips show name, difficulty, distance, nearby city and any wildlife alert. Clusters are emerald circles sized 34, 40 or 48 px by count. Clicking a cluster of 5 or fewer trails opens `ClusterDrawer`; larger clusters load their trails into the sidebar. Base layers: Street (OpenStreetMap), Topo (OpenTopoMap), Satellite (ESRI World Imagery), USGS Topo, plus a Mapbox satellite-streets layer only when `NEXT_PUBLIC_MAPBOX_TOKEN` is set. Overlays: Hiking Routes (WaymarkedTrails), 3D Terrain (Stadia/Stamen terrain tiles), Fire Risk, Avalanche Zones, Trail Pins, and Crowd Density (circles sized by each trail's `review_count`). **"Fire Risk" never draws:** it requests a WMS layer from the NIFC ArcGIS *FeatureServer query* endpoint, which is not a WMS service, and every request returned HTTP 400 in the December 2026 review. **The "Avalanche Zones" overlay loads Stadia `stamen_toner_lines` tiles, not avalanche data**, despite a code comment naming CAIC. A pill at the bottom left of the map shows "N trails on map". On desktop the layer control is always expanded; on mobile it collapses. Known layout and stacking problems on mobile are being fixed in the December 2026 redesign.
 
 **Selected trail on the map.** The route is drawn as a polyline colored by difficulty (green easy, amber moderate, red hard) over a wider white outline, with a white-filled start circle and a color-filled end circle, blue "P" trailhead markers, and a larger teal pin; the map fits the route. After a chat answer, all referenced trails are drawn and fitted.
 
@@ -289,7 +289,7 @@ gpx-preview/page.tsx → RouteMap.tsx; download button opens GET /api/geometry/g
 - Fitness profile (gear icon, "My Fitness Profile", stored as `trailblaze_fitness`): level (beginner, intermediate, advanced), max distance (up to 30 mi), max elevation gain (up to 5,000 ft), surface (any, paved, dirt, gravel), and a toggle to filter. Cards outside the profile are dimmed and tagged "Outside your level"; matches show "✓ Matches your profile" and a pace-based hike-time estimate (`TrailCards.tsx`).
 - Trail cards: photo, name, location, difficulty, distance, elevation gain, star rating, TrailBlaze Score badge, and a "Sort by Score" toggle. Cards scroll horizontally on mobile and stack vertically on desktop.
 - Dark mode toggle, stored as `trailblaze_dark`. It only adds a `dark` class and a dark background to the page root; no component has `dark:` styles, so the interface stays light.
-- On mobile, a bottom navigation bar with Map, Search, Chat and Saved tabs. The Search and Saved overlays and the trail detail panel currently render underneath the map on mobile (see [design-review.md](design-review.md), H1).
+- On mobile, a bottom navigation bar with Map, Search, Chat and Saved tabs. The Search and Saved overlays and the trail detail panel currently render underneath the map on mobile.
 
 **Trail detail panel** (`TrailDetail.tsx`, 340 px wide on desktop, full screen on mobile). Sections include:
 - Hero photo; name; difficulty badge; TrailBlaze Score; REI Hiking Project fields (`hp_rating`, `hp_summary`) when present.
@@ -358,7 +358,7 @@ Database name from `MONGO_DB_NAME` (default `trailblaze`). Collections used in c
 | `trail_geometry` | the data load (origin `load`) and `services/geometry_cache.py` (on-demand fetch, elevation, trailheads), keyed by `trail_id` | `/api/geometry` and its GPX endpoints |
 | `trailheads` | `mongo_loader.py` | trailhead routes |
 | `trail_photos` | `backend/scripts/cache_trail_photos.py` | `/api/photos` |
-| `reviews` | `/api/reviews`, `backend/scripts/seed_reviews.py` | review routes, seasonal analyzer, sentiment script |
+| `reviews` | `/api/reviews`, `backend/scripts/seed_reviews.py` | review routes, seasonal analyzer |
 | `conditions` | `/api/conditions/report`, `backend/scripts/seed_conditions.py` | condition routes |
 | `sessions`, `chat_history` | chat and session routes | chat and session routes |
 | `itineraries` | itinerary routes | itinerary routes |
@@ -417,7 +417,6 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 | NPS API | Park alerts for national park trails (free key). |
 | Docker | Packages the backend and the FAISS index into one image. |
 | Vercel | Hosts the Next.js app. Earlier docs mention a global CDN and automatic HTTPS; those are Vercel platform features, not settings in this repository. |
-| DistilBERT | Sentiment classification of reviews in an offline script. It is **not** used as a reranker. |
 
 **Why RAG instead of sending all trail data to the model?** Sending all 5,714 trails would far exceed a single prompt and cost much more per request. Retrieval sends only the 3 most relevant trails, and the synthesizer is told to use only those, which limits invented trails.
 
@@ -464,7 +463,6 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 - `/health` does not check MongoDB or the FAISS index.
 - The chat fallback returns a canned answer that looks like a real one (only `quality_check.status` says `mock`).
 - The Hiking Project fields (`hp_*`) are mostly empty; earlier docs say the Hiking Project API shut down in December 2020 (TODO: verify).
-- Several requirements are undeclared (for example `transformers` for the sentiment script) (unused ones were removed in December 2026); see [setup.md](setup.md#python-dependencies).
 
 ---
 
@@ -492,16 +490,13 @@ Generated from `git ls-files` (December 2026). `__init__.py` files and dataset c
 │   ├── rag/                    rebuild_index.py, retriever.py
 │   ├── services/               geography.py, weather.py
 │   ├── tests/                  5 test files
-│   ├── vector_store/           faiss_store.py, sample_trails.py (demo helpers)
-│   ├── conftest.py, requirements.txt
-│   └── run_demo.py             Task 1 demo: sample trails through the graph
+│   └── conftest.py, requirements.txt
 ├── backend/
 │   ├── app/
 │   │   ├── models/             chat.py, itinerary.py, session.py, trail.py
 │   │   ├── routes/             15 route modules
 │   │   ├── services/           ai_service, crowd_predictor, scoring, seasonal_analyzer, wildlife_alerts
 │   │   └── config.py, database.py, main.py
-│   ├── postman-tests/          TrailBlaze_API.postman_collection.json
 │   ├── scripts/                cache_trail_centroids, cache_trail_photos, cache_wildlife_alerts,
 │   │                           seed_conditions, seed_reviews
 │   ├── tests/                  test_api.py, test_e2e.py, test_geometry_cache.py
@@ -510,26 +505,24 @@ Generated from `git ls-files` (December 2026). `__init__.py` files and dataset c
 │   ├── cleaning_chunking/      chunker.py, normalizer.py
 │   ├── connectors/             cotrex_api.py, mongo_loader.py (COTREX); usfs_connector.py,
 │   │                           osm_overpass_connector.py, nps_rmnp_connector.py, mongo_guard.py
-│   ├── datasets/               6 JSON files (see data-pipeline.md)
-│   ├── pipeline/               fetch_cotrex.py, full_pipeline.py, sentiment_analyzer.py
+│   ├── datasets/               3 JSON files (see data-pipeline.md)
+│   ├── pipeline/               fetch_cotrex.py, full_pipeline.py
 │   ├── scrapers/               review_generator.py (synthetic reviews)
 │   ├── tests/                  10 test files
 │   ├── conftest.py
 │   └── load_all.py             runs the USFS/OSM/NPS loaders (local MongoDB only by default)
-├── docs/                       architecture, setup, data-pipeline, deployment, agent-context,
-│   │                           design-review, CHANGELOG-cleanup
-│   ├── assets/Diagrams/        RAG.drawio.png, Pipeline Service.jpg, Final-Integration.drawio.png,
-│   │                           XML-code/ (draw.io sources of the three diagrams)
-│   ├── assets/rag-diagram.xml  draw.io source of a simpler pipeline diagram (not rendered)
-│   └── design-review/          screenshots for design-review.md
+├── docs/                       architecture, setup, data-pipeline, deployment
+│   └── assets/                 screenshot-desktop.jpg; diagrams/ (rag-application.png,
+│                               platform-services.jpg, integrated-system.png; src/ draw.io sources)
 ├── frontend/nextjs-app/
 │   ├── src/app/                page.tsx, layout.tsx, globals.css, gpx-preview/page.tsx
 │   ├── src/components/         11 components
 │   ├── src/lib/api.ts
 │   └── next.config.ts, package.json, package-lock.json, tsconfig.json
-├── scripts/                    start.sh, stop.sh, test_features.sh (start.sh writes git-ignored logs/)
-├── .dockerignore, .gitignore, Dockerfile, docker-compose.yml (local MongoDB), README.md,
-│   requirements-deploy.txt
+├── scripts/                    start.sh, stop.sh (start.sh writes git-ignored logs/)
+├── .github/workflows/ci.yml    tests, lint and build on every push and pull request
+├── .dockerignore, .gcloudignore, .gitignore, Dockerfile, docker-compose.yml (local MongoDB),
+│   README.md, LICENSE, CONTRIBUTING.md, pytest.ini, conftest.py, requirements-deploy.txt, requirements-dev.txt
 ```
 
 ---
@@ -573,7 +566,7 @@ The project began as a six-task team plan for the course. The plan is kept here 
 <details>
 <summary>Original task breakdown (from <code>assets/tasks.txt</code>)</summary>
 
-**Task 1: AI orchestration.** Python, LangGraph, FAISS, OpenAI/Claude API. Build a LangGraph state flow routing prompts across weather and vector agents; embed sample queries into a test FAISS index; synthesize answers from retrieved context with controlled multi-agent logic. *Output:* a runnable script that takes a hardcoded prompt, creates embeddings, retrieves from a dummy FAISS store and returns one grounded answer through LangGraph. (Built as `ai/run_demo.py`.)
+**Task 1: AI orchestration.** Python, LangGraph, FAISS, OpenAI/Claude API. Build a LangGraph state flow routing prompts across weather and vector agents; embed sample queries into a test FAISS index; synthesize answers from retrieved context with controlled multi-agent logic. *Output:* a runnable script that takes a hardcoded prompt, creates embeddings, retrieves from a dummy FAISS store and returns one grounded answer through LangGraph. (Built as a demo script, removed in December 2026 once the full pipeline replaced it.)
 
 **Task 2: Data engineering.** Python, BeautifulSoup, Selenium, COTREX API, MongoDB. Scrape Colorado trail reviews from approved forum sources; pull official trail metadata and geospatial fields from COTREX; clean, normalize and chunk content into embedding-ready records with traceable source fields. *Output:* a validated dataset of at least 1,000 Colorado trails with metadata and reviews, as JSON or MongoDB documents, chunked for vectorization. (Built with COTREX data and synthetic reviews; no scraping.)
 
