@@ -15,7 +15,6 @@ data_engineering
 .claude
 ai/tests
 backend/tests
-backend/postman-tests
 backups
 docs
 logs

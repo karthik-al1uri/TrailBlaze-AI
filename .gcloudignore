@@ -13,7 +13,6 @@ logs/
 docs/
 ai/tests/
 backend/tests/
-backend/postman-tests/
 .claude/
 .env
 .env.*
