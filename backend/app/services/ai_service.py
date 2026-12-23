@@ -170,7 +170,7 @@ async def _warmup() -> None:
         raise
     except Exception as e:
         logger.warning(
-            f"AI service init failed ({type(e).__name__}); chat will use fallback mock responses."
+            f"AI service init failed ({type(e).__name__}); AI routes will return 503."
         )
 
 

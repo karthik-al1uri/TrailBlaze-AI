@@ -6,11 +6,13 @@ using GPT-4o-mini based on current weather, season, and trail characteristics.
 import os
 import logging
 from pathlib import Path
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
+from backend.app.services import ai_service
 from backend.app.services.rate_limit import llm_rate_limit
+from backend.app.services.unavailable import assistant_unavailable
 
 # Load the repository-root .env. Never override variables that are already set
 # (for example a local MONGO_URI used by tests and local runs).
@@ -32,14 +34,17 @@ class NarrateResponse(BaseModel):
 
 
 @router.post("/narrate", response_model=NarrateResponse, dependencies=[Depends(llm_rate_limit("auto"))])
-async def narrate_trail(req: NarrateRequest):
-    """Generate an AI-powered 2-3 sentence hike preview."""
+async def narrate_trail(req: NarrateRequest, request: Request):
+    """Generate an AI-powered 2-3 sentence hike preview.
+
+    503 (reason assistant_unavailable) when the AI stack failed to start, no
+    key is configured, or the LLM call fails. Never returns placeholder text.
+    """
     api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        logger.warning("OPENAI_API_KEY not found in env")
-        return NarrateResponse(
-            narrative="AI narrative unavailable — OPENAI_API_KEY not configured."
-        )
+    if ai_service._ai_state == "failed" or not api_key:
+        if not api_key:
+            logger.warning("OPENAI_API_KEY not configured")
+        return await assistant_unavailable(request)
 
     prompt = (
         f"Write a 2-3 sentence hiking preview for {req.trail_name}. "
@@ -91,6 +96,4 @@ async def narrate_trail(req: NarrateRequest):
     except Exception as e:
         logger.warning(f"Narrate (httpx) error: {e}")
 
-    return NarrateResponse(
-        narrative="Unable to generate AI preview at this time."
-    )
+    return await assistant_unavailable(request, llm_called=True)

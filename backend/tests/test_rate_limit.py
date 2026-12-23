@@ -20,6 +20,25 @@ def frozen_minute(monkeypatch):
     monkeypatch.setattr(rl, "_now", lambda: 1_700_000_030.0 - (1_700_000_030 % 60) + 30)
 
 
+@pytest.fixture(autouse=True)
+def fake_openai(monkeypatch):
+    """Offline stand-in for the narrate LLM call, so narrate succeeds (200)."""
+    import openai
+    from types import SimpleNamespace
+
+    class _Completions:
+        async def create(self, **kwargs):
+            msg = SimpleNamespace(content=" A fine day for a hike. ")
+            return SimpleNamespace(choices=[SimpleNamespace(message=msg)])
+
+    class _FakeClient:
+        def __init__(self, *a, **k):
+            self.chat = SimpleNamespace(completions=_Completions())
+
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test-not-real")
+    monkeypatch.setattr(openai, "AsyncOpenAI", _FakeClient)
+
+
 @pytest_asyncio.fixture
 async def client():
     await connect_db()
