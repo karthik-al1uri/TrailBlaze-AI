@@ -248,3 +248,59 @@ def _reset_rate_limits():
     _clear()
     yield
     _clear()
+
+
+@pytest.fixture(autouse=True)
+def _fake_auth(monkeypatch):
+    """Token `tok-<uid>` verifies to that uid; anything else is rejected."""
+    from backend.app.services import auth
+    from backend.tests.authutil import claims_for
+
+    async def fake_verify(token):
+        if token.startswith("tok-") and len(token) > 4:
+            return claims_for(token[4:])
+        if token.startswith("unv-") and len(token) > 4:  # email not verified
+            return {**claims_for(token[4:]), "email_verified": False}
+        raise ValueError("invalid token")
+
+    monkeypatch.setattr(auth, "verify_id_token", fake_verify)
+
+
+@pytest.fixture(autouse=True)
+def _clean_account_data():
+    """Remove per-test account data from the TEST database only."""
+    from pymongo import MongoClient
+
+    def _clean():
+        client = MongoClient(TEST_MONGO_URI, serverSelectionTimeoutMS=2000)
+        try:
+            db = client[TEST_MONGO_DB_NAME]
+            for name in ("users", "user_quota", "ai_usage", "ai_feedback",
+                         "trail_views", "sessions", "chat_history", "itineraries"):
+                db[name].delete_many({})
+            db["reviews"].delete_many({"uid": {"$exists": True}})
+            db["conditions"].delete_many({"uid": {"$exists": True}})
+        finally:
+            client.close()
+
+    _clean()
+    yield
+    _clean()
+
+
+import pytest_asyncio  # noqa: E402
+
+
+@pytest_asyncio.fixture
+async def client():
+    """ASGI client without credentials; pass headers=authutil.login(uid)."""
+    from httpx import ASGITransport, AsyncClient
+
+    from backend.app.database import close_db, connect_db
+    from backend.app.main import app
+
+    await connect_db()
+    async with AsyncClient(transport=ASGITransport(app=app),
+                           base_url="http://test") as ac:
+        yield ac
+    await close_db()

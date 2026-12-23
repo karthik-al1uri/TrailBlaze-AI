@@ -2,9 +2,10 @@
 
 import uuid
 from datetime import datetime, timezone
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 
 from backend.app.database import get_db
+from backend.app.services.auth import require_user
 from backend.app.models.session import (
     SessionCreate,
     SessionResponse,
@@ -16,13 +17,19 @@ router = APIRouter(prefix="/api/sessions", tags=["sessions"])
 
 
 @router.post("", response_model=SessionResponse, status_code=201)
-async def create_session(body: SessionCreate = SessionCreate()):
-    """Create a new chat session."""
+async def create_session(body: SessionCreate = SessionCreate(),
+                         user: dict = Depends(require_user)):
+    """Create a new chat session owned by the caller."""
+    return await new_session(user["uid"])
+
+
+async def new_session(uid: str) -> SessionResponse:
     db = get_db()
     now = datetime.now(timezone.utc)
     session = {
         "session_id": str(uuid.uuid4()),
-        "user_id": body.user_id or "anonymous",
+        "uid": uid,
+        "user_id": uid,
         "created_at": now,
         "updated_at": now,
         "message_count": 0,
@@ -32,11 +39,11 @@ async def create_session(body: SessionCreate = SessionCreate()):
 
 
 @router.get("/{session_id}", response_model=SessionResponse)
-async def get_session(session_id: str):
-    """Get session details."""
+async def get_session(session_id: str, user: dict = Depends(require_user)):
+    """Get session details (owner only)."""
     db = get_db()
     session = await db.sessions.find_one(
-        {"session_id": session_id}, {"_id": 0}
+        {"session_id": session_id, "uid": user["uid"]}, {"_id": 0}
     )
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
@@ -44,19 +51,22 @@ async def get_session(session_id: str):
 
 
 @router.get("/{session_id}/history", response_model=ChatHistoryResponse)
-async def get_chat_history(session_id: str):
+async def get_chat_history(session_id: str, user: dict = Depends(require_user)):
     """Get all chat messages for a session."""
     db = get_db()
 
     # Verify session exists
-    session = await db.sessions.find_one({"session_id": session_id})
+    session = await db.sessions.find_one(
+        {"session_id": session_id, "uid": user["uid"]})
     if not session:
         raise HTTPException(status_code=404, detail="Session not found")
 
     cursor = db.chat_history.find(
-        {"session_id": session_id}, {"_id": 0, "session_id": 0}
+        {"session_id": session_id}, {"session_id": 0}
     ).sort("timestamp", 1)
     messages = await cursor.to_list(length=1000)
+    for m in messages:
+        m["message_id"] = str(m.pop("_id"))
 
     return ChatHistoryResponse(
         session_id=session_id,
@@ -65,12 +75,12 @@ async def get_chat_history(session_id: str):
     )
 
 
-async def save_message(session_id: str, role: str, content: str):
-    """Helper: persist a chat message and update session."""
+async def save_message(session_id: str, role: str, content: str) -> str:
+    """Helper: persist a chat message and update session; returns its id."""
     db = get_db()
     now = datetime.now(timezone.utc)
 
-    await db.chat_history.insert_one({
+    inserted = await db.chat_history.insert_one({
         "session_id": session_id,
         "role": role,
         "content": content,
@@ -81,3 +91,4 @@ async def save_message(session_id: str, role: str, content: str):
         {"session_id": session_id},
         {"$set": {"updated_at": now}, "$inc": {"message_count": 1}},
     )
+    return str(inserted.inserted_id)

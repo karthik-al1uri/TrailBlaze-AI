@@ -27,11 +27,12 @@ import logging
 import time
 from datetime import datetime, timedelta, timezone
 
-from fastapi import Request
+from fastapi import Depends, Request
 from fastapi.responses import JSONResponse
 
 from backend.app.config import settings
 from backend.app.database import get_db
+from backend.app.services.auth import require_ai_user
 
 logger = logging.getLogger(__name__)
 
@@ -79,17 +80,22 @@ def client_key(request: Request) -> tuple[str, str]:
 class RateLimitExceeded(Exception):
     """Raised by llm_rate_limit; rendered as a 429 by rate_limit_handler."""
 
-    def __init__(self, kind: str, message: str, retry_after: int):
+    def __init__(self, kind: str, message: str, retry_after: int,
+                 reason: str | None = None):
         super().__init__(message)
         self.kind = kind
+        self.reason = reason
         self.message = message
         self.retry_after = max(1, retry_after)
 
 
 async def rate_limit_handler(request: Request, exc: RateLimitExceeded):
+    content = {"detail": exc.message, "limit": exc.kind}
+    if exc.reason:
+        content["reason"] = exc.reason
     return JSONResponse(
         status_code=429,
-        content={"detail": exc.message, "limit": exc.kind},
+        content=content,
         headers={"Retry-After": str(exc.retry_after)},
     )
 
@@ -147,12 +153,59 @@ async def _check_daily(group: str, key: str, per_day: int, now: datetime) -> str
     return kind
 
 
+async def _refund_user_quota(request: Request) -> None:
+    uq = getattr(request.state, "user_quota", None)
+    if not uq:
+        return
+    request.state.user_quota = None
+    try:
+        await get_db().user_quota.update_one(
+            {"_id": uq["id"], "count": {"$gt": 0}}, {"$inc": {"count": -1}})
+    except Exception as exc:
+        logger.warning("user quota refund failed: %s", type(exc).__name__)
+
+
+def user_quota_id(uid: str, now: datetime) -> str:
+    return f"{uid}:{now:%Y-%m-%d}"
+
+
+async def user_ai_quota(request: Request, user: dict = Depends(require_ai_user)) -> None:
+    """Per-user daily AI quota (USER_AI_DAILY_QUOTA), counted atomically in Mongo.
+
+    Runs after the per-IP/global limiter. Refunded by refund_quota when the
+    assistant is unavailable without an LLM call. Fails open on DB errors.
+    """
+    now = datetime.now(timezone.utc)
+    doc_id = user_quota_id(user["uid"], now)
+    try:
+        coll = get_db().user_quota
+        doc = await coll.find_one_and_update(
+            {"_id": doc_id},
+            {"$inc": {"count": 1},
+             "$setOnInsert": {"uid": user["uid"], "day": f"{now:%Y-%m-%d}",
+                              "created_at": now}},
+            upsert=True, return_document=True)
+        over = doc.get("count", 0) > settings.USER_AI_DAILY_QUOTA
+        if over:
+            await coll.update_one({"_id": doc_id}, {"$inc": {"count": -1}})
+    except Exception as exc:  # fail open
+        logger.warning("user quota check failed, allowing: %s", type(exc).__name__)
+        return
+    if over:
+        raise RateLimitExceeded(
+            "user", "You've used all of today's AI questions. They reset at "
+            "midnight UTC; trail search and maps still work.",
+            _seconds_to_midnight(now), reason="user_quota")
+    request.state.user_quota = {"id": doc_id}
+
+
 async def refund_quota(request: Request) -> None:
     """Give back the quota counted for this request (best effort).
 
     Used when a route answers 503 without ever calling the LLM, so an outage
     does not eat the user's per-minute/per-day allowance or the global cap.
     """
+    await _refund_user_quota(request)
     q = getattr(request.state, "quota", None)
     if not q:
         return

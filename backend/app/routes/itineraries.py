@@ -15,7 +15,9 @@ logger = logging.getLogger(__name__)
 
 from backend.app.database import get_db
 from backend.app.services import ai_service
-from backend.app.services.rate_limit import llm_rate_limit
+from backend.app.services.auth import require_ai_user, require_user
+from backend.app.services.rate_limit import llm_rate_limit, user_ai_quota
+from backend.app.services.usage import log_usage, usage_from_openai
 from backend.app.services.unavailable import assistant_unavailable
 from backend.app.models.itinerary import (
     ItineraryCreate,
@@ -27,12 +29,13 @@ router = APIRouter(prefix="/api/itineraries", tags=["itineraries"])
 
 
 @router.post("", response_model=ItineraryResponse, status_code=201)
-async def create_itinerary(body: ItineraryCreate):
+async def create_itinerary(body: ItineraryCreate, user: dict = Depends(require_user)):
     """Create a new itinerary."""
     db = get_db()
     now = datetime.now(timezone.utc)
     itinerary = {
         "itinerary_id": str(uuid.uuid4()),
+        "uid": user["uid"],
         "title": body.title,
         "session_id": body.session_id,
         "trails": [t.model_dump() for t in body.trails],
@@ -44,10 +47,10 @@ async def create_itinerary(body: ItineraryCreate):
 
 
 @router.get("", response_model=ItineraryListResponse)
-async def list_itineraries():
+async def list_itineraries(user: dict = Depends(require_user)):
     """List all itineraries."""
     db = get_db()
-    cursor = db.itineraries.find({}, {"_id": 0}).sort("created_at", -1)
+    cursor = db.itineraries.find({"uid": user["uid"]}, {"_id": 0}).sort("created_at", -1)
     items = await cursor.to_list(length=100)
     return ItineraryListResponse(
         itineraries=[ItineraryResponse(**i) for i in items],
@@ -56,11 +59,11 @@ async def list_itineraries():
 
 
 @router.get("/{itinerary_id}", response_model=ItineraryResponse)
-async def get_itinerary(itinerary_id: str):
+async def get_itinerary(itinerary_id: str, user: dict = Depends(require_user)):
     """Get a single itinerary."""
     db = get_db()
     item = await db.itineraries.find_one(
-        {"itinerary_id": itinerary_id}, {"_id": 0}
+        {"itinerary_id": itinerary_id, "uid": user["uid"]}, {"_id": 0}
     )
     if not item:
         raise HTTPException(status_code=404, detail="Itinerary not found")
@@ -68,10 +71,11 @@ async def get_itinerary(itinerary_id: str):
 
 
 @router.delete("/{itinerary_id}", status_code=204)
-async def delete_itinerary(itinerary_id: str):
+async def delete_itinerary(itinerary_id: str, user: dict = Depends(require_user)):
     """Delete an itinerary."""
     db = get_db()
-    result = await db.itineraries.delete_one({"itinerary_id": itinerary_id})
+    result = await db.itineraries.delete_one(
+        {"itinerary_id": itinerary_id, "uid": user["uid"]})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Itinerary not found")
 
@@ -83,8 +87,13 @@ class GenerateItineraryRequest(BaseModel):
     interests: Optional[str] = None
 
 
-@router.post("/generate", dependencies=[Depends(llm_rate_limit("assistant"))])
-async def generate_itinerary(req: GenerateItineraryRequest, request: Request):
+@router.post("/generate", dependencies=[
+    Depends(require_ai_user),
+    Depends(llm_rate_limit("assistant")),
+    Depends(user_ai_quota),
+])
+async def generate_itinerary(req: GenerateItineraryRequest, request: Request,
+                             user: dict = Depends(require_ai_user)):
     """AI-powered itinerary generation using GPT-4o-mini.
 
     503 (reason assistant_unavailable) when the AI stack failed to start, no
@@ -137,6 +146,9 @@ async def generate_itinerary(req: GenerateItineraryRequest, request: Request):
             resp.raise_for_status()
             data = resp.json()
             itinerary_text = data["choices"][0]["message"]["content"].strip()
+            tin, tout, est = usage_from_openai(data.get("usage"), prompt, itinerary_text)
+            await log_usage(user["uid"], "itinerary",
+                            os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"), tin, tout, est)
             return {"itinerary": itinerary_text, "days": req.days}
 
     except Exception as e:

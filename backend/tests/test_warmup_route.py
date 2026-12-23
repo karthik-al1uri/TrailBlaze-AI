@@ -6,6 +6,7 @@ import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+from backend.tests.authutil import login
 from backend.app.database import close_db, connect_db, get_db
 from backend.app.main import app
 from backend.app.services import ai_service
@@ -14,7 +15,7 @@ from backend.app.services import ai_service
 @pytest_asyncio.fixture
 async def client():
     await connect_db()
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=login()) as ac:
         yield ac
     await ai_service.stop_ai_warmup()
     await close_db()

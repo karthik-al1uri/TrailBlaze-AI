@@ -4,12 +4,35 @@ Each function takes a TrailBlazeState and returns a partial state update.
 """
 
 import os
-from typing import Dict, Any
+from contextvars import ContextVar
+from typing import Dict, Any, List, Optional
 
 from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
 from ai.langgraph.state import TrailBlazeState
+
+
+# Token usage of every LLM call made while a sink is set (see ai_service.run_query).
+usage_sink: ContextVar[Optional[List[Dict[str, Any]]]] = ContextVar(
+    "usage_sink", default=None)
+
+
+def _record_usage(messages: list, response) -> None:
+    """Append this call's token counts to the active sink (chars/4 if unknown)."""
+    sink = usage_sink.get()
+    if sink is None:
+        return
+    meta = getattr(response, "usage_metadata", None) or {}
+    if meta.get("input_tokens") is not None:
+        sink.append({"input_tokens": int(meta.get("input_tokens") or 0),
+                     "output_tokens": int(meta.get("output_tokens") or 0),
+                     "estimated": False})
+        return
+    prompt = sum(len(str(getattr(m, "content", ""))) for m in messages)
+    answer = len(str(getattr(response, "content", "")))
+    sink.append({"input_tokens": max(1, prompt // 4),
+                 "output_tokens": max(1, answer // 4), "estimated": True})
 
 
 def _build_history_messages(chat_history: list) -> list:
@@ -82,6 +105,7 @@ def router_agent(state: TrailBlazeState) -> Dict[str, Any]:
         HumanMessage(content=f"{history_context}Current query: {state['user_query']}"),
     ]
     response = llm.invoke(messages)
+    _record_usage(messages, response)
     route = response.content.strip().lower()
 
     if route not in ("trail", "weather", "both"):
@@ -312,4 +336,5 @@ def synthesizer_agent(state: TrailBlazeState) -> Dict[str, Any]:
     )))
 
     response = llm.invoke(messages)
+    _record_usage(messages, response)
     return {"answer": response.content.strip()}

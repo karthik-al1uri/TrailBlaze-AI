@@ -13,11 +13,12 @@ class ChatMessage(BaseModel):
     role: str = Field(..., pattern="^(user|assistant|system)$")
     content: str
     timestamp: datetime = Field(default_factory=datetime.utcnow)
+    message_id: Optional[str] = None
 
 
 class SessionCreate(BaseModel):
-    """Request body to create a new session."""
-    user_id: Optional[str] = "anonymous"
+    """Request body to create a new session (the owner comes from the token)."""
+    user_id: Optional[str] = None  # ignored; kept so old clients still validate
 
 
 class SessionResponse(BaseModel):

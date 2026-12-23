@@ -7,12 +7,15 @@ import os
 import uuid
 
 import httpx
+from datetime import datetime
+
 import pytest
 import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
+from backend.tests.authutil import login
 from backend.app.routes import conditions, photos, reviews, similar, trails
-from backend.app.services import trail_lookup as tl
+from backend.app.services import auth, trail_lookup as tl
 
 COT = "cotrex:100"
 USF = "usfs:n-columbine-trail"
@@ -57,10 +60,10 @@ async def db():
 
 @pytest_asyncio.fixture
 async def api(db, monkeypatch):
-    for mod in (trails, reviews, conditions, photos, similar):
+    for mod in (trails, reviews, conditions, photos, similar, auth):
         monkeypatch.setattr(mod, "get_db", lambda: db)
     from backend.app.main import app
-    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test") as ac:
+    async with AsyncClient(transport=ASGITransport(app=app), base_url="http://test", headers=login()) as ac:
         yield ac
 
 
@@ -238,13 +241,15 @@ async def test_seasonal_id_and_name(api, db, monkeypatch):
     assert (await db.trails.find_one({"trail_id": USF}))["best_months"] == [6]
     assert "best_months" not in await db.trails.find_one({"trail_id": OSM})
 
+_T3, _T2, _T1 = (datetime(2026, 12, d) for d in (3, 2, 1))
+
 
 @pytest.mark.asyncio
 async def test_reviews_by_id_include_legacy_and_post_stores_id(api, db):
     await db.reviews.insert_many([
-        {"trail_name": "Columbine Trail", "trail_id": USF, "rating": 5, "reported_at": 3},
-        {"trail_name": "Columbine Trail", "trail_id": COT, "rating": 1, "reported_at": 2},
-        {"trail_name": "Columbine Trail", "rating": 4, "reported_at": 1},  # legacy name-only
+        {"trail_name": "Columbine Trail", "trail_id": USF, "rating": 5, "reported_at": _T3, "uid": "other"},
+        {"trail_name": "Columbine Trail", "trail_id": COT, "rating": 1, "reported_at": _T2, "uid": "other"},
+        {"trail_name": "Columbine Trail", "rating": 4, "reported_at": _T1, "uid": "other"},  # legacy name-only
     ])
     r = (await api.get(f"/api/reviews/{USF}")).json()
     assert sorted(x["rating"] for x in r) == [4, 5]
@@ -254,11 +259,11 @@ async def test_reviews_by_id_include_legacy_and_post_stores_id(api, db):
     assert s["total_reviews"] == 2
 
     p = await api.post("/api/reviews", json={"trail_name": "Columbine Trail", "trail_id": USF, "rating": 3})
-    assert p.status_code == 200 and p.json()["trail_id"] == USF
+    assert p.status_code == 201 and p.json()["trail_id"] == USF
     saved = await db.reviews.find_one({"rating": 3})
     assert saved["trail_id"] == USF and saved["trail_name"] == "Columbine Trail"
     p = await api.post("/api/reviews", json={"trail_name": "Unknown Trail", "rating": 2})
-    assert "trail_id" not in p.json()
+    assert p.status_code == 404 and p.json()["reason"] == "not_found"
 
 
 @pytest.mark.asyncio
@@ -321,18 +326,18 @@ async def test_conditions_and_reviews_timestamps_are_utc_z(api, db):
     # Mongo hands back naive datetimes that are UTC; they must leave the API with a Z.
     when = datetime(2026, 12, 17, 5, 41, 39, 491000)
     await db.conditions.insert_one({"trail_name": "Columbine Trail", "trail_id": USF, "condition": "Muddy", "reported_at": when})
-    await db.reviews.insert_one({"trail_name": "Columbine Trail", "trail_id": USF, "rating": 5, "reported_at": when})
+    await db.reviews.insert_one({"trail_name": "Columbine Trail", "trail_id": USF, "rating": 5, "reported_at": when, "uid": "other"})
 
     recent = (await api.get("/api/conditions/recent")).json()
     assert recent[0]["reported_at"] == "2026-12-17T05:41:39.491000Z"
     per_trail = (await api.get(f"/api/conditions/{USF}")).json()
     assert per_trail[0]["reported_at"] == "2026-12-17T05:41:39.491000Z"
     rev = (await api.get(f"/api/reviews/{USF}")).json()
-    assert rev[0]["reported_at"] == "2026-12-17T05:41:39.491000Z"
+    assert rev[0]["created_at"] == "2026-12-17T05:41:39.491000Z"
 
     posted_c = (await api.post("/api/conditions/report", json={"trail_name": "Columbine Trail", "trail_id": USF, "condition": "Icy"})).json()
     posted_r = (await api.post("/api/reviews", json={"trail_name": "Columbine Trail", "trail_id": USF, "rating": 4})).json()
-    assert _is_utc_z(posted_c["reported_at"]) and _is_utc_z(posted_r["reported_at"])
+    assert _is_utc_z(posted_c["reported_at"]) and _is_utc_z(posted_r["created_at"])
 
 
 # --- event loop must not be blocked by slow external calls -------------------

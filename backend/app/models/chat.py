@@ -2,7 +2,7 @@
 Chat request/response models for the AI orchestration endpoint.
 """
 
-from typing import Optional, List, Dict, Any
+from typing import Optional, List, Dict, Any, Literal
 from pydantic import BaseModel, Field
 
 
@@ -33,3 +33,14 @@ class ChatResponse(BaseModel):
     weather_context: Optional[str] = None
     session_id: Optional[str] = None
     quality_check: Optional[Dict[str, Any]] = None
+    message_id: Optional[str] = None
+
+
+class ChatFeedback(BaseModel):
+    """Thumbs up/down on one assistant message."""
+    message_id: str = Field(..., min_length=1, max_length=64)
+    session_id: str = Field(..., min_length=1, max_length=64)
+    rating: Literal["up", "down"]
+    reason: Optional[Literal[
+        "wrong_trail", "wrong_facts", "not_helpful", "unsafe", "other"]] = None
+    comment: Optional[str] = Field(None, max_length=300)
