@@ -10,7 +10,7 @@ How to install, configure, run and test TrailBlaze AI locally. For how the syste
 | Node.js | tested with 26.13 | `package.json` sets no `engines` field. Earlier docs said 18+ (TODO: verify the minimum). |
 | MongoDB | Atlas, or local via `docker compose up -d --wait` | The backend will not start without a reachable MongoDB. The tests always use the local one. |
 | Docker | with Compose | For the local MongoDB in `docker-compose.yml`. |
-| OpenAI API key | | Needed for chat, the AI trail preview, itineraries and index rebuilds. Without it, chat returns a canned fallback answer. |
+| OpenAI API key | | Needed for chat, the AI trail preview, itineraries and index rebuilds. Without it the AI routes answer HTTP 503 (`assistant_unavailable`) and the app shows "The assistant is unavailable right now"; browsing, maps and search still work. |
 
 ## 1. Get the code
 
@@ -33,13 +33,14 @@ pip install -r ai/requirements.txt -r backend/requirements.txt
 
 ### Python dependencies
 
-There are three requirements files, all with minimum versions only (nothing is pinned):
+There are four requirements files. The two per-package files give minimum versions only; the deploy file is pinned:
 
 | File | Used for | Notes |
 |---|---|---|
 | `ai/requirements.txt` | AI pipeline and its tests | LangChain, LangGraph, FAISS, OpenAI, pytest |
 | `backend/requirements.txt` | FastAPI backend and its tests | FastAPI, Uvicorn, Motor/PyMongo, httpx, pytest-asyncio |
-| `requirements-deploy.txt` | Docker image (`Dockerfile`) | union of the above minus test tools |
+| `requirements-deploy.txt` | Docker image (`Dockerfile`) | union of the above minus test tools; top-level packages pinned with `==` (transitive dependencies still resolve at install time) |
+| `requirements-dev.txt` | CI and local test runs | the deploy file plus `pytest` and `pytest-asyncio` |
 
 Checked on 2026-12-19: installing `ai/` + `backend/` requirements together, or `requirements-deploy.txt` alone, gives no conflicts (`pip check` passes) and every shared package resolves to the same version.
 
@@ -64,7 +65,13 @@ There is exactly one env file: `.env` in the repository root. There is no templa
 | `CORS_ORIGINS` | no (default `http://localhost:3000`, comma-separated) | `backend/app/config.py` |
 | `DEBUG` | no (default `false`) | `backend/app/config.py` |
 | `NEXT_PUBLIC_API_BASE_URL` | no (default `http://localhost:8000`) | `frontend/nextjs-app/next.config.ts` (`/api/*` rewrite) |
-| `NEXT_PUBLIC_MAPBOX_TOKEN` | no (when set, adds a Mapbox satellite layer) | `frontend/nextjs-app/src/components/TrailMap.tsx` |
+| `NEXT_PUBLIC_APP_VERSION` | no (default: package version plus the short git SHA; shown in the Me tab and sent with error reports) | `frontend/nextjs-app/next.config.ts` |
+| `RATE_LIMIT_ENABLED` | no (default `true`; only `false` disables the limits) | `backend/app/services/rate_limit.py` |
+| `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY` | no (default 10 and 100 per IP) for `POST /api/chat` and `POST /api/itineraries/generate` | `backend/app/config.py` |
+| `RATE_LIMIT_AUTO_PER_MINUTE`, `RATE_LIMIT_AUTO_PER_DAY` | no (default 30 and 300 per IP) for `POST /api/trails/narrate` and `GET /api/trails/similar/{ref}` | `backend/app/config.py` |
+| `LLM_DAILY_CAP` | no (default 1000 AI requests per UTC day, all clients together) | `backend/app/config.py` |
+| `CLIENT_ERRORS_PER_MINUTE`, `CLIENT_ERRORS_PER_DAY` | no (default 20 and 200 per IP) for `POST /api/client-errors` | `backend/app/config.py` |
+| `FEEDBACK_PER_MINUTE`, `FEEDBACK_PER_DAY` | no (default 5 and 20 per IP) for `POST /api/feedback` | `backend/app/config.py` |
 | `TEST_MONGO_URI` | no (default `mongodb://127.0.0.1:27017`; must be localhost) | `backend/conftest.py` |
 | `TEST_MONGO_DB_NAME` | no (default `trailblaze_test`) | `backend/conftest.py` |
 
@@ -77,7 +84,7 @@ npm ci          # installs exactly what package-lock.json lists
 cd ../..
 ```
 
-On 2026-12-19, `npm ci` reported 6 vulnerabilities (1 critical, 4 high, 1 moderate) from `npm audit`; they have not been addressed yet.
+`npm audit` reports 0 vulnerabilities (checked 2026-12-23; the `next` upgrade in commit `8e0b2c3` fixed the 6 reported on 2026-12-19).
 
 ## 5. FAISS index
 
@@ -133,7 +140,9 @@ PYTHONPATH=. uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
 
 # Frontend (second terminal)
 cd frontend/nextjs-app
-npm run dev
+npm run dev            # development server on :3000
+# or, for what runs in production and in the e2e tests:
+npm run build && npm run start
 ```
 
 Open http://localhost:3000. API docs (Swagger) are at http://localhost:8000/docs.
@@ -142,10 +151,10 @@ Open http://localhost:3000. API docs (Swagger) are at http://localhost:8000/docs
 
 | Check | Command | Expected |
 |---|---|---|
-| Backend health | `curl http://localhost:8000/health` | `{"status":"healthy","app":"TrailBlaze AI","version":"0.1.0"}` |
-| Frontend | open http://localhost:3000 | map with trail pins |
+| Backend health | `curl http://localhost:8000/health` | HTTP 200 and `{"status":"healthy","app":"TrailBlaze AI","version":"0.1.0","mongo":"ok","index":{"loaded":true,"vectors":5714,"state":"ready"},"graph":true}`. `"status":"starting"` (still 200) while the AI stack loads; HTTP 503 `"degraded"` when MongoDB is down or the AI failed to start. |
+| Frontend | open http://localhost:3000 | map with trail pins and the Explore panel |
 | Trail search | `curl "http://localhost:8000/api/trails/search/Bear?page_size=3"` | JSON with trails |
-| Chat | ask a question in the chat panel | an answer whose `quality_check.status` is not `mock` |
+| Chat | open Ask AI and ask a question | an answer with trail chips; if the AI is down you get "The assistant is unavailable right now" with Retry (HTTP 503), never a made-up answer |
 | API docs | open http://localhost:8000/docs | interactive OpenAPI page |
 
 ## 9. Run the tests
@@ -177,11 +186,33 @@ MONGO_DB_NAME=trailblaze_ci python -m pytest backend/tests -m "not live" -q
 
 `seed_ci` loads `backend/tests/fixtures/ci_seed.json` (31 real trails from COTREX, USFS, OSM and NPS, plus locations, trailheads, reviews and conditions). It refuses to run unless `MONGO_DB_NAME` ends in `_ci` or `_test` and the URI is local. With `TRAILBLAZE_OFFLINE_TESTS=1` (set by CI), any non-`live` test that connects to a non-local host fails with a clear error (`conftest.py` at the repo root). Run `pytest ... -m live` to exercise only the live tests (needs a valid `OPENAI_API_KEY` and internet).
 
-Test counts (2026-12-22): 189 total, 5 marked `live` (3 COTREX, 1 OpenAI chat, 1 guard check), 184 offline.
+Test counts (2026-12-23): 261 Python tests in total, 5 marked `live` (3 COTREX, 1 OpenAI chat, 1 guard check) and 256 offline (123 in `ai` + `data_engineering`, 133 in `backend`).
+
+### End-to-end tests
+
+The Playwright suite in `frontend/nextjs-app/e2e/` drives the real app in **system Google Chrome** (`channel: "chrome"`). It never downloads a browser: do not run `playwright install`; set `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` if a tool tries. It runs every spec at two viewports (desktop 1440 x 900, mobile 390 x 844) and includes an axe-core sweep (0 critical and 0 serious violations on every screen, light and dark).
+
+It needs the backend on :8000 and the production build of the frontend on :3000 (the specs use real trail data from the backend and mock the AI routes, weather, tiles and elevation, so no OpenAI call or public API is made):
+
+```bash
+docker compose up -d --wait
+PYTHONPATH=. uvicorn backend.app.main:app --port 8000      # terminal 1, repository root
+cd frontend/nextjs-app
+npm run build && npm run start                              # terminal 2
+npm run e2e          # terminal 3: every spec, both viewports (388 tests)
+npm run e2e:ci       # the @ci subset that CI runs (280 tests)
+npm run e2e:crawl    # opens 200 trails (fixed seed) on the desktop project, about 4 minutes, needs the full dev database
+npm run shots        # screenshots; set SHOTS_DIR=<folder> (skipped without it)
+```
+
+- `e2e/fixtures.ts` is imported by every spec: it answers `POST /api/client-errors` with 204 and `POST /api/feedback` with 201 before anything else, so no test writes error reports or feedback to the database.
+- `e2e/mocks.ts` holds the shared mocks (narrate, similar, chat, elevation, weather, tiles). Point the suite at another server with `E2E_BASE_URL`.
+- Without the full database, only the `@ci` subset is meant to pass; it also runs against the small seeded `trailblaze_ci` database that CI uses.
+- Test and report output goes to `frontend/nextjs-app/test-results/` and `playwright-report/` (both git-ignored).
 
 ### CI
 
-`.github/workflows/ci.yml` runs on every pull request and push (read-only token, no secrets, one run per ref). Job `python` starts a `mongo:7.0` service, installs `requirements-dev.txt` (Python 3.11), then runs the offline commands above: `ai` + `data_engineering` tests, `seed_ci`, and the `backend` tests against `trailblaze_ci`. Job `frontend` (Node 22, in `frontend/nextjs-app`) runs `npm ci`, `npm run lint` and `npm run build`.
+`.github/workflows/ci.yml` runs on every pull request and push (read-only token, no secrets, one run per ref). Job `python` starts a `mongo:7.0` service, installs `requirements-dev.txt` (Python 3.11), then runs the offline commands above: `ai` + `data_engineering` tests, `seed_ci`, and the `backend` tests against `trailblaze_ci`. Job `frontend` (Node 22, in `frontend/nextjs-app`) runs `npm ci`, `npm run lint`, a grep guard that fails on arbitrary `z-[...]` or `text-[...]` values in `src`, and `npm run build`. Job `e2e` seeds `trailblaze_ci`, starts the backend and the production build of the frontend, and runs `npm run e2e:ci` in the preinstalled Google Chrome (the Playwright report is uploaded when it fails).
 
 ## Troubleshooting
 
@@ -189,9 +220,10 @@ Test counts (2026-12-22): 189 total, 5 marked `live` (3 COTREX, 1 OpenAI chat, 1
 |---|---|
 | Frontend shows "Internal Server Error" or a blank page | stale Next.js cache: `cd frontend/nextjs-app && rm -rf .next node_modules/.cache && npm run dev` |
 | Backend will not start | check `logs/backend.log`, or run `PYTHONPATH=. python -m uvicorn backend.app.main:app --port 8000` to see the error. Common causes: `MONGO_URI` missing or wrong, MongoDB unreachable, port 8000 in use (`bash scripts/stop.sh`). |
-| Chat always recommends Royal Arch Trail and Mount Sanitas Trail | that is the fallback answer: AI initialization failed or the pipeline raised an error. Check `OPENAI_API_KEY`, that `ai/index/` exists, and the backend log. |
+| Chat says "The assistant is unavailable right now" | the backend answered 503 `assistant_unavailable`: AI initialization failed, has not finished loading, or the pipeline raised an error. Check `curl localhost:8000/health` (`index`, `graph`), `OPENAI_API_KEY`, that `ai/index/` exists, and the backend log. |
+| The map and list say "Can't reach TrailBlaze" | the frontend cannot reach the backend: start it (`bash scripts/start.sh`) and press Retry. |
 | Chat finds nothing useful | rebuild the index: `python -m ai.rag.rebuild_index` |
-| Trail cards show gradient placeholders instead of photos | run `python -m backend.scripts.cache_trail_photos` (needs `UNSPLASH_ACCESS_KEY`) |
+| The Photos section of a trail is empty | the photo cache is empty: run `python -m backend.scripts.cache_trail_photos` (needs `UNSPLASH_ACCESS_KEY`). Trail cards and the Overview show a route thumbnail drawn from the stored route, not a photo. |
 | Drive-time filter says "Using distance approximation" | set `ORS_API_KEY` |
 | NPS alerts missing | set `NPS_API_KEY` |
 | Port conflict | `bash scripts/stop.sh`, then `bash scripts/start.sh` |

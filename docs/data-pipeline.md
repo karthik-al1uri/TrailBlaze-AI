@@ -35,7 +35,7 @@ python -m data_engineering.connectors.usfs_connector          # one loader on it
 
 Notes:
 - The loaders store coordinates only in `trail_centroids`; the `trails` documents get no `lat`/`lng`. `rebuild_index.py` therefore joins source-matched centroids into the index metadata (see the index facts below). `python -m ai.rag.rebuild_index --dry-run` prints the per-source summary (documents, coordinates filled) without OpenAI calls or writes.
-- `trail_centroids` has a unique index on `name`, and every reader looks centroids up by name. The loaders therefore only insert a centroid when none exists (`$setOnInsert`, `data_engineering/connectors/centroids.py`), tagged with `source`; an existing centroid (for example COTREX) is never overwritten. A USFS, OSM or NPS trail whose name matches an existing centroid shares that centroid's location.
+- `trail_centroids` has a unique index on `name`, and readers look centroids up by name. The loaders therefore only insert a centroid when none exists (`$setOnInsert`, `data_engineering/connectors/centroids.py`), tagged with `source`; an existing centroid (for example COTREX) is never overwritten. A USFS, OSM or NPS trail whose name matches an existing centroid shares that centroid's location in this collection. The app no longer reads `trail_centroids` for the map: `/api/trails/featured`, `/api/trails/by-id` and `/api/trails/nearby` read the per-trail `trail_locations` (see "Trail IDs and per-trail locations/geometry"), with the manager's region center as the position of last resort for the list. Readers of `trail_centroids` that remain: `ai/rag/rebuild_index.py`, `backend/scripts/cache_wildlife_alerts.py` and the name fallback for a trail without a `trail_locations` row (`routes/trails.py`).
 - Live sources change, so a fresh load will not reproduce the 3,242 / 1,040 / 160 counts exactly.
 - After loading, rebuild the index with `ai/rag/rebuild_index.py` only if you want the index to match the new data (it costs embedding calls).
 
@@ -103,7 +103,7 @@ All read the root `.env` (variables already set in the environment win) and writ
 
 | Script | What it does |
 |---|---|
-| `backend/scripts/cache_trail_centroids.py` | Queries COTREX in pages of 2,000, computes each segment's centroid, averages centroids per trail name, and upserts `trail_centroids`. The map (`/api/trails/featured`) and nearby search use these coordinates. |
+| `backend/scripts/cache_trail_centroids.py` | Queries COTREX in pages of 2,000, computes each segment's centroid, averages centroids per trail name, and upserts `trail_centroids`. These COTREX centroids seed `trail_centroids` and, through the trail-id migration, `trail_locations` (`name_centroid` rows); the map and nearby search read `trail_locations`. |
 | `backend/scripts/cache_trail_photos.py` | Fetches Unsplash photos (3 per trail), rejects urban results (city, downtown, skyline and similar keywords), waits 60 s when rate-limited, and stores them in `trail_photos`. `--dry-run` previews without writing. Needs `UNSPLASH_ACCESS_KEY`. |
 | `backend/scripts/cache_wildlife_alerts.py` | For each centroid, asks iNaturalist for research-grade observations of black bear, mountain lion and moose in the last 14 days with `radius=1` (the code comment says 1 mile; iNaturalist documents `radius` in km, TODO: verify), then sets `wildlife_alert`, `wildlife_alert_species` and `wildlife_alert_updated_at` on `trails`. `--max-trails N` limits the run. Earlier docs suggested running it every 6 hours (no scheduler is set up in this repo). |
 | `backend/scripts/seed_reviews.py` | Inserts sample reviews for a fixed list of popular Colorado trails into `reviews`. |
@@ -129,7 +129,7 @@ Trail names are not unique across sources ("Columbine Trail" exists in COTREX an
 - Formats: `cotrex:<feature_id>`, `osm:<way id>` (relations `osm:r<id>`), `usfs:<TRAIL_NO>` or `usfs:<TRAIL_NO>-<slug>` or `usfs:n-<slug>`, `nps:<FEATUREID>` or `nps:n-<slug>`. Duplicates get `-2`, `-3`. Code: `data_engineering/trail_ids.py`.
 - `trails.trail_id` has a unique index.
 - `trail_locations` `{trail_id (unique), source, name, lat, lng, method, updated_at}`. `method` is `own_paths` (halfway point along the trail's own fetched geometry) or `name_centroid` (from `trail_centroids` by name, used only when that centroid belongs to the same source; rows with no `source` are COTREX). A trail with neither has no row.
-- `trail_geometry` `{trail_id (unique), source, name, paths, length_mi, origin: "load", fetched_at}`. The old name-keyed cache (`query_name`) was dropped; `backend/app/services/geometry_cache.py` still uses it until task 1c.
+- `trail_geometry` `{trail_id (unique), source, name, paths, length_mi, origin: "load", fetched_at}`. The old name-keyed cache (`query_name`) was dropped; `backend/app/services/geometry_cache.py` reads and writes `trail_geometry` by `trail_id` (on-demand fetches are stored with `origin: "on_demand"`) and no longer uses `query_name`.
 - `reviews`, `conditions`, `trail_photos` and `itineraries.trails[]` get a non-unique-indexed `trail_id`, set only when exactly one trail has that name; ambiguous and unmatched names are counted in the report and left unset.
 
 Run (local MongoDB only; `MONGO_URI` from the environment, default `mongodb://127.0.0.1:27017`; back up first):
