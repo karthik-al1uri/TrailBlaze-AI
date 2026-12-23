@@ -12,6 +12,14 @@ from backend.app.database import close_db, connect_db, get_db
 from backend.app.main import app
 
 
+@pytest.fixture(autouse=True)
+def frozen_minute(monkeypatch):
+    """Freeze the clock mid-minute so a run never straddles a 60 s window boundary."""
+    import backend.app.services.rate_limit as rl
+
+    monkeypatch.setattr(rl, "_now", lambda: 1_700_000_030.0 - (1_700_000_030 % 60) + 30)
+
+
 @pytest_asyncio.fixture
 async def client():
     await connect_db()
@@ -32,6 +40,19 @@ async def _chat(client, ip="1.1.1.1", header="x-real-ip"):
 async def _today_doc():
     return await get_db()["rate_limits"].find_one(
         {"_id": f"llm:{datetime.now(timezone.utc):%Y-%m-%d}"})
+
+
+@pytest.mark.asyncio
+async def test_minute_window_resets_next_minute(client, monkeypatch):
+    import backend.app.services.rate_limit as rl
+
+    monkeypatch.setattr(settings, "RATE_LIMIT_PER_MINUTE", 1)
+    base = 1_700_000_040.0 - (1_700_000_040 % 60) + 30
+    monkeypatch.setattr(rl, "_now", lambda: base)
+    assert (await _chat(client)).status_code == 200
+    assert (await _chat(client)).status_code == 429
+    monkeypatch.setattr(rl, "_now", lambda: base + 60)
+    assert (await _chat(client)).status_code == 200
 
 
 @pytest.mark.asyncio

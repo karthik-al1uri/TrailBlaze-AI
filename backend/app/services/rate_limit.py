@@ -49,6 +49,11 @@ _LIMITS = {
 }
 
 
+def _now() -> float:
+    """Wall-clock seconds; a seam so tests can freeze the minute window."""
+    return time.time()
+
+
 def reset_state() -> None:
     """Clear the in-memory per-minute state (used by tests)."""
     global _minute_window
@@ -98,7 +103,7 @@ def _reject(kind: str, group: str, key: str, via: str, message: str, retry_after
 async def _check_minute(group: str, key: str, limit: int) -> int | None:
     """Count this request; return seconds to retry if over the limit."""
     global _minute_window
-    now = time.time()
+    now = _now()
     window = int(now // 60)
     async with _lock:
         if window != _minute_window:  # new minute: drop all old entries
