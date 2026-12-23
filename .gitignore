@@ -26,3 +26,8 @@ backups/
 
 # Vercel CLI link (project/org ids)
 .vercel/
+
+# Internal working files: kept on disk, never committed
+CLAUDE.md
+.claude/
+.internal/
