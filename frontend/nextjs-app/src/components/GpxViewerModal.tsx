@@ -168,7 +168,7 @@ export default function GpxViewerModal({ trail, onClose }: GpxViewerModalProps) 
   // under the main map (audit H2), hiding its loading and error states.
   return createPortal(
     <div
-      className="fixed inset-0 z-[9999] flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
+      className="fixed inset-0 z-modal flex items-center justify-center bg-black/60 backdrop-blur-sm p-4"
       role="dialog"
       aria-modal="true"
       aria-label={`Route for ${trailName}`}

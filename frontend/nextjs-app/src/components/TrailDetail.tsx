@@ -7,7 +7,7 @@ const GpxViewerModal = dynamic(() => import("@/components/GpxViewerModal"), {
   ssr: false,
 });
 import {
-  X,
+  ArrowLeft,
   Mountain,
   MapPin,
   Ruler,
@@ -466,7 +466,7 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
     : "";
 
   return (
-    <div className="fixed inset-0 md:static md:inset-auto w-full md:w-[340px] h-full bg-white md:border-l border-gray-200 flex flex-col z-40 md:z-20 shadow-xl pb-14 md:pb-0">
+    <div data-testid="trail-detail" className="w-full h-full bg-white flex flex-col">
       {/* Hero photo */}
       <div className="relative h-[170px] shrink-0 bg-gradient-to-br from-emerald-600 to-emerald-800 overflow-hidden">
         {photos.length > 0 ? (
@@ -481,42 +481,48 @@ export default function TrailDetail({ trail, onClose, onTrailClick, isFavorite, 
             <Mountain className="w-12 h-12 text-white/40" />
           </div>
         )}
-        <div className="absolute top-3 right-3 flex items-center gap-1.5">
+        <button
+          onClick={onClose}
+          aria-label="Back"
+          data-testid="detail-back"
+          className="absolute top-1 left-1 size-11 rounded-full bg-black/40 text-white flex items-center justify-center hover:bg-black/60 transition-colors backdrop-blur-sm"
+        >
+          <ArrowLeft className="w-5 h-5" aria-hidden="true" />
+        </button>
+        <div className="absolute top-1 right-1 flex items-center">
           {onShare && (
             <button
               onClick={onShare}
-              className="w-8 h-8 rounded-full bg-black/40 text-white flex items-center justify-center hover:bg-black/60 transition-colors backdrop-blur-sm"
-              title="Share trail link"
+              className="size-11 rounded-full text-white flex items-center justify-center hover:bg-black/40 transition-colors"
+              aria-label="Share trail link"
+              data-testid="share-trail"
             >
-              <Share2 className="w-3.5 h-3.5" />
+              <Share2 className="w-5 h-5 drop-shadow" aria-hidden="true" />
             </button>
           )}
           {onCompare && (
             <button
               onClick={onCompare}
-              className={`w-8 h-8 rounded-full text-white flex items-center justify-center transition-colors backdrop-blur-sm ${
-                isComparing ? "bg-emerald-600 hover:bg-emerald-700" : "bg-black/40 hover:bg-black/60"
+              className={`size-11 rounded-full text-white flex items-center justify-center transition-colors ${
+                isComparing ? "bg-black/50" : "hover:bg-black/40"
               }`}
-              title={isComparing ? "Added to compare" : "Add to compare"}
+              aria-label={isComparing ? "Added to compare" : "Add to compare"}
+              aria-pressed={!!isComparing}
             >
-              <GitCompare className="w-3.5 h-3.5" />
+              <GitCompare className="w-5 h-5 drop-shadow" aria-hidden="true" />
             </button>
           )}
           {onToggleFavorite && (
             <button
               onClick={onToggleFavorite}
-              className="w-8 h-8 rounded-full bg-black/40 text-white flex items-center justify-center hover:bg-black/60 transition-colors backdrop-blur-sm"
-              title={isFavorite ? "Remove from saved" : "Save trail"}
+              className="size-11 rounded-full text-white flex items-center justify-center hover:bg-black/40 transition-colors"
+              aria-label={isFavorite ? "Remove from saved" : "Save trail"}
+              aria-pressed={!!isFavorite}
+              data-testid="save-trail"
             >
-              <Heart className={`w-4 h-4 ${isFavorite ? "fill-red-500 text-red-500" : ""}`} />
+              <Heart className={`w-5 h-5 drop-shadow ${isFavorite ? "fill-white" : ""}`} aria-hidden="true" />
             </button>
           )}
-          <button
-            onClick={onClose}
-            className="w-8 h-8 rounded-full bg-black/40 text-white flex items-center justify-center hover:bg-black/60 transition-colors backdrop-blur-sm"
-          >
-            <X className="w-4 h-4" />
-          </button>
         </div>
         <div className="absolute bottom-0 left-0 right-0 h-16 bg-gradient-to-t from-black/50 to-transparent" />
         <div className="absolute bottom-3 left-4 right-4">

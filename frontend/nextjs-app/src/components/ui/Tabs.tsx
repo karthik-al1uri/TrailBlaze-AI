@@ -17,6 +17,11 @@ export interface TabsProps {
   children?: ReactNode;
   className?: string;
   panelClassName?: string;
+  /**
+   * Fixed id prefix. With it, ids are `${idPrefix}-tab-<id>` / `${idPrefix}-panel-<id>`, so a
+   * tabpanel rendered elsewhere can reference them. Omit `children` to render the tablist only.
+   */
+  idPrefix?: string;
 }
 
 export function Tabs({
@@ -27,8 +32,10 @@ export function Tabs({
   children,
   className,
   panelClassName,
+  idPrefix,
 }: TabsProps) {
-  const base = useId();
+  const generated = useId();
+  const base = idPrefix ?? generated;
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const tabId = (id: string) => `${base}-tab-${id}`;
   const panelId = (id: string) => `${base}-panel-${id}`;
@@ -79,15 +86,17 @@ export function Tabs({
           );
         })}
       </div>
-      <div
-        role="tabpanel"
-        id={panelId(value)}
-        aria-labelledby={tabId(value)}
-        tabIndex={0}
-        className={panelClassName}
-      >
-        {children}
-      </div>
+      {children !== undefined && (
+        <div
+          role="tabpanel"
+          id={panelId(value)}
+          aria-labelledby={tabId(value)}
+          tabIndex={0}
+          className={panelClassName}
+        >
+          {children}
+        </div>
+      )}
     </div>
   );
 }

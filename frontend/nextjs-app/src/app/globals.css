@@ -321,3 +321,12 @@ html, body {
 /* Hide horizontal scrollbar on trail cards carousel */
 .snap-x::-webkit-scrollbar { display: none; }
 .snap-x { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Trail detail slide-over inside the panel (200ms ease-out; off under reduced motion) */
+@keyframes slide-over-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+.slide-over {
+  animation: slide-over-in 200ms ease-out;
+}

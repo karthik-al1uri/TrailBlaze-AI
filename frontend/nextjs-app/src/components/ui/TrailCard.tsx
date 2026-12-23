@@ -43,6 +43,10 @@ export interface TrailCardProps {
   saved?: boolean;
   onSelect?: (trail: MapTrail) => void;
   onToggleSave?: (trail: MapTrail) => void;
+  /** Short label under the meta line (for example "Above your fitness level"). */
+  flag?: string;
+  /** Quieter surface (surface-2). Text keeps full contrast: no opacity. */
+  subdued?: boolean;
   className?: string;
 }
 
@@ -53,6 +57,8 @@ export function TrailCard({
   saved = false,
   onSelect,
   onToggleSave,
+  flag,
+  subdued = false,
   className,
 }: TrailCardProps) {
   const meta = formatTrailMeta(trail);
@@ -60,7 +66,8 @@ export function TrailCard({
     <article
       data-testid="trail-card"
       className={cn(
-        "relative flex min-h-18 items-center gap-2 rounded-lg border border-border bg-surface py-2 pl-3 pr-1 text-text transition-shadow duration-200 ease-out hover:shadow-1",
+        "relative flex min-h-18 items-center gap-2 rounded-lg border border-border py-2 pl-3 pr-1 text-text transition-shadow duration-200 ease-out hover:shadow-1",
+        subdued ? "bg-surface-2" : "bg-surface",
         selected && "border-l-4 border-l-accent",
         className,
       )}
@@ -81,6 +88,7 @@ export function TrailCard({
           <DifficultyBadge difficulty={trail.difficulty} />
           {meta && <p className="min-w-0 truncate text-sm text-muted">{meta}</p>}
         </div>
+        {flag && <p className="mt-0.5 text-xs font-semibold text-warning">{flag}</p>}
       </div>
       <IconButton
         aria-label={saved ? `Remove ${trail.name} from saved` : `Save ${trail.name}`}

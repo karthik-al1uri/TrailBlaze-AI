@@ -14,11 +14,13 @@ const CONTENT_DRAG_SLOP_PX = 8;
 const SNAP_HEIGHT: Record<SheetSnap, string> = {
   peek: "120px",
   half: "50dvh",
-  full: "calc(100dvh - 48px)",
+  // Leaves a 48px strip of map above the sheet. --sheet-bottom is the height of the nav under it.
+  full: "calc(100dvh - 48px - var(--sheet-bottom, 0px))",
 };
 
-function snapPixels(viewportH: number): Record<SheetSnap, number> {
-  return { peek: PEEK_PX, half: viewportH / 2, full: viewportH - FULL_MARGIN_PX };
+/** bottomPx = space reserved under the sheet (the mobile nav). */
+function snapPixels(viewportH: number, bottomPx: number): Record<SheetSnap, number> {
+  return { peek: PEEK_PX, half: viewportH / 2, full: viewportH - FULL_MARGIN_PX - bottomPx };
 }
 
 export interface SheetProps {
@@ -28,13 +30,15 @@ export interface SheetProps {
   label: string;
   children: ReactNode;
   className?: string;
+  "data-testid"?: string;
 }
 
 /**
- * Mobile: bottom sheet with peek / half / full snap points.
- * md and up: a static panel container (the parent decides where it sits).
+ * Mobile: bottom sheet with peek / half / full snap points. It sits above the bottom
+ * nav (set --sheet-bottom on an ancestor to the nav height).
+ * md and up: the floating left panel, 400px wide, 12px inset.
  */
-export function Sheet({ snap, onSnapChange, label, children, className }: SheetProps) {
+export function Sheet({ snap, onSnapChange, label, children, className, "data-testid": testId }: SheetProps) {
   const ref = useRef<HTMLElement>(null);
   const [dragHeight, setDragHeight] = useState<number | null>(null);
   const drag = useRef<{
@@ -47,6 +51,11 @@ export function Sheet({ snap, onSnapChange, label, children, className }: SheetP
   const justDragged = useRef(false);
 
   const cycle = () => onSnapChange(ORDER[(ORDER.indexOf(snap) + 1) % ORDER.length]);
+
+  const bottomPx = () => {
+    const r = ref.current?.getBoundingClientRect();
+    return r ? Math.max(0, window.innerHeight - r.bottom) : 0;
+  };
 
   function begin(e: PointerEvent<HTMLElement>, fromHandle: boolean) {
     if (!ref.current) return;
@@ -70,7 +79,7 @@ export function Sheet({ snap, onSnapChange, label, children, className }: SheetP
       e.currentTarget.setPointerCapture(e.pointerId);
     }
     if (Math.abs(dy) >= TAP_SLOP_PX) d.moved = true;
-    const px = snapPixels(window.innerHeight);
+    const px = snapPixels(window.innerHeight, bottomPx());
     setDragHeight(Math.min(px.full, Math.max(px.peek, d.startH - dy)));
   }
 
@@ -81,7 +90,7 @@ export function Sheet({ snap, onSnapChange, label, children, className }: SheetP
     if (e.currentTarget.hasPointerCapture(e.pointerId)) e.currentTarget.releasePointerCapture(e.pointerId);
     if (d.moved) {
       justDragged.current = true;
-      const px = snapPixels(window.innerHeight);
+      const px = snapPixels(window.innerHeight, bottomPx());
       const h = Math.min(px.full, Math.max(px.peek, d.startH - (e.clientY - d.startY)));
       const nearest = ORDER.reduce((a, b) => (Math.abs(px[b] - h) < Math.abs(px[a] - h) ? b : a));
       setDragHeight(null);
@@ -102,17 +111,19 @@ export function Sheet({ snap, onSnapChange, label, children, className }: SheetP
       ref={ref}
       aria-label={label}
       data-snap={snap}
+      data-testid={testId}
       style={style}
       className={cn(
-        "fixed inset-x-0 bottom-0 z-sheet flex h-(--sheet-h) flex-col rounded-t-lg border border-border bg-surface text-text shadow-2",
+        "fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] z-sheet flex h-(--sheet-h) flex-col rounded-t-lg border border-border bg-surface text-text shadow-2",
         dragHeight === null && "transition-[height] duration-200 ease-out",
-        "md:static md:z-auto md:h-full md:rounded-lg md:transition-none",
+        "md:inset-x-auto md:bottom-3 md:left-3 md:top-3 md:h-auto md:w-100 md:rounded-lg md:transition-none",
         className,
       )}
     >
       <button
         type="button"
         aria-label={snap === "full" ? "Collapse panel" : "Expand panel"}
+        data-testid="sheet-handle"
         onPointerDown={(e) => begin(e, true)}
         onPointerMove={move}
         onPointerUp={end}

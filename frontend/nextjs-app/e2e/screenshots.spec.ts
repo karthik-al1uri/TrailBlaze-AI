@@ -31,7 +31,7 @@ const shotsDir = process.env.SHOTS_DIR;
 test.describe("@shots screenshots", () => {
   test.skip(!shotsDir, "set SHOTS_DIR to capture screenshots");
 
-  test("home, trail detail, chat", async ({ page }, testInfo) => {
+  test("explore, detail, ask, saved, me", async ({ page }, testInfo) => {
     const project = testInfo.project.name;
     const isMobile = project === "mobile";
     const dir = shotsDir as string;
@@ -42,31 +42,47 @@ test.describe("@shots screenshots", () => {
     await stubTiles(page);
     await page.goto("/");
 
-    // On mobile the trail list lives behind the Search tab.
-    if (isMobile) await page.getByRole("button", { name: "Search" }).click();
-
-    // Wait for the list or the error state.
+    // Explore opens at peek on mobile: the list is behind the handle until the sheet is raised.
     const card = page.getByTestId("trail-card").first();
     const retry = page.getByTestId("error-retry");
+    await expect(page.getByTestId("results-count")).toBeVisible();
+    await page.waitForTimeout(1500);
+    await shot("01", "explore");
+
+    if (isMobile) {
+      await page.getByTestId("sheet-handle").click();
+      await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "half");
+    }
     await expect(card.or(retry)).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(500);
-    await shot("01", "home");
+    if (isMobile) await shot("06", "explore-half");
 
-    // Trail detail: click the first trail card (needs the list to have loaded).
+    // Save the first trail so the Saved tab has content.
     if (await card.isVisible()) {
-      await card.click();
-      await page.waitForTimeout(1500);
+      await card.getByTestId("save-trail").click();
+
+      // Trail detail: click the first trail card.
+      await card.getByRole("button").first().click();
+      await expect(page.getByTestId("detail-panel")).toBeVisible();
+      await page.waitForTimeout(2000);
       await shot("02", "trail-detail");
+      await page.getByTestId("detail-back").first().click();
+      await expect(page.getByTestId("detail-panel")).toHaveCount(0);
     }
 
-    // Chat.
-    if (isMobile) {
-      await page.getByRole("button", { name: "Chat" }).click();
-    } else {
-      await page.getByRole("button", { name: "Open AI Chat" }).click();
-    }
-    await expect(page.getByText("AI Trail Assistant")).toBeVisible();
+    await page.getByTestId("tab-saved").click();
+    await expect(page.getByRole("heading", { name: "Saved", level: 2 })).toBeVisible();
     await page.waitForTimeout(500);
-    await shot("03", "chat");
+    await shot("04", "saved");
+
+    await page.getByTestId("tab-ask").click();
+    await expect(page.getByTestId("chat-input")).toBeVisible();
+    await page.waitForTimeout(500);
+    await shot("03", "ask");
+
+    await page.getByTestId("tab-me").click();
+    await expect(page.getByTestId("me-signin")).toBeVisible();
+    await page.waitForTimeout(500);
+    await shot("05", "me");
   });
 });

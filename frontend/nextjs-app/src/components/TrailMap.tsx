@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { useEffect, useRef, useState } from "react";
 import L from "leaflet";
 import "leaflet.markercluster";
 import { Loader2 } from "lucide-react";
@@ -125,7 +125,7 @@ export default function TrailMap({
     const m = L.map(mapContainer.current, {
       center: CO_CENTER,
       zoom: CO_ZOOM,
-      zoomControl: true,
+      zoomControl: false, // added top-right below: the left edge belongs to the panel
       scrollWheelZoom: true,
       zoomAnimation: true,
       markerZoomAnimation: true,
@@ -215,6 +215,7 @@ export default function TrailMap({
       { position: "topright", collapsed: window.innerWidth < 768 }
     ).addTo(m);
     layerControlRef.current = lc;
+    L.control.zoom({ position: "topright" }).addTo(m);
 
     // Dynamic attribution
     m.on("baselayerchange", (e: L.LayersControlEvent) => {
@@ -536,36 +537,34 @@ export default function TrailMap({
 
   return (
     <div className="relative w-full h-full flex flex-col">
-      <div ref={mapContainer} className="w-full flex-1" />
-      <p className="text-xs text-gray-400 mt-1 px-2 select-none">
+      {/* isolate: Leaflet's own z-indexes (400+) stay inside, so the overlays below can sit above the markers at z-map-controls. */}
+      <div ref={mapContainer} className="w-full flex-1 isolate" />
+      <p className="absolute left-2 top-2 max-w-[60%] rounded-sm bg-surface/90 px-2 text-xs text-muted select-none md:static md:max-w-none md:rounded-none md:bg-transparent md:px-2 md:text-right">
         Map tiles: {mapAttribution}
       </p>
-      {loading && (
-        <div className="absolute top-4 right-4 bg-white/95 backdrop-blur rounded-lg shadow-lg px-3 py-2 z-map-controls flex items-center gap-2">
-          <Loader2 className="w-4 h-4 text-emerald-600 animate-spin" />
-          <span className="text-sm text-gray-600">Loading trail...</span>
+      {/* Bottom-right, clear of the top-right map controls and above the mobile sheet. */}
+      <div className="absolute bottom-8 right-3 z-map-controls flex flex-col items-end gap-2 max-md:bottom-48">
+        {loading && (
+          <div role="status" className="flex items-center gap-2 rounded-sm bg-surface px-3 py-2 shadow-1">
+            <Loader2 className="size-4 animate-spin text-accent motion-essential" aria-hidden="true" />
+            <span className="text-sm text-text">Loading trail...</span>
+          </div>
+        )}
+        {!loading && routeNotice && (
+          <div role="status" className="flex items-center gap-1 rounded-sm bg-surface pl-3 shadow-1">
+            <span className="text-sm text-text">{routeNotice}</span>
+            <button
+              onClick={() => setRouteNotice(null)}
+              aria-label="Dismiss route message"
+              className="size-11 text-muted hover:text-text"
+            >
+              ×
+            </button>
+          </div>
+        )}
+        <div className="rounded-sm bg-surface px-3 py-1.5 shadow-1">
+          <span className="text-xs text-muted">{featuredTrails.length.toLocaleString()} trails on map</span>
         </div>
-      )}
-      {!loading && routeNotice && (
-        <div
-          role="status"
-          className="absolute top-4 right-4 bg-white/95 backdrop-blur rounded-lg shadow-lg pl-3 pr-1 py-1 z-map-controls flex items-center gap-1"
-        >
-          <span className="text-sm text-gray-600">{routeNotice}</span>
-          <button
-            onClick={() => setRouteNotice(null)}
-            aria-label="Dismiss route message"
-            className="px-2 py-1 text-gray-400 hover:text-gray-700 text-sm"
-          >
-            ×
-          </button>
-        </div>
-      )}
-      {/* Trail count overlay */}
-      <div className="absolute bottom-8 left-3 bg-white/90 backdrop-blur rounded-lg shadow px-3 py-1.5 z-map-controls">
-        <span className="text-[11px] text-gray-600 font-medium">
-          {featuredTrails.length} trails on map
-        </span>
       </div>
     </div>
   );

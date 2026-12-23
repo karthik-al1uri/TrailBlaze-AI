@@ -1,0 +1,322 @@
+import { create } from "zustand";
+import { trailRef, type IsochroneResponse, type MapTrail, type TrailReference } from "@/lib/api";
+import type { SheetSnap } from "@/components/ui/Sheet";
+
+export type AppTab = "explore" | "saved" | "ask" | "me";
+export const APP_TABS: AppTab[] = ["explore", "saved", "ask", "me"];
+
+/** Sheet height each tab opens at on mobile (design system section 2). */
+export const TAB_DEFAULT_SNAP: Record<AppTab, SheetSnap> = {
+  explore: "peek",
+  saved: "half",
+  ask: "full",
+  me: "half",
+};
+
+export const MAX_COMPARE = 3;
+export const FAVORITES_KEY = "trailblaze_favorites";
+export const FITNESS_KEY = "trailblaze_fitness";
+
+export interface FitnessProfile {
+  fitness_level: "beginner" | "intermediate" | "advanced";
+  max_distance_miles: number;
+  max_elevation_gain_ft: number;
+  pace_min_per_mile: number;
+  preferred_surface: "any" | "paved" | "dirt" | "gravel";
+}
+
+export const DEFAULT_FITNESS: FitnessProfile = {
+  fitness_level: "intermediate",
+  max_distance_miles: 10,
+  max_elevation_gain_ft: 2000,
+  pace_min_per_mile: 30,
+  preferred_surface: "any",
+};
+
+export interface ChatMessage {
+  role: "user" | "assistant";
+  content: string;
+  trails?: TrailReference[];
+  weatherContext?: string;
+  route?: string;
+}
+
+export const CHAT_GREETING: ChatMessage = {
+  role: "assistant",
+  content:
+    "Hey there! I'm TrailBlaze AI, your Colorado trail guide. Ask me about trails, difficulty levels, weather, or anything outdoor-related!",
+};
+
+export type TrailsLoad = { state: "loading" | "ok" | "empty" | "error"; message?: string };
+
+export interface DriveState {
+  address: string;
+  minutes: number;
+  polygon: IsochroneResponse["polygon"] | null;
+  loading: boolean;
+  error: string | null;
+  approximate: boolean;
+}
+
+export const REGION_BOUNDS: Record<string, [[number, number], [number, number]]> = {
+  "Rocky Mountains": [[40.1, -105.9], [40.7, -105.4]],
+  Boulder: [[39.9, -105.4], [40.1, -105.0]],
+  "Denver Foothills": [[39.6, -105.3], [39.9, -104.9]],
+  "Colorado Springs": [[38.7, -105.0], [39.0, -104.6]],
+  Aspen: [[39.0, -107.0], [39.3, -106.6]],
+  Telluride: [[37.8, -108.0], [38.0, -107.6]],
+  "Steamboat Springs": [[40.4, -107.0], [40.6, -106.6]],
+};
+export const COLORADO_BOUNDS: [[number, number], [number, number]] = [[37.0, -109.1], [41.0, -102.0]];
+
+/** Replace an old favorite id with its current one and persist (Stage 2.6 alias rewrite). */
+export function swapFavorite(cur: string[], oldId: string, newId: string): string[] {
+  if (!cur.includes(oldId)) return cur;
+  const next = cur.map((f) => (f === oldId ? newId : f)).filter((f, i, a) => a.indexOf(f) === i);
+  persistFavorites(next);
+  return next;
+}
+
+function persistFavorites(list: string[]) {
+  try {
+    localStorage.setItem(FAVORITES_KEY, JSON.stringify(list));
+  } catch {}
+}
+
+interface AppState {
+  activeTab: AppTab;
+  sheetSnap: SheetSnap;
+
+  /** Open trail detail. Null when closed. */
+  selectedTrail: MapTrail | null;
+  /** A deep link is being resolved (id or name); the detail slide-over shows a skeleton. */
+  detailPending: string | null;
+  detailMissing: boolean;
+
+  trails: MapTrail[];
+  trailsLoad: TrailsLoad;
+  retryTrails: (() => void) | null;
+  /** List-only override while a region is selected. */
+  regionTrails: MapTrail[] | null;
+  clusterTrails: MapTrail[] | null;
+  /** Small cluster (5 or fewer): shown in the drawer inside the panel. */
+  drawerTrails: MapTrail[] | null;
+  mapBounds: [[number, number], [number, number]] | null;
+
+  difficulty: string | undefined;
+  search: string;
+  region: string | null;
+
+  favorites: string[];
+  favoritesLoaded: boolean;
+
+  drive: DriveState;
+
+  fitnessProfile: FitnessProfile;
+  /** The user has saved a fitness profile (stored key exists). Gates the label and the toggle. */
+  fitnessSet: boolean;
+  fitnessFilterOn: boolean;
+
+  chatMessages: ChatMessage[];
+  chatSessionId: string | undefined;
+  chatLoading: boolean;
+  chatWaking: boolean;
+  highlightedTrails: TrailReference[];
+  weatherContext: string | undefined;
+
+  compareTrails: MapTrail[];
+
+  setActiveTab: (tab: AppTab) => void;
+  setSheetSnap: (snap: SheetSnap) => void;
+  selectTrail: (trail: MapTrail) => void;
+  closeTrail: () => void;
+  setDetailPending: (ref: string | null, missing?: boolean) => void;
+  openTrailRef: (ref: TrailReference) => void;
+
+  setTrails: (trails: MapTrail[]) => void;
+  setTrailsLoad: (load: TrailsLoad, retry?: (() => void) | null) => void;
+  setRegionTrails: (trails: MapTrail[] | null) => void;
+  setMapBounds: (b: [[number, number], [number, number]] | null) => void;
+  openCluster: (trails: MapTrail[]) => void;
+  clearCluster: () => void;
+  closeDrawer: () => void;
+
+  setDifficulty: (d: string | undefined) => void;
+  setSearch: (s: string) => void;
+  setRegion: (r: string | null) => void;
+  clearFilters: () => void;
+
+  setFavorites: (list: string[]) => void;
+  loadFavorites: () => void;
+  toggleFavorite: (ref: string, name?: string) => void;
+  renameFavorite: (oldId: string, newId: string) => void;
+
+  setDrive: (patch: Partial<DriveState>) => void;
+  clearDrive: () => void;
+
+  loadFitness: () => void;
+  updateFitness: (updates: Partial<FitnessProfile> & { _filterOn?: boolean }) => void;
+
+  addChatMessage: (m: ChatMessage) => void;
+  setChatSession: (id: string) => void;
+  setChatLoading: (loading: boolean, waking?: boolean) => void;
+  setHighlighted: (trails: TrailReference[], weather?: string) => void;
+
+  toggleCompare: (trail: MapTrail) => boolean;
+  removeCompare: (ref: string) => void;
+}
+
+const INITIAL_DRIVE: DriveState = {
+  address: "",
+  minutes: 60,
+  polygon: null,
+  loading: false,
+  error: null,
+  approximate: false,
+};
+
+export const useAppStore = create<AppState>()((set, get) => ({
+  activeTab: "explore",
+  sheetSnap: TAB_DEFAULT_SNAP.explore,
+
+  selectedTrail: null,
+  detailPending: null,
+  detailMissing: false,
+
+  trails: [],
+  trailsLoad: { state: "loading" },
+  retryTrails: null,
+  regionTrails: null,
+  clusterTrails: null,
+  drawerTrails: null,
+  mapBounds: null,
+
+  difficulty: undefined,
+  search: "",
+  region: null,
+
+  favorites: [],
+  favoritesLoaded: false,
+
+  drive: INITIAL_DRIVE,
+
+  fitnessProfile: DEFAULT_FITNESS,
+  fitnessSet: false,
+  fitnessFilterOn: false,
+
+  chatMessages: [CHAT_GREETING],
+  chatSessionId: undefined,
+  chatLoading: false,
+  chatWaking: false,
+  highlightedTrails: [],
+  weatherContext: undefined,
+
+  compareTrails: [],
+
+  setActiveTab: (tab) => set({ activeTab: tab, sheetSnap: TAB_DEFAULT_SNAP[tab] }),
+  setSheetSnap: (snap) => set({ sheetSnap: snap }),
+  selectTrail: (trail) =>
+    set({ selectedTrail: trail, detailPending: null, detailMissing: false, sheetSnap: "half" }),
+  closeTrail: () => set({ selectedTrail: null, detailPending: null, detailMissing: false }),
+  setDetailPending: (ref, missing = false) =>
+    set({ detailPending: ref, detailMissing: missing, selectedTrail: null, sheetSnap: "half" }),
+  openTrailRef: (t) => {
+    const { trails, selectTrail } = get();
+    const found = t.trail_id
+      ? trails.find((x) => x.trail_id === t.trail_id)
+      : trails.find((x) => x.name.toLowerCase() === t.name.toLowerCase());
+    selectTrail(
+      found ?? {
+        trail_id: t.trail_id,
+        source: t.source,
+        name: t.name,
+        difficulty: t.difficulty,
+        length_miles: t.length_miles,
+        location: t.location,
+        nearby_city: t.nearby_city,
+        review_count: 0,
+        trailblaze_score: t.trailblaze_score,
+      },
+    );
+  },
+
+  setTrails: (trails) => set({ trails }),
+  setTrailsLoad: (load, retry) =>
+    set((s) => ({ trailsLoad: load, retryTrails: retry === undefined ? s.retryTrails : retry })),
+  setRegionTrails: (regionTrails) => set({ regionTrails }),
+  setMapBounds: (mapBounds) => set({ mapBounds }),
+  openCluster: (trails) =>
+    set({
+      clusterTrails: trails.length <= 5 ? null : trails,
+      drawerTrails: trails.length <= 5 ? trails : null,
+      selectedTrail: null,
+      activeTab: "explore",
+      sheetSnap: "half",
+    }),
+  clearCluster: () => set({ clusterTrails: null }),
+  closeDrawer: () => set({ drawerTrails: null }),
+
+  // A new difficulty reloads the list, so a region override no longer applies.
+  setDifficulty: (difficulty) => set({ difficulty, clusterTrails: null, regionTrails: null, region: null }),
+  setSearch: (search) => set({ search, clusterTrails: null }),
+  setRegion: (region) => set({ region }),
+  clearFilters: () => set({ difficulty: undefined, search: "", region: null, regionTrails: null, clusterTrails: null, drawerTrails: null }),
+
+  setFavorites: (favorites) => set({ favorites }),
+  loadFavorites: () => {
+    let list: string[] = [];
+    try {
+      const saved = localStorage.getItem(FAVORITES_KEY);
+      const parsed = saved ? JSON.parse(saved) : [];
+      if (Array.isArray(parsed)) list = parsed.filter((x): x is string => typeof x === "string");
+    } catch {}
+    set({ favorites: list, favoritesLoaded: true });
+  },
+  // ref is a trail_id (or a name for trails without one); name also drops a legacy name entry.
+  toggleFavorite: (ref, name) => {
+    const prev = get().favorites;
+    const isFav = prev.includes(ref) || (!!name && prev.includes(name));
+    const next = isFav ? prev.filter((n) => n !== ref && n !== name) : [...prev, ref];
+    persistFavorites(next);
+    set({ favorites: next });
+  },
+  renameFavorite: (oldId, newId) => set((s) => ({ favorites: swapFavorite(s.favorites, oldId, newId) })),
+
+  setDrive: (patch) => set((s) => ({ drive: { ...s.drive, ...patch } })),
+  clearDrive: () => set((s) => ({ drive: { ...INITIAL_DRIVE, minutes: s.drive.minutes } })),
+
+  loadFitness: () => {
+    try {
+      const saved = localStorage.getItem(FITNESS_KEY);
+      if (saved) {
+        const parsed = JSON.parse(saved);
+        set({ fitnessProfile: { ...DEFAULT_FITNESS, ...parsed }, fitnessFilterOn: !!parsed._filterOn, fitnessSet: true });
+      }
+    } catch {}
+  },
+  updateFitness: (updates) => {
+    const { _filterOn, ...profileUpdates } = updates;
+    const profile = { ...get().fitnessProfile, ...profileUpdates };
+    const filterOn = _filterOn ?? get().fitnessFilterOn;
+    try {
+      localStorage.setItem(FITNESS_KEY, JSON.stringify({ ...profile, _filterOn: filterOn }));
+    } catch {}
+    set({ fitnessProfile: profile, fitnessFilterOn: filterOn, fitnessSet: true });
+  },
+
+  addChatMessage: (m) => set((s) => ({ chatMessages: [...s.chatMessages, m] })),
+  setChatSession: (id) => set({ chatSessionId: id }),
+  setChatLoading: (chatLoading, chatWaking = false) => set({ chatLoading, chatWaking }),
+  setHighlighted: (highlightedTrails, weatherContext) =>
+    set({ highlightedTrails, weatherContext, selectedTrail: null, clusterTrails: null }),
+
+  toggleCompare: (trail) => {
+    const ref = trailRef(trail);
+    const cur = get().compareTrails;
+    if (cur.some((t) => trailRef(t) === ref)) return false;
+    if (cur.length >= MAX_COMPARE) return false;
+    set({ compareTrails: [...cur, trail] });
+    return true;
+  },
+  removeCompare: (ref) => set((s) => ({ compareTrails: s.compareTrails.filter((t) => trailRef(t) !== ref) })),
+}));
