@@ -31,6 +31,7 @@ def get_db():
 
 
 CLIENT_ERRORS_TTL_SECONDS = 30 * 24 * 3600
+USER_QUOTA_TTL_SECONDS = 3 * 24 * 3600
 
 
 async def ensure_indexes():
@@ -40,3 +41,17 @@ async def ensure_indexes():
         name="client_errors_ttl")
     # No TTL: the owner reads feedback and deletes it by hand.
     await get_db().feedback.create_index("created_at", name="feedback_created_at")
+
+    db = get_db()
+    await db.users.create_index("created_at", name="users_created_at")
+    await db.user_quota.create_index(
+        "created_at", expireAfterSeconds=USER_QUOTA_TTL_SECONDS,
+        name="user_quota_ttl")
+    await db.ai_usage.create_index("day", name="ai_usage_day")
+    await db.ai_usage.create_index("uid", name="ai_usage_uid")
+    await db.ai_feedback.create_index("created_at", name="ai_feedback_created_at")
+    await db.reviews.create_index(
+        [("trail_id", 1), ("reported_at", -1)], name="reviews_trail_reported")
+    await db.reviews.create_index("uid", name="reviews_uid")
+    await db.trail_views.create_index("day", name="trail_views_day")
+    await db.sessions.create_index("uid", name="sessions_uid")

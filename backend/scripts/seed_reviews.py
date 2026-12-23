@@ -151,6 +151,7 @@ def make_review(trail_name: str, days_ago: int) -> dict:
         "hike_date": hike_date,
         "difficulty_felt": felt,
         "reported_at": reported_at,
+        "is_sample": True,  # never shown publicly unless SHOW_SAMPLE_REVIEWS=true
     }
 
 

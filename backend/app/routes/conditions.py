@@ -3,10 +3,11 @@
 from datetime import datetime, timezone
 from typing import Optional
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from backend.app.database import get_db
+from backend.app.services.auth import require_user
 from backend.app.services.timefmt import iso_utc
 from backend.app.services.trail_lookup import resolve_trail, trail_ref_filter
 
@@ -26,7 +27,7 @@ class ConditionReport(BaseModel):
 
 
 @router.post("/report")
-async def submit_condition(report: ConditionReport):
+async def submit_condition(report: ConditionReport, user: dict = Depends(require_user)):
     if report.condition not in VALID_CONDITIONS:
         raise HTTPException(
             status_code=400,
@@ -45,6 +46,7 @@ async def submit_condition(report: ConditionReport):
         "trail_name": report.trail_name,
         "condition": report.condition,
         "note": report.note or "",
+        "uid": user["uid"],
         "reported_at": datetime.now(timezone.utc),
     }
     if trail and trail.get("trail_id"):
@@ -52,6 +54,7 @@ async def submit_condition(report: ConditionReport):
     result = await db.conditions.insert_one(doc)
     doc["id"] = str(result.inserted_id)
     doc.pop("_id", None)
+    doc.pop("uid", None)
     doc["reported_at"] = iso_utc(doc["reported_at"])
     return doc
 
@@ -67,6 +70,7 @@ async def get_recent_conditions(limit: int = 15):
     )
     for r in reports:
         r["id"] = str(r.pop("_id"))
+        r.pop("uid", None)
         if "reported_at" in r:
             r["reported_at"] = iso_utc(r["reported_at"])
     return reports
@@ -83,6 +87,7 @@ async def get_conditions(trail_ref: str, limit: int = 5):
     )
     for r in reports:
         r["id"] = str(r.pop("_id"))
+        r.pop("uid", None)
         if "reported_at" in r:
             r["reported_at"] = iso_utc(r["reported_at"])
     return reports
