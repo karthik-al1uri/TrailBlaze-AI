@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 
 from backend.app.database import get_db
+from backend.app.services.timefmt import iso_utc
 from backend.app.services.trail_lookup import resolve_trail, trail_ref_filter
 
 router = APIRouter(prefix="/api/conditions", tags=["conditions"])
@@ -51,6 +52,7 @@ async def submit_condition(report: ConditionReport):
     result = await db.conditions.insert_one(doc)
     doc["id"] = str(result.inserted_id)
     doc.pop("_id", None)
+    doc["reported_at"] = iso_utc(doc["reported_at"])
     return doc
 
 
@@ -65,8 +67,8 @@ async def get_recent_conditions(limit: int = 15):
     )
     for r in reports:
         r["id"] = str(r.pop("_id"))
-        if hasattr(r.get("reported_at"), "isoformat"):
-            r["reported_at"] = r["reported_at"].isoformat()
+        if "reported_at" in r:
+            r["reported_at"] = iso_utc(r["reported_at"])
     return reports
 
 
@@ -81,4 +83,6 @@ async def get_conditions(trail_ref: str, limit: int = 5):
     )
     for r in reports:
         r["id"] = str(r.pop("_id"))
+        if "reported_at" in r:
+            r["reported_at"] = iso_utc(r["reported_at"])
     return reports

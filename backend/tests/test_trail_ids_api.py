@@ -111,6 +111,32 @@ async def test_featured_uses_trail_locations_per_trail(api):
 
 
 @pytest.mark.asyncio
+async def test_featured_returns_unrated_trails(api, db):
+    await db.trails.insert_many([
+        _trail("osm:u1", "osm", name="Unrated One", difficulty="unknown"),
+        _trail("osm:u2", "osm", name="Unrated Two", difficulty="unknown"),
+        _trail("osm:u3", "osm", name="Unrated No Coords", difficulty="unknown"),
+    ])
+    await db.trail_locations.insert_many([
+        {"trail_id": "osm:u1", "source": "osm", "name": "Unrated One", "lat": 37.5, "lng": -107.0},
+        {"trail_id": "osm:u2", "source": "osm", "name": "Unrated Two", "lat": 37.6, "lng": -107.1},
+    ])
+    body = (await api.get("/api/trails/featured")).json()
+    by_id = {t["trail_id"]: t for t in body["trails"]}
+    assert by_id["osm:u1"]["difficulty"] == "unknown"
+    assert "osm:u2" in by_id and by_id[COT]["difficulty"] == "easy"
+    assert "osm:u3" not in by_id  # no coordinates: dropped as before
+    assert body["total"] == len(body["trails"])
+
+    for alias in ("unrated", "unknown"):
+        only = (await api.get("/api/trails/featured", params={"difficulty": alias})).json()
+        assert {t["trail_id"] for t in only["trails"]} == {"osm:u1", "osm:u2"}
+    easy = (await api.get("/api/trails/featured", params={"difficulty": "easy"})).json()
+    assert {t["trail_id"] for t in easy["trails"]}.isdisjoint({"osm:u1", "osm:u2"})
+    assert COT in {t["trail_id"] for t in easy["trails"]}
+
+
+@pytest.mark.asyncio
 async def test_nearby_own_location_and_exclusion(api):
     r = (await api.get("/api/trails/nearby", params={"lat": 38.0, "lng": -106.0, "radius_miles": 5})).json()
     assert [t["trail_id"] for t in r] == [USF]
@@ -282,3 +308,28 @@ def test_models_and_chat_refs():
     assert ref.trail_id == USF and ref.source == "usfs"
     assert ItineraryTrail(name="X").trail_id is None
     assert ItineraryTrail(name="X", trail_id=COT).trail_id == COT
+
+
+def _is_utc_z(value: str) -> bool:
+    from datetime import datetime, timezone
+    return value.endswith("Z") and datetime.fromisoformat(value.replace("Z", "+00:00")).utcoffset() == timezone.utc.utcoffset(None)
+
+
+@pytest.mark.asyncio
+async def test_conditions_and_reviews_timestamps_are_utc_z(api, db):
+    from datetime import datetime
+    # Mongo hands back naive datetimes that are UTC; they must leave the API with a Z.
+    when = datetime(2026, 12, 17, 5, 41, 39, 491000)
+    await db.conditions.insert_one({"trail_name": "Columbine Trail", "trail_id": USF, "condition": "Muddy", "reported_at": when})
+    await db.reviews.insert_one({"trail_name": "Columbine Trail", "trail_id": USF, "rating": 5, "reported_at": when})
+
+    recent = (await api.get("/api/conditions/recent")).json()
+    assert recent[0]["reported_at"] == "2026-12-17T05:41:39.491000Z"
+    per_trail = (await api.get(f"/api/conditions/{USF}")).json()
+    assert per_trail[0]["reported_at"] == "2026-12-17T05:41:39.491000Z"
+    rev = (await api.get(f"/api/reviews/{USF}")).json()
+    assert rev[0]["reported_at"] == "2026-12-17T05:41:39.491000Z"
+
+    posted_c = (await api.post("/api/conditions/report", json={"trail_name": "Columbine Trail", "trail_id": USF, "condition": "Icy"})).json()
+    posted_r = (await api.post("/api/reviews", json={"trail_name": "Columbine Trail", "trail_id": USF, "rating": 4})).json()
+    assert _is_utc_z(posted_c["reported_at"]) and _is_utc_z(posted_r["reported_at"])

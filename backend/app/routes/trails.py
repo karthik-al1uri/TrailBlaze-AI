@@ -83,15 +83,22 @@ async def get_featured_trails(
     limit: int = Query(10000, ge=1, le=10000),
     difficulty: Optional[str] = Query(None),
 ):
-    """Return ALL trails with coordinates from trail_locations."""
+    """Return ALL trails with coordinates, including unrated ones.
+
+    Trails whose difficulty is `unknown` (or missing) are returned too; the UI
+    shows them as "Unrated". `difficulty` filters to one value; `unrated` is an
+    alias for `unknown`.
+    """
     from ai.services.geography import get_region_for_manager
 
     db = get_db()
-    query = {
-        "difficulty": {"$in": ["easy", "moderate", "hard"]},
-    }
+    query: dict = {}
     if difficulty:
-        query["difficulty"] = difficulty
+        wanted = difficulty.strip().lower()
+        if wanted in ("unrated", "unknown"):
+            query["difficulty"] = {"$nin": ["easy", "moderate", "hard"]}
+        else:
+            query["difficulty"] = wanted
 
     cursor = db.trails.find(query, {"_id": 0}).limit(limit)
     raw = await cursor.to_list(length=limit)

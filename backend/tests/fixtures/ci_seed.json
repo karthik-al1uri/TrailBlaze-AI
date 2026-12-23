@@ -714,6 +714,17 @@
    "updated_at": {
     "$date": "2026-12-22T17:12:35.220Z"
    }
+  },
+  {
+   "lat": 40.0,
+   "lng": -105.3,
+   "method": "own_paths",
+   "name": "Unrated Ridge Path",
+   "source": "osm",
+   "trail_id": "osm:ci-unrated-1",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
   }
  ],
  "trailheads": [
@@ -1764,6 +1775,18 @@
    "surface": "unknown",
    "trail_id": "osm:159737337",
    "url": "https://www.openstreetmap.org/way/159737337"
+  },
+  {
+   "difficulty": "unknown",
+   "dogs": "leashed",
+   "hiking": true,
+   "length_miles": 1.4,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "name": "Unrated Ridge Path",
+   "reviews": [],
+   "source": "osm",
+   "surface": "dirt",
+   "trail_id": "osm:ci-unrated-1"
   }
  ]
 }

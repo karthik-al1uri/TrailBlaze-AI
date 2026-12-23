@@ -7,6 +7,7 @@ from fastapi import APIRouter, HTTPException, Query
 from pydantic import BaseModel, Field
 
 from backend.app.database import get_db
+from backend.app.services.timefmt import iso_utc
 from backend.app.services.trail_lookup import resolve_trail, trail_ref_filter
 
 router = APIRouter(prefix="/api/reviews", tags=["reviews"])
@@ -59,6 +60,7 @@ async def submit_review(review: ReviewCreate):
     result = await db.reviews.insert_one(doc)
     doc["id"] = str(result.inserted_id)
     doc.pop("_id", None)
+    doc["reported_at"] = iso_utc(doc["reported_at"])
     return doc
 
 
@@ -78,6 +80,8 @@ async def get_reviews(
     )
     for r in reviews:
         r["id"] = str(r.pop("_id"))
+        if "reported_at" in r:
+            r["reported_at"] = iso_utc(r["reported_at"])
     return reviews
 
 
