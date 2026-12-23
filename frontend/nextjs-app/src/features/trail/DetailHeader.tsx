@@ -4,13 +4,6 @@ import { ArrowLeft, Flag, GitCompare, Heart, Share2 } from "lucide-react";
 import { DifficultyBadge, IconButton } from "@/components/ui";
 import type { MapTrail } from "@/lib/api";
 
-const SOURCE_LABEL: Record<string, string> = {
-  cotrex: "COTREX",
-  usfs: "USFS",
-  osm: "OpenStreetMap",
-  nps: "NPS",
-};
-
 export interface DetailHeaderProps {
   trail: MapTrail;
   isFavorite: boolean;
@@ -22,9 +15,8 @@ export interface DetailHeaderProps {
   onReport: () => void;
 }
 
-/** Back, name (h2), difficulty, source, and the Save / Share / Compare / Report actions. */
+/** Back, name (h2), difficulty, place, and the Save / Share / Compare / Report actions. */
 export default function DetailHeader({ trail, isFavorite, isComparing, onBack, onToggleFavorite, onShare, onCompare, onReport }: DetailHeaderProps) {
-  const source = trail.source ? SOURCE_LABEL[trail.source.toLowerCase()] ?? trail.source : null;
   const place = trail.nearby_city || trail.location?.split(",")[0];
   return (
     <header className="shrink-0 border-b border-border px-1 pb-2">
@@ -62,13 +54,7 @@ export default function DetailHeader({ trail, isFavorite, isComparing, onBack, o
       </div>
       <div className="flex flex-wrap items-center gap-x-2 gap-y-1 px-3 text-sm text-muted">
         <DifficultyBadge difficulty={trail.difficulty} />
-        {source && <span>{source}</span>}
-        {place && (
-          <>
-            {source && <span aria-hidden="true">·</span>}
-            <span>{place}</span>
-          </>
-        )}
+        {place && <span>{place}</span>}
       </div>
     </header>
   );
