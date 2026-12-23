@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "./fixtures";
 import fs from "node:fs";
-import { mockAi, stubTiles } from "./mocks";
+import { mockAi, mockExternal, stubTiles } from "./mocks";
 import { estimateHikingTime } from "../src/features/trail/format";
 import { timeAgo } from "../src/lib/time";
 
@@ -12,6 +12,9 @@ const MESA = "cotrex:28996873";
 
 test.beforeEach(async ({ page }) => {
   await stubTiles(page);
+  // Weather, best-day, crowd and seasonal call Open-Meteo, which answers 429 under load: never live.
+  // Tests that need their own answer register a route after this one (the later route wins).
+  await mockExternal(page);
 });
 
 /** Calls to this app's own /api/* made after `since`, excluding the warm-up ping. */

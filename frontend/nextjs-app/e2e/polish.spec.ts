@@ -109,6 +109,40 @@ test.describe("two-tier, sticky pins @ci", () => {
     expect(info.visibleDot).toBeLessThanOrEqual(12); // the dot itself is small
   });
 
+  test("the pill cap (18) holds while zooming in and out, and after each zoom", async ({ page }) => {
+    await open(page);
+    await grabMap(page);
+    await regionSearch(page);
+    const pillsInView = () =>
+      page.evaluate(() => {
+        const vw = window.innerWidth;
+        const vh = window.innerHeight;
+        return [...document.querySelectorAll<HTMLElement>(".leaflet-marker-icon.pin-pill")].filter((p) => {
+          const r = p.getBoundingClientRect();
+          return r.right > 0 && r.left < vw && r.bottom > 0 && r.top < vh;
+        }).length;
+      });
+    const zoomBy = (d: number) =>
+      page.evaluate((delta) => {
+        const m = (window as unknown as { __map: { getZoom(): number; setZoom(z: number): void } }).__map;
+        m.setZoom(m.getZoom() + delta);
+      }, d);
+    const samples: number[] = [];
+    for (const d of [1, -1, -1, 1, 1]) {
+      await zoomBy(d);
+      // During the animation and for a moment after it.
+      for (let i = 0; i < 12; i++) {
+        samples.push(await pillsInView());
+        await page.waitForTimeout(60);
+      }
+      await idle(page);
+      await page.waitForTimeout(200);
+      samples.push(await pillsInView());
+    }
+    expect(Math.max(...samples), `pills in view, sampled: ${samples.join(" ")}`).toBeLessThanOrEqual(18);
+    expect(Math.max(...samples)).toBeGreaterThan(0);
+  });
+
   test("clusters at the state view have no number, no name and a plain label", async ({ page }) => {
     await open(page);
     await searchAndWait(page, "easy");

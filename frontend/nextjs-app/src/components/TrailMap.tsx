@@ -109,6 +109,13 @@ function panelInsets(m: L.Map): { left: number; bottom: number } {
       bottom = Math.max(0, mapEl.bottom - (window.innerHeight - gap - target));
     }
   }
+  // The pin card sits over the bottom of the map (on a phone just above the sheet): keep clear of it too.
+  // Layout offsets, not the bounding box: the card scales and slides in, which would skew a measured top.
+  const card = document.querySelector<HTMLElement>('[data-testid="pin-card"]');
+  if (card) {
+    const parent = card.offsetParent?.getBoundingClientRect();
+    if (parent) bottom = Math.max(bottom, mapEl.bottom - (parent.top + card.offsetTop) + 16);
+  }
   return { left, bottom };
 }
 
@@ -144,7 +151,9 @@ function keepFocusVisible(m: L.Map, icon: HTMLElement) {
 
 function fitClearOfPanel(m: L.Map, bounds: L.LatLngBounds) {
   const { left, bottom } = panelInsets(m);
-  flyToFit(m, bounds, [left + 32, 48], [32, bottom + 32], 15, 0.7);
+  // On a phone the attribution and layers button sit across the top of the map: leave room for them.
+  const top = window.innerWidth >= 768 ? 48 : 80;
+  flyToFit(m, bounds, [left + 32, top], [32, bottom + 32], 15, 0.7);
 }
 
 interface TrailMapProps {
@@ -396,8 +405,9 @@ export default function TrailMap({
   // fit again unless the user has moved the map in the meantime.
   useEffect(() => {
     const m = mapRef.current;
-    if (!m || !fly) return;
-    lastFlyRef.current = fly.bounds;
+    if (!m) return;
+    lastFlyRef.current = fly ? fly.bounds : null; // no area to show: nothing for a sheet move to refit
+    if (!fly) return;
     userMovedRef.current = false;
     userMoveAtRef.current = 0;
     let used = { left: -1, bottom: -1 };

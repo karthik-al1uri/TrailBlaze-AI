@@ -19,8 +19,6 @@ export const CLUSTER_MAX_ZOOM = 8;
 export const LINES_MIN_ZOOM = 13;
 /** Pills allowed in view at once (the best by TrailBlaze score). */
 export const MAX_PILLS = 18;
-/** A hard ceiling on the pills in view, enforced after panning. */
-const PILL_CEILING = 20;
 /** With more pins than this in view the map shows clusters instead. */
 const MAX_PINS = 500;
 const CELL_PX = 76;
@@ -459,7 +457,7 @@ export class PinLayer {
         const p = pt(it);
         const can =
           !!lengthLabel(it.lead) &&
-          (ring ? pillsInPad < MAX_PILLS + 4 : pillsInView < MAX_PILLS) &&
+          (ring ? pillsInPad < MAX_PILLS : pillsInView < MAX_PILLS) &&
           clear(p);
         if (can) {
           taken.push(p);
@@ -469,11 +467,19 @@ export class PinLayer {
         this.setTier(it, can ? "pill" : "dot", z);
       }
     }
-    // After panning across several earlier views the union can pass the ceiling: demote the weakest.
-    if (pillsInView > PILL_CEILING) {
-      const vis = all.filter((it) => !it.stack && it.tier === "pill" && view.contains(it.latlng) && it.key !== this.hotKey);
-      vis.sort((a, b) => score(a.lead) - score(b.lead));
-      for (const it of vis.slice(0, pillsInView - MAX_PILLS)) this.setTier(it, "dot", z);
+    // The cap holds at all times, also while a zoom animates (old pills slide in from outside the view)
+    // and when pills are remembered from earlier views: at most MAX_PILLS pills exist anywhere. Pills far
+    // from the view go first (and are decided again when they come back), then the ring, then the weakest.
+    const pills = all.filter((it) => !it.stack && it.tier === "pill");
+    if (pills.length > MAX_PILLS) {
+      const rank = (it: Item) => (view.contains(it.latlng) ? 2 : pad.contains(it.latlng) ? 1 : 0);
+      const drop = pills.filter((it) => it.key !== this.hotKey);
+      drop.sort((a, b) => rank(a) - rank(b) || score(a.lead) - score(b.lead));
+      for (const it of drop.slice(0, pills.length - MAX_PILLS)) {
+        const outside = rank(it) === 0;
+        this.setTier(it, "dot", z);
+        if (outside) it.tierZoom = -1; // undecided: judged again when it is back in the padded view
+      }
     }
 
     // Markers for everything in the padded view; new ones are added best-first so they fade in in that order.

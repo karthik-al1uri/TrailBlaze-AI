@@ -328,7 +328,9 @@ export const useAppStore = create<AppState>()((set, get) => ({
         pinTrail: trail,
         hoveredRef: null,
         mapMoved: false,
-        fly: fly ? { bounds: fly, nonce: s.fly ? s.fly.nonce + 1 : 1 } : s.fly,
+        // No area to show (a trail, or filters over the current view): clear it, so a later sheet move
+        // cannot re-fly the map to an earlier search's area while the list describes another.
+        fly: fly ? { bounds: fly, nonce: s.fly ? s.fly.nonce + 1 : 1 } : null,
         selectedTrail: null,
         highlightedTrails: [],
         weatherContext: undefined,

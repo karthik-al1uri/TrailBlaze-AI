@@ -254,6 +254,65 @@ test.describe("explore search", () => {
     expect(new Set(badges)).toEqual(new Set(["Easy"]));
   });
 
+  test("@ci a trail search, then a filters-only search: list and map describe the same area, also once the sheet has settled", async ({ page }) => {
+    await open(page);
+    await searchAndWait(page, "easy hikes near boulder");
+    await expectSameCount(page);
+    await searchAndWait(page, "mesa trial");
+    await expect(page.getByTestId("pin-card")).toBeVisible();
+    await searchAndWait(page, "dog friendly under 5 mi");
+    const shown = await expectSameCount(page);
+    expect(shown).toBeGreaterThan(0);
+    // The stale re-fly used to start about 320 ms after the result and last 500 ms: wait it out, twice.
+    for (let i = 0; i < 2; i++) {
+      await page.waitForTimeout(1200);
+      await expect(page.locator('[data-testid="trail-map"][data-moving]')).toHaveCount(0);
+    }
+    await expectSameCount(page, shown);
+    // Every pin the map holds is a result: the markers on screen are for the listed trails, and there are some.
+    const seen = () =>
+      page.evaluate(() => {
+        const box = document.querySelector('[data-testid="trail-map"]')!.getBoundingClientRect();
+        return [...document.querySelectorAll<HTMLElement>(".leaflet-marker-icon.custom-trail-icon")].filter((el) => {
+          const r = el.getBoundingClientRect();
+          return r.right > box.left && r.left < box.right && r.bottom > box.top && r.top < box.bottom;
+        }).length;
+      });
+    await expect.poll(seen, { message: "the map shows pins for the filtered list", timeout: 10_000 }).toBeGreaterThan(0);
+  });
+
+  test("@ci a specific trail: its whole route is framed in the part of the map the panel, sheet and card leave free", async ({ page }) => {
+    await open(page);
+    await searchAndWait(page, "mesa trial");
+    await expect(page.getByTestId("pin-card")).toBeVisible();
+    const lines = page.locator(".leaflet-overlay-pane path.route-line");
+    await expect.poll(() => lines.count(), { timeout: 20_000 }).toBeGreaterThan(0);
+    await page.waitForTimeout(1500); // the fit, the sheet and the card have settled
+    await expect(page.locator('[data-testid="trail-map"][data-moving]')).toHaveCount(0);
+    const covers = await Promise.all(["app-panel", "pin-card"].map(async (id) => (await page.getByTestId(id).boundingBox())!));
+    const vp = page.viewportSize()!;
+    const boxes = await lines.evaluateAll((els) =>
+      els.map((e) => {
+        const r = e.getBoundingClientRect();
+        return { x: r.x, y: r.y, right: r.right, bottom: r.bottom };
+      }),
+    );
+    const route = {
+      x: Math.min(...boxes.map((b) => b.x)),
+      y: Math.min(...boxes.map((b) => b.y)),
+      right: Math.max(...boxes.map((b) => b.right)),
+      bottom: Math.max(...boxes.map((b) => b.bottom)),
+    };
+    expect(route.x).toBeGreaterThanOrEqual(0);
+    expect(route.y).toBeGreaterThanOrEqual(0);
+    expect(route.right).toBeLessThanOrEqual(vp.width);
+    expect(route.bottom).toBeLessThanOrEqual(vp.height);
+    for (const c of covers) {
+      const overlaps = route.x < c.x + c.width && route.right > c.x && route.y < c.y + c.height && route.bottom > c.y;
+      expect(overlaps, `the route ${JSON.stringify(route)} is under a panel or card at ${JSON.stringify(c)}`).toBe(false);
+    }
+  });
+
   test("waterfalls: only trails that say so in their name or summary", async ({ page }) => {
     await open(page);
     await searchAndWait(page, "waterfalls");
