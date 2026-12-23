@@ -1,12 +1,13 @@
 "use client";
 
 import dynamic from "next/dynamic";
+import Link from "next/link";
 import { useState } from "react";
 import { Button, Card, Skeleton } from "@/components/ui";
 import ReportProblem from "@/features/feedback/ReportProblem";
 import AppVersion from "@/features/shell/AppVersion";
 import { useIsDesktop } from "@/features/shell/useMediaQuery";
-import { useAuth } from "@/lib/auth";
+import AccountCard from "./AccountCard";
 import ThemeControl from "./ThemeControl";
 
 const FitnessPanel = dynamic(() => import("./FitnessPanel"), {
@@ -15,22 +16,13 @@ const FitnessPanel = dynamic(() => import("./FitnessPanel"), {
 });
 
 export default function MeTab() {
-  const auth = useAuth();
   const isDesktop = useIsDesktop();
   const [reporting, setReporting] = useState(false);
   return (
     <div className="h-full space-y-3 overflow-y-auto px-3 pb-4">
       <h2 className="px-1 pt-3 text-lg font-semibold text-text">Me</h2>
 
-      <Card>
-        <h3 className="text-base font-semibold text-text">Sign in coming soon</h3>
-        <p className="mt-1 text-sm text-muted">
-          Everything works without an account. Saved trails stay on this device.
-        </p>
-        <Button variant="secondary" onClick={auth.signIn} data-testid="me-signin" className="mt-3">
-          Sign in
-        </Button>
-      </Card>
+      <AccountCard />
 
       <Card>
         <h3 className="mb-2 text-base font-semibold text-text">Fitness profile</h3>
@@ -50,6 +42,11 @@ export default function MeTab() {
         </Button>
       </Card>
 
+      <p className="px-1 text-sm">
+        <Link href="/privacy" className="font-semibold text-accent underline">
+          Privacy notice
+        </Link>
+      </p>
       <p className="px-1 text-sm text-muted">
         Trail data from COTREX, the US Forest Service, OpenStreetMap and the National Park Service. Map tiles
         from OpenStreetMap, OpenTopoMap, Esri, USGS and Waymarked Trails.

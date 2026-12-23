@@ -42,6 +42,8 @@ export interface ChatResponse {
   trails_referenced: TrailReference[];
   weather_context?: string;
   session_id?: string;
+  /** Id of the saved assistant message; used to rate the answer. */
+  message_id?: string;
   quality_check?: Record<string, unknown>;
 }
 
@@ -132,6 +134,25 @@ export async function sendChat(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ query, session_id: sessionId, language }),
     timeoutMs: 90000,
+    auth: "required",
+  });
+}
+
+export type FeedbackReason = "wrong_trail" | "wrong_facts" | "not_helpful" | "unsafe" | "other";
+
+/** POST /api/chat/feedback: a thumb on one assistant answer (one rating per user per message). */
+export async function sendChatFeedback(fb: {
+  message_id: string;
+  session_id: string;
+  rating: "up" | "down";
+  reason?: FeedbackReason;
+  comment?: string;
+}): Promise<ApiResult<{ rating: "up" | "down"; reason: FeedbackReason | null }>> {
+  return apiFetch(`${BASE}/api/chat/feedback`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(fb),
+    auth: "required",
   });
 }
 
@@ -504,6 +525,7 @@ export async function submitTrailCondition(
       condition,
       note: note || "",
     }),
+    auth: "required",
   });
 }
 
@@ -571,15 +593,47 @@ export async function fetchWildlifeNearTrail(
 
 // --- Reviews ---
 
+export type ConditionTag =
+  | "dry"
+  | "muddy"
+  | "snow"
+  | "icy"
+  | "wet_crossings"
+  | "downed_trees"
+  | "overgrown"
+  | "crowded"
+  | "bugs";
+
+export const CONDITION_TAGS: { value: ConditionTag; label: string }[] = [
+  { value: "dry", label: "Dry" },
+  { value: "muddy", label: "Muddy" },
+  { value: "snow", label: "Snow" },
+  { value: "icy", label: "Icy" },
+  { value: "wet_crossings", label: "Wet crossings" },
+  { value: "downed_trees", label: "Downed trees" },
+  { value: "overgrown", label: "Overgrown" },
+  { value: "crowded", label: "Crowded" },
+  { value: "bugs", label: "Bugs" },
+];
+
+export type AccuracyAnswer = "accurate" | "inaccurate" | "not_sure";
+export type AccuracyField = "length" | "difficulty" | "conditions";
+export type ReviewAccuracy = Partial<Record<AccuracyField, AccuracyAnswer>>;
+export type AccuracyCounts = Record<AccuracyField, Record<AccuracyAnswer, number>>;
+
 export interface Review {
   id: string;
-  trail_name: string;
   rating: number;
-  title: string;
-  body: string;
-  hike_date: string;
-  difficulty_felt: string;
-  reported_at: string;
+  title?: string;
+  body?: string;
+  hike_date?: string;
+  difficulty_felt?: string;
+  condition_tags?: ConditionTag[];
+  accuracy?: ReviewAccuracy;
+  created_at: string;
+  updated_at?: string;
+  /** True only for the signed-in caller's own review. */
+  mine?: boolean;
 }
 
 export interface ReviewSummary {
@@ -597,6 +651,7 @@ export interface ReviewSummary {
     last_analyzed: string;
     review_count_analyzed: number;
   } | null;
+  accuracy?: AccuracyCounts;
 }
 
 export async function fetchReviews(
@@ -609,7 +664,7 @@ export async function fetchReviews(
   });
   return apiFetch<Review[]>(
     `${BASE}/api/reviews/${encodeURIComponent(trailRefStr)}?${params}`,
-    { isEmpty: (d) => !d?.length, emptyOn404: [] }
+    { isEmpty: (d) => !d?.length, emptyOn404: [], auth: "optional" }
   );
 }
 
@@ -623,19 +678,49 @@ export async function fetchReviewSummary(
   );
 }
 
-export async function submitReview(review: {
-  trail_name: string;
-  trail_id?: string;
+/** The editable fields of a review (POST and PUT bodies). */
+export interface ReviewInput {
   rating: number;
   title?: string;
   body?: string;
   hike_date?: string;
   difficulty_felt?: string;
-}): Promise<ApiResult<unknown>> {
-  return apiFetch<unknown>(`${BASE}/api/reviews`, {
+  condition_tags?: ConditionTag[];
+  accuracy?: ReviewAccuracy;
+}
+
+const JSON_HEADERS = { "Content-Type": "application/json" };
+
+export async function submitReview(
+  review: ReviewInput & { trail_name: string; trail_id: string },
+): Promise<ApiResult<Review>> {
+  return apiFetch<Review>(`${BASE}/api/reviews`, {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: JSON_HEADERS,
     body: JSON.stringify(review),
+    auth: "required",
+  });
+}
+
+export async function updateReview(id: string, review: ReviewInput): Promise<ApiResult<Review>> {
+  return apiFetch<Review>(`${BASE}/api/reviews/${encodeURIComponent(id)}`, {
+    method: "PUT",
+    headers: JSON_HEADERS,
+    body: JSON.stringify(review),
+    auth: "required",
+  });
+}
+
+export async function deleteReview(id: string): Promise<ApiResult<null>> {
+  return apiFetch<null>(`${BASE}/api/reviews/${encodeURIComponent(id)}`, { method: "DELETE", auth: "required" });
+}
+
+export async function reportReview(id: string, reason?: string): Promise<ApiResult<{ reported: boolean }>> {
+  return apiFetch<{ reported: boolean }>(`${BASE}/api/reviews/${encodeURIComponent(id)}/report`, {
+    method: "POST",
+    headers: JSON_HEADERS,
+    body: JSON.stringify(reason ? { reason } : {}),
+    auth: "required",
   });
 }
 
@@ -666,6 +751,7 @@ export async function generateItinerary(
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ days, difficulty, region, interests }),
     timeoutMs: 90000,
+    auth: "required",
   });
 }
 
@@ -709,7 +795,8 @@ export async function fetchNPSAlerts(
 export async function fetchNarrative(
   trailName: string,
   weatherSummary: string = "",
-  season: string = ""
+  season: string = "",
+  trailId?: string
 ): Promise<ApiResult<{ narrative: string }>> {
   return apiFetch<{ narrative: string }>(`${BASE}/api/trails/narrate`, {
     method: "POST",
@@ -718,6 +805,7 @@ export async function fetchNarrative(
       trail_name: trailName,
       weather_summary: weatherSummary,
       season: season,
+      ...(trailId ? { trail_id: trailId } : {}),
     }),
     isEmpty: (d) => !d?.narrative,
     timeoutMs: 60000,
@@ -814,4 +902,14 @@ export async function fetchGpxData(trail: TrailRefLike): Promise<ApiResult<GpxDa
     trail.trail_id ? { id: trail.trail_id } : { names: trail.name }
   );
   return apiFetch<GpxDataResponse>(`${BASE}/api/geometry/gpx-data?${params}`, { timeoutMs: 30000 });
+}
+
+/** POST /api/me/ai-access-request: ask the admin to turn on Ask AI for this account. */
+export async function requestAiAccess(note?: string): Promise<ApiResult<{ status: "pending" | "approved" }>> {
+  return apiFetch(`${BASE}/api/me/ai-access-request`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(note ? { note } : {}),
+    auth: "required",
+  });
 }

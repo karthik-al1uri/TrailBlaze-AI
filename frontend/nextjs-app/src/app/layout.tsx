@@ -5,9 +5,19 @@ import "leaflet.markercluster/dist/MarkerCluster.Default.css";
 import "./globals.css";
 import { THEME_INIT_SCRIPT } from "@/lib/theme";
 
+const DESCRIPTION = "AI-powered outdoor guidance for Colorado trails: find a hike, check conditions and ask questions.";
+
 export const metadata: Metadata = {
+  metadataBase: new URL("https://trailblaze-ai-theta.vercel.app"),
   title: "TrailBlaze AI",
-  description: "AI-powered outdoor guidance for Colorado trails",
+  description: DESCRIPTION,
+  openGraph: {
+    type: "website",
+    siteName: "TrailBlaze AI",
+    title: "TrailBlaze AI",
+    description: DESCRIPTION,
+  },
+  twitter: { card: "summary_large_image", title: "TrailBlaze AI", description: DESCRIPTION },
 };
 
 export default function RootLayout({

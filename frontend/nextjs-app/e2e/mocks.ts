@@ -42,6 +42,63 @@ export async function captureClientErrors(page: Page): Promise<ClientErrorBody[]
   return reports;
 }
 
+export const E2E_USER = { uid: "u-hiker", name: "Test Hiker", email: "hiker@example.com", token: "token-hiker" };
+export const E2E_ADMIN = { uid: "u-admin", name: "Admin Person", email: "admin@example.com", token: "token-admin" };
+
+/** The GET /api/me body for a signed-in user; override fields per test. */
+export function meBody(over: Record<string, unknown> = {}, user = E2E_USER) {
+  return {
+    uid: user.uid,
+    name: user.name,
+    email: user.email,
+    photo_url: null,
+    ai_enabled: true,
+    is_admin: false,
+    ai_access: "approved",
+    ai_quota: { limit: 30, used: 4, resets_at: "2030-01-02T00:00:00Z" },
+    ...over,
+  };
+}
+
+export interface MeMocks {
+  /** Number of DELETE /api/me requests seen. */
+  deleted: () => number;
+  /** Bodies of POST /api/me/ai-access-request. */
+  accessRequests: Record<string, unknown>[];
+}
+
+/**
+ * Sign in as `user` (the e2e build reads window.__TB_E2E_AUTH__) and answer GET /api/me with `me`.
+ * Call before page.goto. A later signedOut() or signInAs() in the same test wins.
+ */
+export async function signInAs(page: Page, me: Record<string, unknown> = {}, user = E2E_USER): Promise<MeMocks> {
+  await page.addInitScript((u) => {
+    (window as unknown as { __TB_E2E_AUTH__: unknown }).__TB_E2E_AUTH__ = u;
+  }, user);
+  let deleted = 0;
+  const accessRequests: Record<string, unknown>[] = [];
+  await page.route("**/api/me", (route) => {
+    const method = route.request().method();
+    if (method === "DELETE") {
+      deleted += 1;
+      return route.fulfill({ status: 204 });
+    }
+    return json(route, meBody(me, user));
+  });
+  await page.route("**/api/me/ai-access-request", (route) => {
+    accessRequests.push(route.request().postDataJSON() ?? {});
+    return json(route, { status: "pending" });
+  });
+  return { deleted: () => deleted, accessRequests };
+}
+
+/** Signed out: no Firebase user. Call after mockAi (which signs in by default). */
+export async function signedOut(page: Page) {
+  await page.addInitScript(() => {
+    (window as unknown as { __TB_E2E_AUTH__: unknown }).__TB_E2E_AUTH__ = null;
+  });
+}
+
 export interface AiMocks {
   /** Number of POST /api/trails/narrate requests seen. */
   narrate: () => number;
@@ -69,8 +126,9 @@ export async function mockAi(page: Page): Promise<AiMocks> {
       ],
     }),
   );
+  await signInAs(page); // AI-enabled by default; specs about signed-out states call signedOut(page) afterwards
   await page.route("**/api/chat", (route) =>
-    json(route, { answer: "A mocked answer.", session_id: "mock", trails_referenced: [] }),
+    json(route, { answer: "A mocked answer.", session_id: "mock", message_id: "msg-1", trails_referenced: [] }),
   );
   // Open-Meteo elevation: 1,500 m plus 3 m per point, so every call gets a valid, rising answer.
   await page.route(/api\.open-meteo\.com\/v1\/elevation/, (route) => {

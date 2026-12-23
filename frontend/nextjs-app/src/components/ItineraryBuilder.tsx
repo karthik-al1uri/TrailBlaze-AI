@@ -2,8 +2,10 @@
 
 import { useState } from "react";
 import { Sparkles, Copy, Check } from "lucide-react";
+import { noteAiBlocked } from "@/lib/auth";
 import { generateItinerary } from "@/lib/api";
 import { COPY } from "@/lib/copy";
+import { AiGateCard, useAiAccess } from "@/features/ask/AiGate";
 import { Button, Chip, ErrorState, Modal } from "@/components/ui";
 
 interface ItineraryBuilderProps {
@@ -26,6 +28,7 @@ export default function ItineraryBuilder({ open, onClose, defaultRegion, default
   const [result, setResult] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const gate = useAiAccess();
 
   const handleGenerate = async () => {
     setLoading(true);
@@ -34,7 +37,8 @@ export default function ItineraryBuilder({ open, onClose, defaultRegion, default
     const data = await generateItinerary(days, difficulty || undefined, region || undefined, interests || undefined);
     if (data.status === "error") {
       // Rate limit, unavailable assistant and offline have their own fixed copy; other failures get the generic line.
-      const own = data.kind === "rate_limited" || data.kind === "unavailable" || data.kind === "offline";
+      if (data.kind === "forbidden" && data.reason === "ai_not_enabled") noteAiBlocked("ai_not_enabled");
+      const own = data.kind === "rate_limited" || data.kind === "auth_required" || data.kind === "forbidden" || data.kind === "unavailable" || data.kind === "offline";
       setError(own ? data.message : COPY.itineraryFailedDetail);
     } else {
       setResult(data.data.itinerary);
@@ -54,7 +58,9 @@ export default function ItineraryBuilder({ open, onClose, defaultRegion, default
   return (
     <Modal open={open} onClose={onClose} title="Plan a trip">
       <div className="space-y-4">
-        {!result ? (
+        {gate.access !== "enabled" ? (
+          <AiGateCard access={gate.access} retry={gate.retry} />
+        ) : !result ? (
           <>
             <div>
               <span className={LABEL}>Trip length</span>

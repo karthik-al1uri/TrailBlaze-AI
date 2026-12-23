@@ -2,7 +2,8 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import { reportApiError } from "./clientErrors";
-import { ERROR_COPY, type ApiErrorKind } from "./copy";
+import { getIdToken } from "./auth";
+import { ERROR_COPY, FORBIDDEN_COPY, type ApiErrorKind } from "./copy";
 import { noteRequestOutcome } from "./network";
 
 export type { ApiErrorKind } from "./copy";
@@ -14,6 +15,8 @@ export type ApiFailure = {
   kind: ApiErrorKind;
   message: string;
   retryAfterS?: number;
+  /** The server's machine reason for a 403 or 429 (`ai_not_enabled`, `admin_only`, `user_quota`). */
+  reason?: string;
 };
 export type ApiResult<T> = ApiOk<T> | ApiEmpty<T> | ApiFailure;
 
@@ -24,13 +27,19 @@ export interface ApiFetchInit<T> extends RequestInit {
   timeoutMs?: number;
   /** When set, a 404 becomes `{status:"empty", data: emptyOn404}` instead of `not_found`. */
   emptyOn404?: T;
+  /**
+   * Send `Authorization: Bearer <ID token>`. "required" fails with `auth_required` (no request) when
+   * signed out; "optional" sends the token when there is one.
+   */
+  auth?: "required" | "optional";
 }
 
 const DEFAULT_TIMEOUT_MS = 15000;
 
-export function apiError(kind: ApiErrorKind, message?: string, retryAfterS?: number): ApiFailure {
+export function apiError(kind: ApiErrorKind, message?: string, retryAfterS?: number, reason?: string): ApiFailure {
   const out: ApiFailure = { status: "error", kind, message: message || ERROR_COPY[kind] };
   if (retryAfterS !== undefined) out.retryAfterS = retryAfterS;
+  if (reason) out.reason = reason;
   return out;
 }
 
@@ -73,8 +82,13 @@ function isGatewayFailure(status: number, contentType: string, json: unknown): b
  * `path` is a same-origin path (proxied to the service) or an absolute URL.
  */
 export async function apiFetch<T>(path: string, init: ApiFetchInit<T> = {}): Promise<ApiResult<T>> {
-  const { isEmpty, timeoutMs = DEFAULT_TIMEOUT_MS, emptyOn404, signal: outer, ...req } = init;
+  const { isEmpty, timeoutMs = DEFAULT_TIMEOUT_MS, emptyOn404, signal: outer, auth, ...req } = init;
   const startedAt = Date.now();
+  let token: string | null = null;
+  if (auth) {
+    token = await getIdToken();
+    if (!token && auth === "required") return apiError("auth_required");
+  }
   const controller = new AbortController();
   const timer = setTimeout(() => {
     controller.abort();
@@ -86,9 +100,19 @@ export async function apiFetch<T>(path: string, init: ApiFetchInit<T> = {}): Pro
   }
 
   try {
+    const send = (bearer: string | null) => {
+      const headers = new Headers(req.headers);
+      if (bearer) headers.set("Authorization", `Bearer ${bearer}`);
+      return fetch(path, { ...req, headers, signal: controller.signal });
+    };
     let res: Response;
     try {
-      res = await fetch(path, { ...req, signal: controller.signal });
+      res = await send(token);
+      if (res.status === 401 && token) {
+        // The token may have just expired: refresh it once and retry.
+        const fresh = await getIdToken(true);
+        if (fresh && fresh !== token) res = await send(fresh);
+      }
     } catch {
       // Network failure, timeout or abort: expected when offline, so stay quiet. An abort by the
       // caller (navigating away) says nothing about the connection.
@@ -129,10 +153,17 @@ export async function apiFetch<T>(path: string, init: ApiFetchInit<T> = {}): Pro
         ? { status: "empty", data: emptyOn404 }
         : apiError("not_found");
     }
+    if (res.status === 401) return apiError("auth_required");
+    if (res.status === 403) {
+      const reason = typeof json?.reason === "string" ? json.reason : undefined;
+      return apiError("forbidden", reason ? FORBIDDEN_COPY[reason] : undefined, undefined, reason);
+    }
     if (res.status === 429) {
       const detail = typeof json?.detail === "string" && json.detail ? json.detail : undefined;
-      return apiError("rate_limited", detail, parseRetryAfter(res.headers.get("Retry-After")));
+      const reason = typeof json?.reason === "string" ? json.reason : undefined;
+      return apiError("rate_limited", detail, parseRetryAfter(res.headers.get("Retry-After")), reason);
     }
+    if (res.status === 409 && json?.reason === "review_exists") return apiError("bad_request", undefined, undefined, "review_exists");
     if (res.status === 503 && json?.reason === "assistant_unavailable") return apiError("unavailable");
     if (res.status >= 500) {
       console.warn("apiFetch: server error", res.status, path.split("?")[0]);

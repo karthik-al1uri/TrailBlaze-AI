@@ -104,7 +104,7 @@ test.describe("trail detail: calls on open", () => {
       await page.waitForTimeout(3000);
       const names = api.calls.map((c) => `${c.method} ${c.path}`);
       // The Explore tab under the detail loads the trail list and recent conditions; they are not the detail's calls.
-      const nonList = api.calls.filter((c) => !/\/api\/trails\/featured$|\/api\/conditions\/recent$/.test(c.path));
+      const nonList = api.calls.filter((c) => !/\/api\/trails\/featured$|\/api\/conditions\/recent$|\/api\/me$/.test(c.path));
       expect(nonList.length, names.join("\n")).toBeLessThanOrEqual(4);
       expect(api.count(/by-id/), names.join("\n")).toBe(1);
       expect(api.count(/\/api\/geometry$/), names.join("\n")).toBe(1);
@@ -162,7 +162,7 @@ test.describe("trail detail: calls on open", () => {
       await expect(page.getByTestId("ai-summary")).toContainText("A mocked two-sentence preview");
       await page.waitForLoadState("networkidle");
       await page.waitForTimeout(3000); // the budget is "within 3 s of opening, without user action"
-      const opening = api.calls.filter((c) => !/\/api\/trails\/featured$|\/api\/conditions\/recent$/.test(c.path));
+      const opening = api.calls.filter((c) => !/\/api\/trails\/featured$|\/api\/conditions\/recent$|\/api\/me$/.test(c.path));
       expect(opening.length, opening.map((c) => c.path).join("\n")).toBeLessThanOrEqual(4);
       expect(similar).toBe(0);
       expect(api.count(/trails\/nearby|\/api\/photos/)).toBe(0);

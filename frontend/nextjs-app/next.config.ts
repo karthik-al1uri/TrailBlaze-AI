@@ -43,7 +43,11 @@ function appVersion(): string {
 }
 
 const nextConfig: NextConfig = {
-  env: { NEXT_PUBLIC_APP_VERSION: appVersion() },
+  env: {
+    NEXT_PUBLIC_APP_VERSION: appVersion(),
+    // Always defined, so a build without the e2e flag inlines "" and the test-only auth code is removed.
+    NEXT_PUBLIC_E2E_AUTH: process.env.NEXT_PUBLIC_E2E_AUTH === "1" ? "1" : "",
+  },
   async rewrites() {
     const apiBase =
       process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
