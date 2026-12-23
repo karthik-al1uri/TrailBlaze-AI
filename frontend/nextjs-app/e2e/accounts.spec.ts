@@ -429,14 +429,14 @@ test.describe("/admin @ci", () => {
     await signedOut(page);
     await page.goto("/admin");
     await expect(page.getByTestId("admin-signin")).toBeVisible();
-    await expectNoSeriousA11y(page);
+    await expectNoSeriousA11y(page, undefined, true);
   });
 
   test("non-admin sees the admin-only message", async ({ page }) => {
     await signInAs(page, { is_admin: false });
     await page.goto("/admin");
     await expect(page.getByText("This page is for the TrailBlaze admin.")).toBeVisible();
-    await expectNoSeriousA11y(page);
+    await expectNoSeriousA11y(page, undefined, true);
   });
 
   test("a 403 from the server also shows the admin-only message", async ({ page }) => {
@@ -453,9 +453,9 @@ test.describe("/admin @ci", () => {
     await expect(page.getByTestId("kpi-users")).toContainText("12");
     await expect(page.getByTestId("kpi-requests")).toContainText("2");
     await expect(page.getByRole("list", { name: "AI calls per day" })).toContainText("Dec 22");
-    await expectNoSeriousA11y(page);
+    await expectNoSeriousA11y(page, undefined, true);
     await dark(page);
-    await expectNoSeriousA11y(page);
+    await expectNoSeriousA11y(page, undefined, true);
 
     await page.getByTestId("admin-tab-users").click();
     const sw = page.getByRole("switch", { name: "AI access for Ann Hiker" });

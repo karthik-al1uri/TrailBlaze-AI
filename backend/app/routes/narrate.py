@@ -45,10 +45,10 @@ async def _count_view(req: NarrateRequest) -> None:
     """Increment trail_views for today (best effort; one call per trail open)."""
     try:
         db = get_db()
-        trail_id = req.trail_id
-        if not trail_id:
-            trail = await resolve_trail(db, req.trail_name, {"_id": 0, "trail_id": 1})
-            trail_id = (trail or {}).get("trail_id")
+        # Only real trails are counted, under the canonical trail_id (one indexed lookup).
+        trail = await resolve_trail(
+            db, req.trail_id or req.trail_name, {"_id": 0, "trail_id": 1})
+        trail_id = (trail or {}).get("trail_id")
         if not trail_id:
             return
         day = f"{datetime.now(timezone.utc):%Y-%m-%d}"

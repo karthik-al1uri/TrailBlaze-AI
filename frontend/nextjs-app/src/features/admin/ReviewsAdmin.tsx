@@ -40,7 +40,7 @@ function ReviewsBody({ data }: { data: AdminReviews }) {
     <div className="space-y-3">
       {acc && (
         <Card data-testid="admin-accuracy">
-          <h3 className="text-base font-semibold text-text">Was the trail info accurate?</h3>
+          <h2 className="text-base font-semibold text-text">Was the trail info accurate?</h2>
           <ul className="mt-1 space-y-0.5">
             {FIELDS.map((f) => (
               <li key={f.key} className="text-sm text-muted">

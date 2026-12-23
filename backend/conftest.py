@@ -276,7 +276,8 @@ def _clean_account_data():
         try:
             db = client[TEST_MONGO_DB_NAME]
             for name in ("users", "user_quota", "ai_usage", "ai_feedback",
-                         "trail_views", "sessions", "chat_history", "itineraries"):
+                         "trail_views", "sessions", "chat_history", "itineraries",
+                         "ai_access_requests"):
                 db[name].delete_many({})
             db["reviews"].delete_many({"uid": {"$exists": True}})
             db["conditions"].delete_many({"uid": {"$exists": True}})

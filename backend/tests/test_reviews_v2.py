@@ -155,3 +155,16 @@ async def test_conditions_report_needs_sign_in_and_hides_uid(client):
     assert stored is not None
     assert "uid" not in str((await client.get(f"/api/conditions/{TID}")).json())
     assert (await client.get("/api/conditions/recent")).status_code == 200
+
+
+@pytest.mark.asyncio
+async def test_review_stores_canonical_trail_name(client):
+    await _clear_trail_reviews()
+    canonical = (await get_db().trails.find_one({"trail_id": TID}, {"name": 1}))["name"]
+    r = await client.post("/api/reviews", json=_body(trail_name="Spoofed <b>name</b>"),
+                          headers=login("alice"))
+    assert r.status_code == 201
+    assert r.json()["trail_name"] == canonical
+    doc = await get_db().reviews.find_one({"trail_id": TID, "uid": "alice"})
+    assert doc["trail_name"] == canonical
+    await _clear_trail_reviews()

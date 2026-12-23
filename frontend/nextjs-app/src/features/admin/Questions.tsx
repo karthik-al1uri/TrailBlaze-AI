@@ -16,7 +16,7 @@ function QuestionsBody({ q }: { q: AdminQuestions }) {
   return (
     <div className="space-y-4">
       <section aria-label="Top questions" className="space-y-2">
-        <h3 className="text-base font-semibold text-text">Top questions</h3>
+        <h2 className="text-base font-semibold text-text">Top questions</h2>
         {q.top.length === 0 ? (
           <p className="text-sm text-muted">No questions in this period.</p>
         ) : (
@@ -42,7 +42,7 @@ function QuestionsBody({ q }: { q: AdminQuestions }) {
       </section>
 
       <section aria-label="Thumbs down" className="space-y-2">
-        <h3 className="text-base font-semibold text-text">Answers marked as bad</h3>
+        <h2 className="text-base font-semibold text-text">Answers marked as bad</h2>
         {q.thumbs_down.length === 0 ? (
           <p className="text-sm text-muted">No thumbs down in this period.</p>
         ) : (

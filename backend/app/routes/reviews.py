@@ -172,7 +172,7 @@ async def submit_review(review: ReviewCreate, user: dict = Depends(require_user)
     now = datetime.now(timezone.utc)
     doc = {
         "trail_id": trail_id,
-        "trail_name": review.trail_name,
+        "trail_name": trail.get("name") or review.trail_name,
         "uid": user["uid"],
         **_fields(review),
         "report_count": 0,

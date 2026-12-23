@@ -63,6 +63,7 @@ function Dashboard() {
     return (
       <SignInPrompt
         testId="admin-signin"
+        headingLevel={2}
         title="Sign in to continue"
         text="This page is for the TrailBlaze admin. Sign in with your Google account to see it."
       />

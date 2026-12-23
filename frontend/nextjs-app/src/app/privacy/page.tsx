@@ -31,7 +31,14 @@ export default function PrivacyPage() {
           <li>Your Ask AI questions, the answers, and the thumbs up or down you give them.</li>
           <li>Anonymous usage counts, such as how many times a trail was opened. These are not tied to you.</li>
           <li>Error logs from the app, without personal data. We keep them for 30 days.</li>
-          <li>Messages you send with Report a problem.</li>
+          <li>
+            Messages you send with Report a problem. They are not linked to your account, so Delete my account does
+            not remove them. We keep them until we have reviewed them.
+          </li>
+          <li>
+            Daily counters that enforce usage limits, such as the Ask AI limit. They use a scrambled (hashed) version of your network
+            address, never the address itself. We do not delete these counters automatically.
+          </li>
         </ul>
         <p className={P}>Saved trails and your fitness profile stay on your own device. We never receive them.</p>
 

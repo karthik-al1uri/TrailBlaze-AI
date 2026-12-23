@@ -21,7 +21,7 @@ function BarChart({ title, rows }: { title: string; rows: { label: string; value
   const max = Math.max(1, ...rows.map((r) => r.value));
   return (
     <Card>
-      <h3 className="text-base font-semibold text-text">{title}</h3>
+      <h2 className="text-base font-semibold text-text">{title}</h2>
       <ul className="mt-2 space-y-1" aria-label={title}>
         {rows.map((r) => (
           <li key={r.label} className="grid grid-cols-[3.5rem_1fr_4.5rem] items-center gap-2 text-xs text-text">

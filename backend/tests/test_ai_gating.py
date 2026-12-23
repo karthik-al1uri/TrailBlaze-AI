@@ -216,3 +216,15 @@ async def test_chat_feedback_is_rate_limited(client, monkeypatch):
     body = {"message_id": mid, "session_id": sid, "rating": "up"}
     assert (await client.post("/api/chat/feedback", json=body, headers=h)).status_code == 200
     assert (await client.post("/api/chat/feedback", json=body, headers=h)).status_code == 429
+
+
+@pytest.mark.asyncio
+async def test_narrate_unknown_trail_writes_no_view(client, monkeypatch):
+    monkeypatch.delenv("OPENAI_API_KEY", raising=False)
+    db = get_db()
+    before = await db.trail_views.count_documents({})
+    for payload in ({"trail_name": "Nope", "trail_id": "cotrex:does-not-exist"},
+                    {"trail_name": "No Such Trail Anywhere"}):
+        await client.post("/api/trails/narrate", json=payload)
+    assert await db.trail_views.count_documents({}) == before
+    assert await db.trail_views.count_documents({"trail_id": "cotrex:does-not-exist"}) == 0
