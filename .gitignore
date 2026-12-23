@@ -31,3 +31,7 @@ backups/
 CLAUDE.md
 .claude/
 .internal/
+
+# Playwright
+test-results/
+playwright-report/

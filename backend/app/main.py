@@ -15,7 +15,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.gzip import GZipMiddleware
 
 from backend.app.config import settings
-from backend.app.database import connect_db, close_db
+from backend.app.database import connect_db, close_db, ensure_indexes
 from backend.app.services.ai_service import start_ai_warmup, stop_ai_warmup
 from backend.app.services.rate_limit import RateLimitExceeded, rate_limit_handler
 
@@ -37,12 +37,18 @@ from backend.app.routes.narrate import router as narrate_router
 from backend.app.routes.nps import router as nps_router
 from backend.app.routes.sun import router as sun_router
 from backend.app.routes.similar import router as similar_router
+from backend.app.routes.client_errors import router as client_errors_router
+from backend.app.routes.feedback import router as feedback_router
 
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     """Manage startup/shutdown events."""
     await connect_db()
+    try:
+        await ensure_indexes()
+    except Exception as exc:  # never block startup on an index
+        logger.warning('ensure_indexes failed: %s', type(exc).__name__)
     # Warm the AI stack in the background; uvicorn serves immediately.
     start_ai_warmup()
     try:
@@ -94,3 +100,5 @@ app.include_router(narrate_router)
 app.include_router(nps_router)
 app.include_router(sun_router)
 app.include_router(similar_router)
+app.include_router(client_errors_router)
+app.include_router(feedback_router)

@@ -4,7 +4,7 @@ import os
 import uuid
 import logging
 from datetime import datetime, timezone
-from fastapi import APIRouter, Depends, HTTPException
+from fastapi import APIRouter, Depends, HTTPException, Request
 from pydantic import BaseModel
 from typing import Optional
 from dotenv import load_dotenv
@@ -14,7 +14,9 @@ load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".env"))
 logger = logging.getLogger(__name__)
 
 from backend.app.database import get_db
+from backend.app.services import ai_service
 from backend.app.services.rate_limit import llm_rate_limit
+from backend.app.services.unavailable import assistant_unavailable
 from backend.app.models.itinerary import (
     ItineraryCreate,
     ItineraryResponse,
@@ -82,11 +84,15 @@ class GenerateItineraryRequest(BaseModel):
 
 
 @router.post("/generate", dependencies=[Depends(llm_rate_limit("assistant"))])
-async def generate_itinerary(req: GenerateItineraryRequest):
-    """AI-powered itinerary generation using GPT-4o-mini."""
+async def generate_itinerary(req: GenerateItineraryRequest, request: Request):
+    """AI-powered itinerary generation using GPT-4o-mini.
+
+    503 (reason assistant_unavailable) when the AI stack failed to start, no
+    key is configured, or the LLM call fails. Never returns placeholder text.
+    """
     api_key = os.getenv("OPENAI_API_KEY")
-    if not api_key:
-        return {"itinerary": "AI itinerary unavailable — OPENAI_API_KEY not configured.", "days": req.days}
+    if ai_service._ai_state == "failed" or not api_key:
+        return await assistant_unavailable(request)
 
     # Fetch a sample of trails from DB to ground the AI
     db = get_db()
@@ -135,4 +141,4 @@ async def generate_itinerary(req: GenerateItineraryRequest):
 
     except Exception as e:
         logger.warning(f"Itinerary generation error: {e}")
-        return {"itinerary": "Unable to generate itinerary at this time.", "days": req.days}
+        return await assistant_unavailable(request, llm_called=True)

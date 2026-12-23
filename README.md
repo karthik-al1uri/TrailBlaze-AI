@@ -4,16 +4,21 @@ An AI trail assistant for Colorado. Browse 5,714 trails on an interactive map, o
 
 **Live demo:** https://trailblaze-ai-theta.vercel.app
 
-![TrailBlaze AI: map of Colorado trails with the trail list](docs/assets/screenshot-desktop.jpg)
+![TrailBlaze AI on desktop: a trail open on its Route tab, with the route drawn on the topo map, the elevation profile and a GPX download](docs/assets/screenshot-desktop.jpg)
+
+<img src="docs/assets/screenshot-mobile.jpg" alt="TrailBlaze AI on a phone: the Explore sheet over the map, with search, filters and the trail list" width="280">
 
 > The backend scales to zero when idle, so the first request after a quiet period takes a few extra seconds while it wakes up.
 
 ## Features
 
-- **Ask in plain English.** A LangGraph pipeline routes each question, retrieves matching trails from a FAISS index, adds live weather, and writes an answer with GPT-4o-mini. Place-aware retrieval handles "near <town>" questions by distance. Every answer lists the trails it drew on, and the map highlights them.
-- **Map of 5,714 trails** from four public sources, with marker clustering, street, topo, satellite and USGS base maps, and a hiking-routes overlay.
-- **Trail details:** route on the map with an elevation profile and GPX download, current weather and forecast, sunrise and sunset, recent wildlife sightings, NPS park alerts, a short AI summary, reviews and trail-condition reports.
-- **Planning tools:** drive-time filter, "Surprise me", saved trails, side-by-side comparison and an AI itinerary builder.
+- **One map, four tabs.** The map is always on screen. **Explore** (search, difficulty and length filters, sort, a virtualized list of 5,700 trails), **Saved** (compare 2 or 3 trails), **Ask AI** and **Me** share one panel on the left (desktop) or a bottom sheet (phone). A layer bar switches **Map**, **Topo** (default) and **Satellite** and toggles **Trails**, **Routes** (Waymarked Trails) and **Crowds**.
+- **Ask in plain English.** A LangGraph pipeline routes each question, retrieves matching trails from a FAISS index, adds live weather, and writes an answer with GPT-4o-mini. Place-aware retrieval handles "near <town>" questions by distance. Every answer lists the trails it drew on as chips, and the map highlights them. English and Spanish.
+- **Trail details in four tabs.** *Overview* (distance, elevation, surface, TrailBlaze Score, AI summary, weather, similar and nearby trails), *Route* (route on the map, elevation profile, **GPX download**), *Conditions* (condition reports, best day, expected crowds, best months, daylight, NPS park alerts, recent wildlife sightings) and *Reviews*.
+- **Planning tools:** drive-time filter (the list and the map both narrow), "Surprise me", saved trails, side-by-side comparison and an AI itinerary builder.
+- **Honest states.** Loading skeletons, "Can't reach TrailBlaze" with Retry when the backend is down, an "assistant unavailable" notice (never a made-up answer) when the AI is down, and a clear "not found" for a bad link.
+- **Dark mode** (System, Light or Dark, in Me), keyboard access to the map, skip links, and 0 critical or serious axe violations on every screen at phone and desktop sizes.
+- **Report a problem** from Me or any trail: a short message goes to the owner, with no account and no tracking.
 - **Stable trail links.** Every trail has a permanent `trail_id` (for example `cotrex:28996873`, `usfs:946`), and older links keep working through aliases.
 
 ## Architecture
@@ -31,7 +36,7 @@ flowchart LR
 1. **Data pipeline** (`data_engineering/`): loaders for COTREX, USFS, OpenStreetMap and NPS normalize and deduplicate trails, assign stable IDs, store route geometry and load MongoDB. `ai/rag/rebuild_index.py` embeds each trail with OpenAI `text-embedding-3-small` (1,536 dimensions) into a FAISS index shipped in the Docker image.
 2. **AI pipeline** (`ai/`): a four-node LangGraph graph (router → retrieval → weather → synthesis), run at temperature 0 and loaded lazily so the API starts fast.
 3. **Backend** (`backend/`): async FastAPI with Motor, gzip responses, per-IP and daily rate limits on AI routes, and a `/health` check that reports the database and index state.
-4. **Frontend** (`frontend/nextjs-app/`): Next.js with Tailwind CSS and Leaflet. It warms up the AI backend in the background when the page loads.
+4. **Frontend** (`frontend/nextjs-app/`): Next.js with Tailwind CSS (design tokens, light and dark), zustand and Leaflet. It warms up the AI backend in the background when the page loads.
 
 More detail, including the API reference: [docs/architecture.md](docs/architecture.md). The original design diagrams are in [docs/assets/diagrams/](docs/assets/diagrams/).
 
@@ -39,7 +44,7 @@ More detail, including the API reference: [docs/architecture.md](docs/architectu
 
 | Layer | Technology |
 |---|---|
-| Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS 4, Leaflet + markercluster |
+| Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS 4, zustand, Leaflet + markercluster; Playwright and axe-core for tests |
 | Backend | Python 3.11, FastAPI, Uvicorn, Pydantic, Motor (async MongoDB) |
 | AI | LangGraph, LangChain, FAISS, OpenAI GPT-4o-mini and text-embedding-3-small |
 | Data | MongoDB (Atlas in production, Docker locally) |
@@ -74,9 +79,11 @@ bash scripts/start.sh
 docker compose up -d --wait
 pytest ai/tests backend/tests data_engineering/tests -m "not live"
 cd frontend/nextjs-app && npm run lint && npm run build
+# end to end (backend on :8000 and `npm run start` on :3000 running):
+npm run e2e
 ```
 
-There are 224 Python tests: 219 run offline, and 5 are marked `live` (4 call OpenAI or the COTREX API, 1 checks the offline network guard). Backend tests use a separate local test database (`trailblaze_test`), which is seeded automatically, so they never touch your development data. CI runs the offline tests, lint and the production build on every push and pull request.
+There are 261 Python tests: 256 run offline and 5 are marked `live` (4 call OpenAI or the COTREX API, 1 checks the offline network guard). The Playwright suite has 388 tests (194 per viewport at desktop and phone sizes; 280 of them are tagged `@ci`), including an axe accessibility sweep, honest-state and dark-mode checks, and a 200-trail crawl (`npm run e2e:crawl`). Backend tests use a separate local test database (`trailblaze_test`), which is seeded automatically, so they never touch your development data. CI runs three jobs on every push and pull request: `python` (offline tests), `frontend` (lint, a guard against arbitrary z-index and font-size values, and the production build) and `e2e` (the `@ci` Playwright subset in Chrome against a seeded database). See [docs/setup.md](docs/setup.md#end-to-end-tests).
 
 ## Deployment
 
@@ -93,8 +100,8 @@ The backend runs as a Docker image on Google Cloud Run and scales to zero. The d
 | [Open-Meteo](https://open-meteo.com/) | Weather and elevation | CC BY 4.0 |
 | [iNaturalist](https://www.inaturalist.org/) | Recent wildlife observations | Per-observation Creative Commons licenses |
 | [OpenRouteService](https://openrouteservice.org/), [Nominatim](https://nominatim.org/), [sunrise-sunset.org](https://sunrise-sunset.org/api) | Drive-time areas, geocoding, daylight | Their respective terms |
-| Map tiles: OpenStreetMap, [OpenTopoMap](https://opentopomap.org/), Esri World Imagery, USGS, [Waymarked Trails](https://hiking.waymarkedtrails.org/) | Base maps and overlays | Attribution shown on the map |
-| [Unsplash](https://unsplash.com/) | Trail photos | Unsplash License |
+| Map tiles: OpenStreetMap, [OpenTopoMap](https://opentopomap.org/), Esri World Imagery, [Waymarked Trails](https://hiking.waymarkedtrails.org/) | Base maps and overlay | Attribution shown on the map |
+| [Unsplash](https://unsplash.com/) | Trail photos (when the cache is filled) | Unsplash License |
 
 Trail reviews in the dataset are synthetic sample data generated from trail attributes. They are not real user reviews.
 

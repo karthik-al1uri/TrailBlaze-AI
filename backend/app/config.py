@@ -40,6 +40,13 @@ class Settings(BaseSettings):
         os.getenv("RATE_LIMIT_AUTO_PER_MINUTE", "30"))
     RATE_LIMIT_AUTO_PER_DAY: int = int(
         os.getenv("RATE_LIMIT_AUTO_PER_DAY", "300"))
+    # Client error reports (POST /api/client-errors); not part of the LLM cap
+    CLIENT_ERRORS_PER_MINUTE: int = int(
+        os.getenv("CLIENT_ERRORS_PER_MINUTE", "20"))
+    CLIENT_ERRORS_PER_DAY: int = int(os.getenv("CLIENT_ERRORS_PER_DAY", "200"))
+    # "Report a problem" (POST /api/feedback); not part of the LLM cap
+    FEEDBACK_PER_MINUTE: int = int(os.getenv("FEEDBACK_PER_MINUTE", "5"))
+    FEEDBACK_PER_DAY: int = int(os.getenv("FEEDBACK_PER_DAY", "20"))
     LLM_DAILY_CAP: int = int(os.getenv("LLM_DAILY_CAP", "1000"))
 
 

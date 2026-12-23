@@ -5,6 +5,7 @@ import math
 from typing import Optional
 
 import requests
+from starlette.concurrency import run_in_threadpool
 from fastapi import APIRouter, Query, HTTPException
 
 from backend.app.config import settings
@@ -71,7 +72,9 @@ async def get_isochrone(
     }
 
     try:
-        resp = requests.post(url, json=body, headers=headers, timeout=15)
+        resp = await run_in_threadpool(
+            requests.post, url, json=body, headers=headers, timeout=15
+        )
         resp.raise_for_status()
         data = resp.json()
     except requests.exceptions.HTTPError as e:

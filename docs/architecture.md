@@ -39,14 +39,14 @@ Example questions it is designed for:
                                │  Next.js rewrite: /api/* → $NEXT_PUBLIC_API_BASE_URL/api/*
 ┌──────────────────────────────▼───────────────────────────────────┐
 │ FRONTEND  Next.js 15 (frontend/nextjs-app/)                      │
-│  page.tsx · TrailMap · TrailCards · TrailDetail · ChatPanel      │
-│  ConditionsFeed · TrailComparison · ItineraryBuilder · GpxViewer │
+│  features/ (shell, explore, saved, ask, me, trail, map)          │
+│  TrailMap · ChatPanel · components/ui · store/app.ts (zustand)   │
 │  lib/api.ts (all backend calls) · iNaturalist + Nominatim direct │
 └──────────────────────────────┬───────────────────────────────────┘
                                │ HTTP (fetch)
 ┌──────────────────────────────▼───────────────────────────────────┐
 │ BACKEND  FastAPI, port 8000 (backend/app/)                       │
-│  15 route modules, 38 API operations                             │
+│  18 route modules, 42 API operations                             │
 │  services/: ai_service · scoring · crowd_predictor ·             │
 │             seasonal_analyzer · wildlife_alerts                  │
 └───────┬──────────────────────────┬───────────────────────┬───────┘
@@ -54,25 +54,25 @@ Example questions it is designed for:
 ┌───────▼─────────┐   ┌────────────▼───────────┐   ┌───────▼───────────────┐
 │ MongoDB Atlas   │   │ AI pipeline (ai/)      │   │ External APIs         │
 │ trails,         │   │ LangGraph:             │   │ Open-Meteo, NPS,      │
-│ trail_centroids,│   │  router → vector →     │   │ sunrise-sunset.org,   │
+│ trail_locations,│   │  router → vector →     │   │ sunrise-sunset.org,   │
 │ reviews, ...    │   │  weather → synthesizer │   │ OpenRouteService,     │
 └─────────────────┘   │ FAISS index (ai/index/)│   │ COTREX ArcGIS,        │
                       │ 5,714 vectors          │   │ OpenAI                │
                       └────────────────────────┘   └───────────────────────┘
 ```
 
-The frontend proxies `/api/*` to the backend through the rewrite in `frontend/nextjs-app/next.config.ts`, which targets `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000`). `src/lib/api.ts` sends every request to a relative `/api/...` path (`BASE = ""`), so all backend calls go through that rewrite. (`api.ts` also defines an `API_BASE` constant from the environment, but nothing uses it.)
+The frontend proxies `/api/*` to the backend through the rewrite in `frontend/nextjs-app/next.config.ts`, which targets `NEXT_PUBLIC_API_BASE_URL` (default `http://localhost:8000`). `src/lib/api.ts` sends every request to a relative `/api/...` path (`BASE = ""`), so all backend calls go through that rewrite. Two calls go straight from the browser to third parties: iNaturalist (wildlife) and Nominatim (drive-time geocoding, `geocodeAddress()` in `lib/api.ts`).
 
 ### Request flow: AI chat
 
-1. The user types a question in `ChatPanel.tsx`.
+1. The user types a question in the Ask AI tab (`ChatPanel.tsx`).
 2. `sendChat()` in `api.ts` calls `POST /api/chat` with `{ query, session_id, language }`.
 3. `backend/app/routes/chat.py` loads the session's earlier messages from the `chat_history` collection and calls `ai_service.run_query()`.
 4. The compiled LangGraph graph (`ai/langgraph/graph.py`) runs the router, then the vector and/or weather agents, then the synthesizer.
 5. The route saves the answer to `chat_history` and returns `{ answer, route, trails_referenced, weather_context, session_id, quality_check }`.
 6. The frontend shows the answer and highlights the referenced trails on the map.
 
-If the graph was not initialized at startup, or the pipeline raises an error, `chat.py` returns a canned fallback answer (naming Royal Arch Trail and Mount Sanitas Trail) with `quality_check = {"status": "mock", ...}`. The answer text itself does not say it is a fallback.
+If the AI stack is not ready (it failed to start, or has not finished loading within the wait), or the pipeline raises an error, `chat.py` returns **HTTP 503** with `{"detail": "The assistant is unavailable right now. Please try again in a minute.", "reason": "assistant_unavailable"}` (`services/unavailable.py`). The same 503 is returned by `POST /api/trails/narrate`, `POST /api/itineraries/generate` and `GET /api/trails/similar/{ref}`. The quota for the request is refunded when the LLM was not called. The frontend shows a notice with Retry, never an answer. There is no canned reply any more.
 
 ---
 
@@ -147,14 +147,16 @@ Retrieval-augmented generation: instead of relying only on what the language mod
 
 ## Backend
 
-FastAPI app in `backend/app/main.py`. On startup (`lifespan`) it connects to MongoDB (`database.py`, a Motor client that pings the server) and calls `initialize_ai()`, which loads the FAISS index from `ai/index/` and compiles the LangGraph graph. If AI initialization fails (for example, no `OPENAI_API_KEY`), the app still starts and chat uses the fallback described above. If MongoDB is unreachable, startup fails.
+FastAPI app in `backend/app/main.py`. On startup (`lifespan`) it connects to MongoDB (`database.py`, a Motor client that pings the server) and calls `initialize_ai()`, which loads the FAISS index from `ai/index/` and compiles the LangGraph graph. If AI initialization fails (for example, no `OPENAI_API_KEY`), the app still starts; the AI routes answer 503 `assistant_unavailable` and `/health` reports `degraded`. If MongoDB is unreachable, startup fails.
 
 Configuration (`backend/app/config.py`) reads environment variables and loads the repository-root `.env` without overriding variables that are already set. CORS origins come from `CORS_ORIGINS` (comma-separated, default `http://localhost:3000`).
 
 | Module | Role |
 |---|---|
-| `routes/` | 15 route modules: health, trails (also trailheads), sessions, chat, itineraries, geometry, photos, weather, conditions, reviews, isochrone, narrate, nps, sun, similar |
-| `services/ai_service.py` | loads the FAISS index, compiles the graph, runs queries, extracts trail references |
+| `routes/` | 18 route modules: health, warmup, trails (also trailheads), sessions, chat, itineraries, geometry, photos, weather, conditions, reviews, isochrone, narrate, nps, sun, similar, client_errors, feedback |
+| `services/ai_service.py` | loads the FAISS index lazily, compiles the graph, runs queries, extracts trail references |
+| `services/rate_limit.py`, `services/unavailable.py` | per-IP and daily limits for the AI routes, client-error and feedback intake; the uniform 503 |
+| `services/geometry_cache.py`, `services/trail_lookup.py`, `services/timefmt.py` | stored route geometry, trail id and name resolution, UTC timestamps |
 | `services/scoring.py` | TrailBlaze Score and weather safety score |
 | `services/crowd_predictor.py` | rule-based crowd level |
 | `services/seasonal_analyzer.py` | monthly suitability scores |
@@ -164,41 +166,43 @@ Configuration (`backend/app/config.py`) reads environment variables and loads th
 
 **TrailBlaze Score** (`calculate_trailblaze_score()`, 0 to 100): starts at 50; adds up to 10 for length (1.5 per mile), up to 10 for elevation gain (1 per 200 ft), 5 for a paved or gravel surface, 5 if dogs are allowed; adds a weather safety term (−10 to +10); with reviews, adds up to 15 for average rating and 5 for more than 10 reviews; adds a per-source bonus from `SOURCE_SCORES` (default 5). It is computed when trails are served, not stored.
 
-**Weather safety score** (backend, `calculate_weather_safety()`): starts at 100 and subtracts for temperature (below 20/32/40 °F or above 85/90/95 °F), wind (above 20/30/45 mph) and precipitation.
+**Weather safety score** (backend only, `calculate_weather_safety()` in `services/scoring.py`; it feeds the TrailBlaze Score and is not shown as a separate number in the UI): starts at 100 and subtracts for temperature (below 20/32/40 °F or above 85/90/95 °F), wind (above 20/30/45 mph) and precipitation.
 
 ---
 
 ## API reference
 
-38 operations, read from the app's OpenAPI schema. All paths are under the backend root (port 8000 locally).
+42 operations, read from the running app's OpenAPI schema (2026-12-23). All paths are under the backend root (port 8000 locally).
 
 ### Health
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/health` | returns `{"status": "healthy", "app", "version"}`. Does not check MongoDB or the FAISS index. |
+| GET | `/health` | reports `{status, app, version, mongo, index: {loaded, vectors, state}, graph}`. It pings MongoDB (2 s timeout) and reads the AI state. **200** `healthy` (MongoDB ok, index loaded) or `starting` (MongoDB ok, AI still loading); **503** `degraded` (MongoDB down or AI init failed; `index.error` holds the exception type only). |
+| GET | `/api/warmup` | waits up to 25 s for the AI stack to load and returns `{state, ready, waited_ms}` (plus `error` on failure), `Cache-Control: no-store`. No LLM call, no database access, not rate limited. The frontend calls it once on page load. |
 
 ### Trails (`routes/trails.py`)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/trails/featured` | trails with coordinates for the map. `limit` (default 10000, max 10000), `difficulty`. Uses `trails` and `trail_centroids`, adds TrailBlaze Score and region. |
+| GET | `/api/trails/featured` | every trail for the map and list, **including unrated ones** (`difficulty` is `unknown` or missing; the UI shows "Unrated"). `limit` (default 10000, max 10000), `difficulty` (`unrated` is an alias for `unknown`). Positions come from `trail_locations`, falling back to the manager's region center; adds TrailBlaze Score and region. 5,703 of 5,714 local trails are returned: 11 OSM trails have neither a location nor a region. |
+| GET | `/api/trails/by-id/{trail_id}` | one trail by its stable `trail_id` (for example `cotrex:28996873`), with `lat`/`lng` from `trail_locations`. Old ids resolve through `legacy_trail_ids` and the response carries `resolved_from`. 404 when unknown. This is what shared links use. |
 | GET | `/api/trails` | paginated list. `page`, `page_size` (default 20, max 100), `difficulty` (easy/moderate/hard/unknown), plus other filters. |
-| GET | `/api/trails/best-day/{trail_name}` | scores the next 7 days from an Open-Meteo forecast. Returns `trail_name, best_date, score, reason, daily_scores`. |
-| GET | `/api/trails/crowd/{trail_name}` | crowd level for a date (optional `date`) and the next 7 days. Returns `trail_name, target_date, level, score, best_time, weekly_forecast`. |
-| GET | `/api/trails/seasonal/{trail_name}` | 12 monthly scores from last year's Open-Meteo archive weather, adjusted by the months in which the trail was reviewed. Returns `trail_name, monthly_scores, best_months` (top 4), `worst_months`, and also saves these three fields on the trail document. |
-| GET | `/api/trails/nearby` | `lat`, `lng`, `radius_miles` (default 5), `limit`, `exclude_name`. Bounding box on `trail_centroids`, then haversine distance. |
+| GET | `/api/trails/best-day/{trail_ref}` | scores the next 7 days from an Open-Meteo forecast. Returns `trail_name, best_date, score, reason, daily_scores`. |
+| GET | `/api/trails/crowd/{trail_ref}` | crowd level for a date (optional `date`) and the next 7 days. Returns `trail_name, target_date, level, score, best_time, weekly_forecast`. |
+| GET | `/api/trails/seasonal/{trail_ref}` | 12 monthly scores from last year's Open-Meteo archive weather, adjusted by the months in which the trail was reviewed. Returns `trail_name, monthly_scores, best_months` (top 4), `worst_months`, and also saves these three fields on the trail document. |
+| GET | `/api/trails/nearby` | `lat`, `lng`, `radius_miles` (default 5), `limit`, `exclude_name`, `exclude_trail_id`. Bounding box on `trail_locations`, then haversine distance. |
 | GET | `/api/trails/by-region/{region}` | trails for a named region. `difficulty`, `source`, `limit`. |
 | GET | `/api/trails/search/{name}` | name search, paginated (`page`, `page_size`). |
 | GET | `/api/trails/surprise` | samples 5 random trails (optional `difficulty`) and returns the highest-scoring one, with the fixed tagline "Hidden gem picked just for you!". |
 | GET | `/api/trails/{cotrex_fid}` | one trail. Catch-all, registered last among single-segment trail routes. |
-| POST | `/api/trails/narrate` | body `{trail_name, weather_summary, season}`. GPT-4o-mini, `max_tokens=120`, `temperature=0.4`. Returns `{narrative}`. (`routes/narrate.py`) |
-| GET | `/api/trails/similar/{trail_name}` | FAISS search for "trail similar to {name} Colorado hiking", excluding the trail itself. `limit` (default 5). Returns `{trail_name, similar_trails}`. (`routes/similar.py`) |
+| POST | `/api/trails/narrate` | body `{trail_name, weather_summary, season}`. GPT-4o-mini, `max_tokens=120`, `temperature=0.4`. Returns `{narrative}`; 503 `assistant_unavailable` when the AI is down; rate limited (group `auto`). (`routes/narrate.py`) |
+| GET | `/api/trails/similar/{trail_ref}` | FAISS search for "trail similar to {name} Colorado hiking", excluding the trail itself. `limit` (default 5). Returns `{trail_name, similar_trails}`; 503 `assistant_unavailable` when the AI is down; rate limited (group `auto`). (`routes/similar.py`) |
 | GET | `/api/trailheads` | paginated trailheads. |
 | GET | `/api/trailheads/{cotrex_fid}` | one trailhead. |
 
 ### Chat and sessions
 | Method | Path | Notes |
 |---|---|---|
-| POST | `/api/chat` | body `{query (1 to 1000 chars), session_id?, language? ("en"/"es")}`. See [request flow](#request-flow-ai-chat). |
+| POST | `/api/chat` | body `{query (1 to 1000 chars), session_id?, language? ("en"/"es")}`. See [request flow](#request-flow-ai-chat). 503 `assistant_unavailable` when the AI is down; 429 when rate limited. |
 | POST | `/api/sessions` | creates a session (UUID). |
 | GET | `/api/sessions/{session_id}` | session record. |
 | GET | `/api/sessions/{session_id}/history` | chat history. |
@@ -208,7 +212,7 @@ Configuration (`backend/app/config.py`) reads environment variables and loads th
 |---|---|---|
 | GET / POST | `/api/itineraries` | list / save itineraries. |
 | GET / DELETE | `/api/itineraries/{itinerary_id}` | get / delete one. |
-| POST | `/api/itineraries/generate` | body `{days (default 3), difficulty, region, interests}`. Calls the OpenAI chat completions API directly (`max_tokens=600`, `temperature=0.5`). Returns `{itinerary, days}`. Not part of the LangGraph graph. |
+| POST | `/api/itineraries/generate` | body `{days (default 3), difficulty, region, interests}`. Calls the OpenAI chat completions API directly (`max_tokens=600`, `temperature=0.5`). Returns `{itinerary, days}`; 503 `assistant_unavailable` when the AI is down. Not part of the LangGraph graph. |
 
 ### Geometry and GPX (`routes/geometry.py`)
 | Method | Path | Notes |
@@ -223,14 +227,18 @@ Configuration (`backend/app/config.py`) reads environment variables and loads th
 | GET | `/api/photos` | `name`, `location`. Reads cached photos from the `trail_photos` collection (filled by the Unsplash cache script). Returns an empty list if none are cached. |
 | GET | `/api/weather` | `lat`, `lng`, `location`. Open-Meteo current conditions and 4-day forecast. Returns `{location, current, forecast, safety_notes, hiking_advisory}`. |
 | POST | `/api/conditions/report` | body `{trail_name, condition, note}`. `condition` must be one of Clear, Muddy, Snow, Icy, Downed Tree, Washed Out. |
-| GET | `/api/conditions/recent` | latest reports across all trails. `limit` (default 15). |
-| GET | `/api/conditions/{trail_name}` | reports for one trail. `limit` (default 5). |
+| GET | `/api/conditions/recent` | latest reports across all trails. `limit` (default 15). `reported_at` is UTC with a `Z` suffix. |
+| GET | `/api/conditions/{trail_ref}` | reports for one trail. `limit` (default 5). |
 | POST | `/api/reviews` | body `{trail_name, rating (1 to 5), title, body, hike_date, difficulty_felt}`; `difficulty_felt` is checked against a fixed list. |
-| GET | `/api/reviews/{trail_name}` | `limit` (default 10, max 50), `sort` (`newest` default, else oldest first). |
-| GET | `/api/reviews/{trail_name}/summary` | average rating, totals, breakdowns, and the trail's `sentiment_summary` if one was stored. |
+| GET | `/api/reviews/{trail_ref}` | `limit` (default 10, max 50), `sort` (`newest` default, else oldest first). |
+| GET | `/api/reviews/{trail_ref}/summary` | average rating, totals, breakdowns, and the trail's `sentiment_summary` if one was stored. Answers 200 with zero totals for a trail without reviews. |
 | GET | `/api/isochrone/` | `lat`, `lng`, `duration_minutes` (default 60). OpenRouteService `driving-car` isochrone when `ORS_API_KEY` is set; otherwise, or on error, a 32-point circle with `approximate: true` and a message. The frontend calls `/api/isochrone` without the trailing slash. |
 | GET | `/api/nps/alerts` | `park_code` (default `romo`). NPS alerts API (`limit=10`). Returns `{alerts: [{title, description, category, url}], park_code}`, or an `error` if `NPS_API_KEY` is not set. Not cached. |
 | GET | `/api/sun` | `lat`, `lng`. sunrise-sunset.org. Returns `sunrise, sunset, solar_noon, day_length, golden_hour_start`. |
+| POST | `/api/client-errors` | the frontend's error log: `{kind (js_error, unhandled_rejection, render_error, api_error), message, stack?, page, trail_id?, viewport, app_version, api_path?, status?}`. Returns **204**. Stores only those fields plus `created_at` (no IP, user agent or cookies); the page is stored without its query string except `trail` and `tab`; documents expire after 30 days. Rate limited (group `client_errors`). |
+| POST | `/api/feedback` | "Report a problem": `{message (1 to 1000 chars), page?, trail_id?, viewport?, app_version?}`. Returns **201** `{"ok": true}`. Stores those fields plus `created_at` and `status: "new"`; no IP, user agent or email, no TTL (read and delete by hand in the `feedback` collection). Rate limited (group `feedback`); 429 carries `Retry-After`. |
+
+`{trail_ref}` accepts a stable `trail_id` or, for older links, a trail name. The AI routes (`chat`, `itineraries/generate`: group `assistant`; `narrate`, `similar`: group `auto`) are rate limited per IP and per day, plus a global daily cap; see [deployment.md](deployment.md#rate-limits).
 
 Interactive API docs (OpenAPI) are served by FastAPI at `/docs` on a running backend.
 
@@ -238,112 +246,95 @@ Interactive API docs (OpenAPI) are served by FastAPI at `/docs` on a running bac
 
 ## Frontend
 
-Next.js 15 app router, client-rendered (`"use client"` in `src/app/page.tsx`). Pages: `/` (`src/app/page.tsx`) and `/gpx-preview` (`src/app/gpx-preview/page.tsx`).
+Next.js 15 app router with one page (`src/app/page.tsx`, a thin wrapper around `features/shell/AppShell.tsx`), client-rendered after a server-rendered first paint. There is no `/gpx-preview` page any more: GPX download is in the trail's Route tab. State lives in one zustand store (`src/store/app.ts`); backend calls go through `src/lib/api.ts` on top of `src/lib/apiFetch.ts`, which turns every request into `ok`, `empty` or `error` (with a kind: offline, server, rate_limited, unavailable, not_found, bad_request) so no screen has to guess. User-facing error text lives in `src/lib/copy.ts`.
 
-### Components and what they call
+### Layout and components
+
+The map is always on screen. Everything else is one panel: a 400 px panel on the left on desktop, a bottom sheet (peek, half and full snaps) with a bottom navigation on mobile. The same four tabs exist on both: **Explore, Saved, Ask AI, Me**. The panel sits above the map (the map is its own stacking context, so Leaflet's internal z-indexes never leak). Z-index and type sizes come from tokens in `src/app/globals.css`; CI rejects arbitrary `z-[...]` and `text-[...]` values.
 
 ```
-page.tsx  (34 useState hooks; sidebar, map, detail panel, chat, settings)
-  ├── TrailMap.tsx
-  │     props: featuredTrails, selectedTrail, highlightedTrails, onTrailClick,
-  │            onClusterClick, mapBounds, isochronePolygon
-  │     calls: fetchGeometry() → GET /api/geometry
-  ├── TrailCards.tsx
-  │     props: trails, weatherContext, title, onTrailClick, fitnessProfile,
-  │            favorites, onToggleFavorite
-  │     calls: fetchPhotos(), fetchReviewSummary()  (first 10 cards)
-  ├── TrailDetail.tsx
-  │     props: trail, onClose, onTrailClick, isFavorite, onToggleFavorite,
-  │            onShare, onCompare, isComparing
-  │     calls: fetchPhotos, fetchWeather, fetchGeometry, fetchNearbyTrails,
-  │            fetchTrailConditions, submitTrailCondition, fetchBestDayPrediction,
-  │            fetchCrowdPrediction, fetchSeasonalHeatmap, fetchReviews,
-  │            fetchReviewSummary, submitReview, fetchNarrative, fetchNPSAlerts,
-  │            fetchSunTimes, fetchSimilarTrails, fetchWildlifeNearTrail (iNaturalist)
-  │     uses:  ElevationProfile.tsx, GpxViewerModal.tsx (→ fetchGpxData; draws its own elevation chart)
-  ├── ChatPanel.tsx
-  │     props: onTrailsReferenced, sessionId, onSessionCreated
-  │     calls: sendChat() → POST /api/chat, generateItinerary()
-  ├── TrailComparison.tsx   props: trails, onRemove, onClose
-  ├── ItineraryBuilder.tsx  props: onClose, defaultRegion; calls generateItinerary()
-  ├── ConditionsFeed.tsx    props: onTrailClick; calls fetchRecentConditions(12)
-  └── ClusterDrawer.tsx     bottom sheet for small clusters
-gpx-preview/page.tsx → RouteMap.tsx; download button opens GET /api/geometry/gpx
+src/app/            page.tsx, layout.tsx (theme init script, Leaflet CSS), globals.css (design tokens)
+src/features/
+  shell/            AppShell (skip links, warm-up ping, client error handlers), AppPanel, BottomNav,
+                    MapView, tabs
+  explore/          ExploreTab, filters, useTrails / useExploreTrails (list + map share one filtered list),
+                    useDriveTime
+  saved/            SavedTab, useFavorites, useSavedTrails (compare up to 3)
+  ask/              AskTab, useChat
+  me/               MeTab, FitnessPanel, ThemeControl (System / Light / Dark)
+  trail/            TrailDetail, DetailHeader, OverviewTab, RouteTab, ConditionsTab, ReviewsTab,
+                    ElevationProfile, RouteThumbnail, useTrailRecord, useDeepLink, routeData, geometry
+  map/              LayerControls (layer bar), LayersSheet (mobile), MapControls, MapAttribution, layers
+  feedback/         ReportProblem
+src/components/     TrailMap (Leaflet + markercluster), ChatPanel, ItineraryBuilder, TrailComparison,
+                    ConditionsFeed, ErrorBoundary
+src/components/ui/  Button, IconButton, Chip, Card, Modal, Sheet, Tabs, Toast, Skeleton, EmptyState,
+                    ErrorState, TrailCard, SignInSheet, VisuallyHidden
+src/lib/            api.ts, apiFetch.ts, copy.ts, clientErrors.ts, theme.ts, time.ts, version.ts, network.ts, auth.ts
+src/store/app.ts    the zustand store
 ```
 
 ### Features
 
-**Map** (`TrailMap.tsx`). Centered at 39.55, −105.78. Trails load from `GET /api/trails/featured?limit=10000` (re-fetched when the difficulty filter changes). Pins are a single emerald color; tooltips show name, difficulty, distance, nearby city and any wildlife alert. Clusters are emerald circles sized 34, 40 or 48 px by count. Clicking a cluster of 5 or fewer trails opens `ClusterDrawer`; larger clusters load their trails into the sidebar. Base layers: Street (OpenStreetMap), Topo (OpenTopoMap), Satellite (ESRI World Imagery), USGS Topo, plus a Mapbox satellite-streets layer only when `NEXT_PUBLIC_MAPBOX_TOKEN` is set. Overlays: Hiking Routes (WaymarkedTrails), 3D Terrain (Stadia/Stamen terrain tiles), Fire Risk, Avalanche Zones, Trail Pins, and Crowd Density (circles sized by each trail's `review_count`). **"Fire Risk" never draws:** it requests a WMS layer from the NIFC ArcGIS *FeatureServer query* endpoint, which is not a WMS service, and every request returned HTTP 400 in the December 2026 review. **The "Avalanche Zones" overlay loads Stadia `stamen_toner_lines` tiles, not avalanche data**, despite a code comment naming CAIC. A pill at the bottom left of the map shows "N trails on map". On desktop the layer control is always expanded; on mobile it collapses. Known layout and stacking problems on mobile are being fixed in the December 2026 redesign.
+**Map** (`components/TrailMap.tsx`, `features/map/`). Centered on Colorado. Pins and clusters come from the same filtered list as the panel, so "N trails on map" always equals the list count. Every pin and cluster has an accessible name ("Mesa Trail, Easy", "63 trails"). A layer bar (a bottom-sheet "Layers" on mobile) switches the base map between **Map** (OpenStreetMap), **Topo** (OpenTopoMap, the default) and **Satellite** (Esri World Imagery), and toggles three overlays: **Trails** (pins, on by default), **Routes** (Waymarked Trails hiking routes) and **Crowds** (estimated crowds: circles sized by each trail's `review_count`). The choice is stored in `localStorage` (`trailblaze_map_layers`). There are no Fire, Avalanche, USGS, Mapbox or 3D layers. The map is reachable by keyboard (skip link, then markers and the layer bar). A selected trail draws its route (a halo plus a line colored by difficulty, a hollow start dot, a filled end dot, trailhead markers) with CSS classes on the tokens, so the route recolors when the theme changes. Attribution is shown in the bottom bar.
 
-**Selected trail on the map.** The route is drawn as a polyline colored by difficulty (green easy, amber moderate, red hard) over a wider white outline, with a white-filled start circle and a color-filled end circle, blue "P" trailhead markers, and a larger teal pin; the map fits the route. After a chat answer, all referenced trails are drawn and fitted.
+**Explore tab.** Search (name, region or town), difficulty chips (Easy, Moderate, Hard, Unrated), length chips (under 3 mi, 3 to 8 mi, over 8 mi), a sort (Top score, Name, Length) and a virtualized trail list (`@tanstack/react-virtual`, about a dozen cards in the DOM for 5,700 trails). Below the list, a collapsed "Explore more" holds: Surprise me (`GET /api/trails/surprise`), a drive-time filter (a town or address geocoded by Nominatim in `lib/api.ts`, then `GET /api/isochrone`; the list and the map both narrow, and a circle approximation is labelled as approximate), region chips (filter the list by region), and the 5 latest condition reports. The list shows a skeleton while loading, "Can't reach TrailBlaze" with Retry when the backend is down, and "No trails match" only for a successful empty result.
 
-**Sidebar** (`page.tsx`):
-- Region chips: Rocky Mountains, Boulder, Denver Foothills, Colorado Springs, Aspen, Telluride, Steamboat Springs. Each zooms to a fixed bounding box and loads `GET /api/trails/by-region/{region}` with limit 200.
-- Search: client-side filter by trail name or nearby city.
-- Difficulty filter: All, Easy, Moderate, Hard.
-- Drive-time filter: 30 min, 1 hr, 1.5 hr or 2 hr from an address. The address is geocoded with Nominatim (browser call), the polygon comes from `/api/isochrone`, and `pointInPolygon()` filters the list ("Showing N trails within M min drive"). An amber note appears when the backend used the radius approximation.
-- Trail count ("N trails found").
-- "Surprise Me" button (`GET /api/trails/surprise`): highlights the trail, shows the tagline, opens its detail panel.
-- Saved trails: heart buttons, stored in `localStorage` (`trailblaze_favorites`), with a "Saved (N)" filter chip.
-- Live Trail Conditions feed (`ConditionsFeed.tsx`): the 12 most recent reports across trails.
-- Fitness profile (gear icon, "My Fitness Profile", stored as `trailblaze_fitness`): level (beginner, intermediate, advanced), max distance (up to 30 mi), max elevation gain (up to 5,000 ft), surface (any, paved, dirt, gravel), and a toggle to filter. Cards outside the profile are dimmed and tagged "Outside your level"; matches show "✓ Matches your profile" and a pace-based hike-time estimate (`TrailCards.tsx`).
-- Trail cards: photo, name, location, difficulty, distance, elevation gain, star rating, TrailBlaze Score badge, and a "Sort by Score" toggle. Cards scroll horizontally on mobile and stack vertically on desktop.
-- Dark mode toggle, stored as `trailblaze_dark`. It only adds a `dark` class and a dark background to the page root; no component has `dark:` styles, so the interface stays light.
-- On mobile, a bottom navigation bar with Map, Search, Chat and Saved tabs. The Search and Saved overlays and the trail detail panel currently render underneath the map on mobile.
+**Saved tab.** Hearts are stored in `localStorage` (`trailblaze_favorites`, by stable trail id). Select 2 or 3 saved trails to compare side by side (distance, elevation, TrailBlaze Score). The detail header also adds a trail to the comparison; the limit is 3.
 
-**Trail detail panel** (`TrailDetail.tsx`, 340 px wide on desktop, full screen on mobile). Sections include:
-- Hero photo; name; difficulty badge; TrailBlaze Score; REI Hiking Project fields (`hp_rating`, `hp_summary`) when present.
-- **Weather-adjusted difficulty** (`adjustDifficulty()`): raises the difficulty by 2 for snow depth over 8 cm, by 1 for snow over 2 cm, temperature under 20 °F, wind over 35 mph, or precipitation over 0.3, capped at "Extreme"; shown as e.g. "Hard Today" with the reasons.
-- Stats: distance, estimated time, elevation gain, surface.
-- Elevation profile (`ElevationProfile.tsx`, SVG).
-- **AI Preview**: 2 to 3 sentences from `POST /api/trails/narrate`, with a loading skeleton.
-- Current weather (temperature, feels-like, description and icon, wind and gusts, humidity, UV index) and 4-day forecast, hiking advisory, and a frontend **weather safety score** labelled Good (80+), Fair (50+), Poor (20+) or Dangerous.
-- Best day in the next 7 days; crowd level (Quiet under 25, Moderate 25+, Busy 50+, Very Busy 75+, with "Before 8am or after 4pm" suggested from Busy upward) and a 7-day outlook; 12-month seasonal heatmap.
-- Daylight card (sunrise, sunset, day length) from `/api/sun`.
-- NPS alerts (up to 3; red, amber or blue by category), requested only when the trail's manager name contains "national park" or "nps", and always for park code `romo`.
-- Condition buttons (Clear, Muddy, Snow, Icy, Downed Tree, Washed Out), a confirmation message ("Thanks for reporting! ✓"), and recent reports.
-- Wildlife grid: `fetchWildlifeNearTrail(lat, lng, 2)` asks iNaturalist for the 12 most recent research-grade observations with `radius=2` and shows up to 6 species. There is no date filter. (The variable is named `radiusMiles`; iNaturalist documents `radius` in kilometres. TODO: verify the unit.)
-- Reviews: summary (average, rating and difficulty breakdowns, sentiment theme chips), the 5 newest reviews, "Show more reviews", and a "+ Write Review" form.
-- Nearby trails (5-mile radius) and "Trails Like This" (4 FAISS-similar trails).
-- Route info and a **"View Route"** button that opens `GpxViewerModal`: a map, GPX stats and an elevation chart from `/api/geometry/gpx-data`. The modal has no download button.
-- Share: copies a link with `?trail=<name>` to the clipboard and shows "Link copied to clipboard!" for 2.5 s; opening such a link selects the trail.
-- Compare: adds the trail to a comparison bar (up to 4) showing distance, elevation and TrailBlaze Score.
+**Ask AI tab** (`ChatPanel.tsx`). Multi-turn chat with Markdown answers, referenced trails as chips that open the trail, an EN/ES toggle, a microphone button (`webkitSpeechRecognition`, appended to the input) and "Plan a 3-day trip" (`ItineraryBuilder.tsx`, `POST /api/itineraries/generate`). A failed send is a notice under the conversation, never an assistant bubble: "assistant unavailable" (503) and "can't reach TrailBlaze" offer Retry; a 429 shows the server's message with a countdown.
 
-**GPX download page** (`/gpx-preview?trail=<name>`): route map, elevation data, and a "⬇ Download GPX" button that opens `GET /api/geometry/gpx`. Nothing in the main UI links to this page yet.
+**Me tab.** Fitness profile (level, max distance, max elevation gain, pace, surface; stored as `trailblaze_fitness`; the Explore list can dim or hide trails above it), Theme (System, Light or Dark, stored as `trailblaze_theme`, applied before first paint), "Report a problem" (`POST /api/feedback`), and a sign-in placeholder. There is no dark toggle in the header.
 
-**Chat panel** (`ChatPanel.tsx`): full screen on mobile, 380 × 540 px floating card on desktop. Markdown answers, multi-turn history, EN/ES toggle, a microphone button using the browser's `webkitSpeechRecognition` (transcript is appended to the input), and an itinerary shortcut.
+**Trail detail** (`features/trail/`). Opens from a card, a pin, a chat chip or a link (`?trail=<trail_id>`; an old `?trail=<name>` link resolves and the URL is rewritten to the id). Header: back, save, share (copies the link and shows a toast), compare, report a problem. Four tabs:
+- **Overview:** route thumbnail, distance, elevation gain, estimated time, surface, dogs, manager, TrailBlaze Score, the AI summary (`POST /api/trails/narrate`), weather and 4-day forecast, and, only after "Show similar and nearby trails" is pressed, Similar trails (`/api/trails/similar`), Nearby trails and Photos.
+- **Route:** distance, elevation gain and time computed from the route, the elevation profile (dashed lines mark gaps between segments), **Download GPX** (`GET /api/geometry/gpx`) and **Show on map**.
+- **Conditions:** recent reports and a report form (disabled when offline), best day this week, expected crowds, best months, daylight, park alerts (NPS trails only) and wildlife nearby (iNaturalist, from the browser).
+- **Reviews:** rating summary, latest reviews and a write-a-review form.
 
-**Itinerary builder** (`ItineraryBuilder.tsx`): choose 1, 2, 3, 5 or 7 days, difficulty, region and interests; calls `POST /api/itineraries/generate` and shows the returned text as-is (pre-wrapped, not rendered as markdown).
+Opening a trail makes 4 detail requests: `GET /api/trails/by-id/{id}` (only when opened from a link), `GET /api/geometry`, `GET /api/weather` and `POST /api/trails/narrate`. The Conditions and Reviews tabs load when opened; the three lazy sections load on request. (The old panel made about 15 requests on open.) An unknown id shows "We couldn't find that" instead of an empty panel.
+
+**Motion and theme.** Dark mode is token-based (`:root` and `[data-theme="dark"]`, plus the device preference when the choice is System). Transitions are 150 to 250 ms and switch off under `prefers-reduced-motion`.
+
+**Client error log.** `lib/clientErrors.ts` posts uncaught errors, render errors and failed API calls to `POST /api/client-errors` (204, rate limited, no IP or user agent stored).
+
+### Tests
+
+`frontend/nextjs-app/e2e/` holds the Playwright suite (system Google Chrome, no browser download): flows, states, a11y (axe, 0 critical and 0 serious on every screen at both sizes, light and dark), map, theme, report-a-problem, a 200-trail crawl and screenshot specs. See [setup.md](setup.md#end-to-end-tests).
 
 ---
 
 ## End-to-end data flows
 
-### A. Clicking a trail on the map
-1. A pin click calls `onTrailClick(trail)`; `page.tsx` sets `selectedTrail`.
-2. `TrailDetail` mounts and its effects call the fetch helpers listed above (photos, weather, geometry, nearby, conditions, best day, crowd, seasonal, reviews, review summary, narrative, sun times, similar trails, wildlife, and NPS alerts when applicable). The panel fills in as each request resolves.
-3. `TrailMap` reacts to the new `selectedTrail`: it shows the selected pin, fetches geometry, draws the route with trailhead markers, and fits the map.
+### A. Opening a trail
+1. A card, a pin, a chat chip or a link (`?trail=<trail_id>`) sets the selected trail in the store (`store/app.ts`). From a link the detail first fetches `GET /api/trails/by-id/{id}` (`useTrailRecord`, `useDeepLink`); an old name link is resolved and the URL rewritten to the id.
+2. `TrailDetail` mounts and the Overview tab requests the weather and the AI summary (`POST /api/trails/narrate`); the route is loaded once (`GET /api/geometry`) and shared by the map, the thumbnail and the Route tab. That is 4 requests on open (3 from a card). Similar trails, Nearby trails and Photos wait for the "Show similar and nearby trails" button; the Conditions and Reviews tabs fetch when opened.
+3. `TrailMap` shows the selected pin, draws the route and trailheads, and fits the map clear of the panel or sheet.
 
 ### B. Asking the chat
 1. `ChatPanel` appends the user message and calls `sendChat(query, sessionId, language)`.
-2. The backend runs the graph (see [AI pipeline](#ai-pipeline-rag)) and returns the answer and `trails_referenced`.
-3. `onTrailsReferenced()` updates `highlightedTrails` in `page.tsx`; `TrailCards` shows them as AI recommendations and `TrailMap` draws their routes.
+2. The backend runs the graph (see [AI pipeline](#ai-pipeline-rag)) and returns the answer and `trails_referenced`; if the AI is down it returns 503 and the panel shows a notice with Retry.
+3. The referenced trails appear as chips under the answer and are highlighted on the map (`highlightedTrails` in the store); a chip opens the trail.
 
 ### C. Submitting a review
-1. The "+ Write Review" form collects rating, title, body, hike date and difficulty felt.
+1. The "Write a review" form (Reviews tab) collects rating, title, body, hike date and difficulty felt.
 2. `submitReview()` → `POST /api/reviews`, which validates the rating (1 to 5) and `difficulty_felt`, then inserts into `reviews` with a UTC timestamp.
 3. On success the form resets and the reviews and summary are fetched again.
 
-### D. Surprise Me
-1. `fetchSurpriseTrail(filterDifficulty)` → `GET /api/trails/surprise`.
+### D. Surprise me
+1. `fetchSurpriseTrail()` → `GET /api/trails/surprise` (Explore more).
 2. The backend samples 5 trails (`$sample`), picks the best TrailBlaze Score and returns it with the fixed tagline.
-3. The frontend highlights the trail, shows the tagline in the sidebar, and opens the detail panel.
+3. The frontend opens that trail's detail.
 
 ### E. Drive-time filter
-1. The user enters an address (for example "Denver, CO") and picks a duration.
-2. The browser geocodes it with Nominatim, then calls `fetchIsochrone(lat, lng, minutes)`.
-3. The backend returns an ORS polygon, or a circle approximation if `ORS_API_KEY` is missing or ORS fails.
-4. `TrailMap` draws the polygon; `pointInPolygon()` (ray casting) filters the sidebar trails.
+1. The user enters a town or address in Explore more and picks 30 min, 1 hr, 1.5 hr or 2 hr.
+2. The browser geocodes it with Nominatim (`geocodeAddress()`), then calls `fetchIsochrone(lat, lng, minutes)`.
+3. The backend returns an ORS polygon, or a circle approximation (`approximate: true`) if `ORS_API_KEY` is missing or ORS fails.
+4. `pointInPolygon()` (ray casting) narrows the one filtered list that feeds both the panel and the map, so their counts agree; the polygon is drawn on the map and a chip clears it.
+
+### F. Report a problem
+1. Me tab (or the flag in the trail header) opens a dialog; the message, the page (path plus `trail`/`tab` only), the viewport and the app version go to `POST /api/feedback`.
+2. A 429 shows the server's message; nothing else is stored.
 
 ---
 
@@ -354,16 +345,20 @@ Database name from `MONGO_DB_NAME` (default `trailblaze`). Collections used in c
 | Collection | Written by | Read by |
 |---|---|---|
 | `trails` | `data_engineering/connectors/mongo_loader.py` (COTREX); `data_engineering/load_all.py` (USFS, OSM, NPS) | trail routes, `ai/rag/rebuild_index.py`, scripts |
-| `trail_centroids` | `backend/scripts/cache_trail_centroids.py` | featured, nearby, wildlife cache |
+| `trail_locations` | the data load (`trail_id`, `lat`, `lng`, `method`) | featured, by-id, nearby |
+| `trail_centroids` | `backend/scripts/cache_trail_centroids.py` and the loaders (by name, one per name) | the data load that builds `trail_locations`, the legacy name fallback in `routes/trails.py`, the wildlife cache, `ai/rag/rebuild_index.py` |
 | `trail_geometry` | the data load (origin `load`) and `services/geometry_cache.py` (on-demand fetch, elevation, trailheads), keyed by `trail_id` | `/api/geometry` and its GPX endpoints |
 | `trailheads` | `mongo_loader.py` | trailhead routes |
 | `trail_photos` | `backend/scripts/cache_trail_photos.py` | `/api/photos` |
 | `reviews` | `/api/reviews`, `backend/scripts/seed_reviews.py` | review routes, seasonal analyzer |
 | `conditions` | `/api/conditions/report`, `backend/scripts/seed_conditions.py` | condition routes |
+| `client_errors` | `POST /api/client-errors` (30-day TTL) | read by the owner in MongoDB |
+| `feedback` | `POST /api/feedback` (no TTL) | read by the owner in MongoDB |
+| `rate_limits` | the AI rate limiter (one document per UTC day) | the rate limiter |
 | `sessions`, `chat_history` | chat and session routes | chat and session routes |
 | `itineraries` | itinerary routes | itinerary routes |
 
-Document counts noted in earlier docs (TODO: verify against the production database; it was not reachable during the cleanup): `trails` 5,661 (earlier docs; local MongoDB is 5,714 on 2026-12-22); `trail_photos` 4,977; storage about 4 MB on an Atlas M0 (512 MB) cluster; 92 trails without coordinates. The `trail_centroids` count of 19,103 was reproduced on 2026-12-19 by running `cache_trail_centroids.py` against COTREX into a local database.
+Document counts noted in earlier docs (TODO: verify against the production database; it was not reachable during the cleanup): `trails` 5,661 (earlier docs; local MongoDB is 5,714 on 2026-12-22); `trail_photos` 4,977; storage about 4 MB on an Atlas M0 (512 MB) cluster; 92 trails without coordinates (locally 11 on 2026-12-23). The `trail_centroids` count of 19,103 was reproduced on 2026-12-19 by running `cache_trail_centroids.py` against COTREX into a local database.
 
 Trail fields returned by the API (`backend/app/models/trail.py`): `cotrex_fid, feature_id, name, trail_type, surface, difficulty, length_miles, min_elevation_ft, max_elevation_ft, elevation_gain_ft, hiking, horse, bike, motorcycle, atv, dogs, access, manager, region, url, winter_activities, reviews, source, hp_rating, hp_summary, hp_condition, hp_url, osm_id, nps_id, trailblaze_score, wildlife_alert, wildlife_alert_species`. Trails may also carry a `sentiment_summary` written by the sentiment script.
 
@@ -381,11 +376,11 @@ Trail fields returned by the API (`backend/app/models/trail.py`): `cotrex_fid, f
 | NPS API | park alerts | `routes/nps.py` | `NPS_API_KEY` |
 | sunrise-sunset.org | sunrise and sunset | `routes/sun.py` | none |
 | OpenRouteService | drive-time isochrones | `routes/isochrone.py` | `ORS_API_KEY` (optional) |
-| Nominatim (OpenStreetMap) | geocoding for the drive-time filter | `src/app/page.tsx` (browser) | none |
+| Nominatim (OpenStreetMap) | geocoding for the drive-time filter | `geocodeAddress()` in `src/lib/api.ts` (browser) | none |
 | COTREX ArcGIS | trail ingestion, route geometry, trailheads, centroids | `data_engineering/connectors/cotrex_api.py`, `routes/geometry.py`, `backend/scripts/cache_trail_centroids.py` | none |
 | Open-Meteo elevation | elevation profiles (one request per trail, cached) | `services/geometry_cache.py` | none |
 | Unsplash | trail photos (cache script only) | `backend/scripts/cache_trail_photos.py` | `UNSPLASH_ACCESS_KEY` |
-| Tile servers | OpenStreetMap, OpenTopoMap, ESRI World Imagery, USGS basemap, WaymarkedTrails, Stadia, NIFC (ArcGIS), Mapbox (optional) | `TrailMap.tsx` | `NEXT_PUBLIC_MAPBOX_TOKEN` for Mapbox only |
+| Tile servers | OpenStreetMap (Map), OpenTopoMap (Topo, default), Esri World Imagery (Satellite), Waymarked Trails (Routes overlay) | `TrailMap.tsx`, `features/map/layers.ts` | none |
 
 Base URLs in the code: `https://api.open-meteo.com/v1/forecast`, `https://archive-api.open-meteo.com/v1/archive`, `https://api.inaturalist.org/v1/observations`, `https://developer.nps.gov/api/v1/alerts`, `https://api.sunrise-sunset.org/json`, `https://api.heigit.org/openrouteservice/v2/isochrones/driving-car`, `https://nominatim.openstreetmap.org/search`, `https://api.open-meteo.com/v1/elevation`, `https://api.openai.com/v1/chat/completions` (narrator and itineraries), `https://api.unsplash.com`, and the COTREX FeatureServer `https://services3.arcgis.com/0jWpHMuhmHsukKE3/arcgis/rest/services/CPW_Trails_08222024/FeatureServer`. Earlier docs also listed Lorem Picsum and Wikimedia Commons as photo sources; neither appears in the code.
 
@@ -400,14 +395,14 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 | Technology | Role in TrailBlaze |
 |---|---|
 | Next.js 15 | Runs the web app with client-side rendering, so the map, sidebar and chat update without page reloads; rewrites `/api/*` to the backend. |
-| React 19 | Every panel, card and button is a component; `page.tsx` holds 34 `useState` hooks (selected trail, filters, favorites and so on) passed down as props. |
-| Tailwind CSS 4 | Utility classes for difficulty badges and the responsive layout. There are no `dark:` styles, so the dark-mode toggle has no visible effect. |
+| React 19 + zustand | Every panel, card and button is a component; shared state (selected trail, filters, favorites, layers, chat) lives in one zustand store instead of props. |
+| Tailwind CSS 4 | Utility classes over design tokens (colors, type scale, z-index layers, motion) defined in `globals.css`; dark mode swaps the token values. |
 | Leaflet + markercluster | Map, pins, route polylines, isochrone polygons and clusters. Chosen over Google Maps because it is free and open source with no per-load cost. |
-| FastAPI | Serves the 38 API operations with async handlers. |
+| FastAPI | Serves the 42 API operations with async handlers. |
 | Pydantic | Validates request and response shapes at runtime: rating range (1 to 5), required fields, allowed values (condition types, `difficulty_felt`). |
 | Uvicorn | ASGI server. The Docker image runs a single process (no `--workers`). |
 | Motor | Async MongoDB driver (see below). |
-| MongoDB Atlas | Trails, centroids, photos, reviews, conditions, sessions, chat history, itineraries. |
+| MongoDB Atlas | Trails, locations, geometry, photos, reviews, conditions, sessions, chat history, itineraries, client errors, feedback. |
 | FAISS | In-process similarity search over 5,714 vectors of 1,536 dimensions. |
 | LangGraph | The router → vector → weather → synthesizer state machine over a typed shared state. |
 | OpenAI | GPT-4o-mini for routing, answers, trail previews and itineraries; `text-embedding-3-small` for the index and queries. |
@@ -422,13 +417,13 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 
 **Why LangGraph instead of one function with if/else routing?** History, retrieved documents, weather, filters, language and the answer all flow between steps. LangGraph makes each agent a function over a typed shared state, with routing as graph edges; adding an agent means one node and one edge.
 
-**Why MongoDB instead of PostgreSQL?** Trails from different sources have different fields (COTREX has geometry IDs, NPS has park codes, others have neither). Documents hold exactly the fields each trail has. The nearby-trails query uses a latitude/longitude bounding box on `trail_centroids` plus a haversine check, not a geospatial index.
+**Why MongoDB instead of PostgreSQL?** Trails from different sources have different fields (COTREX has geometry IDs, NPS has park codes, others have neither). Documents hold exactly the fields each trail has. The nearby-trails query uses a latitude/longitude bounding box on `trail_locations` plus a haversine check, not a geospatial index.
 
 **Why FAISS instead of a hosted vector database?** 5,714 vectors at 1,536 dimensions fit in memory (`ai/index/index.faiss` is 34 MB on disk), run in-process with no network hop, and cost nothing. Query latency has not been measured (an earlier doc said under 10 ms; TODO: verify).
 
 **Why a pre-built index loaded from disk?** Re-embedding every trail at startup would be slow and cost API calls. The index is built offline with `python -m ai.rag.rebuild_index` and loaded by `initialize_ai()`. (An earlier doc estimated a 60+ second cold start otherwise; TODO: verify.)
 
-**Why Motor instead of synchronous PyMongo?** A synchronous driver blocks FastAPI's event loop. Opening a trail fires many requests at once (the detail panel uses 15 fetch helpers); Motor lets them run concurrently.
+**Why Motor instead of synchronous PyMongo?** A synchronous driver blocks FastAPI's event loop. Opening a trail fires several requests at once (4 on open, more as tabs are opened); Motor lets them run concurrently.
 
 **Why a Next.js rewrite proxy?** The browser calls `/api/*` on the frontend's own origin, which avoids CORS problems in development and lets the backend URL change through `NEXT_PUBLIC_API_BASE_URL`.
 
@@ -448,10 +443,9 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 
 - **Natural-language search.** AllTrails uses keyword filters. TrailBlaze answers plain-English questions from 5,714 indexed trails and adds weather context.
 - **Wildlife.** AllTrails mentions wildlife inside reviews. TrailBlaze shows recent research-grade iNaturalist observations near the trail, with photos and dates, and flags bear, mountain lion and moose sightings on map pins.
-- **Dynamic difficulty.** AllTrails difficulty is fixed. TrailBlaze raises it when current snow, cold, wind or rain cross the thresholds in `adjustDifficulty()`.
 - **Government data.** COTREX for trail geometry and the NPS API for park alerts.
 - **TrailBlaze Score.** Quality-oriented scoring instead of a popularity-weighted star average.
-- **Structured condition reports.** Six condition types with timestamps and a live feed. They are not used by the AI pipeline or the difficulty adjustment.
+- **Structured condition reports.** Six condition types with timestamps and a live feed. They are not used by the AI pipeline.
 
 ---
 
@@ -459,9 +453,10 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 
 - The FAISS index has coordinates for 5,144 of 5,714 documents (570 empty: the name's centroid belongs to another source), but retrieval does not use them. The weather agent reads the first retrieved document's `lat`/`lng`, or falls back to a place name in the question or a central-Colorado default. "Trails near Leadville" still returns USFS trails 48-126 mi away (no Leadville alias).
 - Reviews in the dataset are synthetic (`review_generator.py`, `seed_reviews.py`); condition reports can also be seeded (`seed_conditions.py`).
-- Route geometry and elevation come live from COTREX by trail name, so trails from other sources may have no route.
-- `/health` does not check MongoDB or the FAISS index.
-- The chat fallback returns a canned answer that looks like a real one (only `quality_check.status` says `mock`).
+- Route geometry is stored per trail (`trail_geometry`); a trail with no stored route is fetched once from its own source, and NPS or OSM trails without a stored route have no route. The Route tab says so.
+- The distance in the Overview tab comes from the trail record and the Route tab sums the stored route, so the two can differ: for 341 of 5,351 trails with both values (272 of 1,180 COTREX trails) the route is more than 1.5 times or under two thirds of the recorded length (counted on the local database on 2026-12-23). Likely root cause: a COTREX record is one segment while the stored route is every segment with that name (TODO: verify); the data fix is Stage 4.5. Until then the UI labels the two honestly ("Listed length" on the Overview, "Mapped route" on the Route tab, each with an estimated time computed from its own distance) and the Route tab adds a note when they differ by more than 25%.
+- 11 OSM trails have no position and no region, so `/api/trails/featured` omits them (5,703 of 5,714).
+- The production backend (revision 00004) predates this stage: until the post-merge deploy, production still has the canned chat fallback, no `/api/feedback` and no `/api/client-errors`, and `/featured` still omits unrated trails.
 - The Hiking Project fields (`hp_*`) are mostly empty; earlier docs say the Hiking Project API shut down in December 2020 (TODO: verify).
 
 ---
@@ -480,7 +475,7 @@ Other ideas from earlier notes that are not built: a three-layer deduplication a
 
 ## Repository layout
 
-Generated from `git ls-files` (December 2026). `__init__.py` files and dataset contents omitted.
+Generated from `git ls-files` plus the Stage 3 frontend work (December 2026). `__init__.py` files and dataset contents omitted.
 
 ```
 ├── ai/
@@ -488,39 +483,45 @@ Generated from `git ls-files` (December 2026). `__init__.py` files and dataset c
 │   ├── langgraph/              agents.py, graph.py, state.py
 │   ├── quality_checks/         rag_quality.py
 │   ├── rag/                    rebuild_index.py, retriever.py
-│   ├── services/               geography.py, weather.py
-│   ├── tests/                  5 test files
+│   ├── services/               geocode.py, geography.py, weather.py
+│   ├── tests/                  6 test files
 │   └── conftest.py, requirements.txt
 ├── backend/
 │   ├── app/
 │   │   ├── models/             chat.py, itinerary.py, session.py, trail.py
-│   │   ├── routes/             15 route modules
-│   │   ├── services/           ai_service, crowd_predictor, scoring, seasonal_analyzer, wildlife_alerts
+│   │   ├── routes/             18 route modules
+│   │   ├── services/           ai_service, crowd_predictor, geometry_cache, rate_limit, scoring,
+│   │   │                           seasonal_analyzer, timefmt, trail_lookup, unavailable, wildlife_alerts
 │   │   └── config.py, database.py, main.py
 │   ├── scripts/                cache_trail_centroids, cache_trail_photos, cache_wildlife_alerts,
 │   │                           seed_conditions, seed_reviews
-│   ├── tests/                  test_api.py, test_e2e.py, test_geometry_cache.py
+│   ├── tests/                  12 test files (api, e2e, feedback, health, honest states, rate limit,
+│   │                           geometry cache, trail ids, warm-up, ...) and fixtures/ (the CI seed)
 │   └── conftest.py, requirements.txt
 ├── data_engineering/
 │   ├── cleaning_chunking/      chunker.py, normalizer.py
-│   ├── connectors/             cotrex_api.py, mongo_loader.py (COTREX); usfs_connector.py,
-│   │                           osm_overpass_connector.py, nps_rmnp_connector.py, mongo_guard.py
+│   ├── connectors/             cotrex_api.py, cotrex_geometry.py, mongo_loader.py (COTREX); usfs_connector.py,
+│   │                           osm_overpass_connector.py, nps_rmnp_connector.py, centroids.py, mongo_guard.py
+│   ├── migrations/             add_trail_ids.py
 │   ├── datasets/               3 JSON files (see data-pipeline.md)
 │   ├── pipeline/               fetch_cotrex.py, full_pipeline.py
 │   ├── scrapers/               review_generator.py (synthetic reviews)
-│   ├── tests/                  10 test files
-│   ├── conftest.py
+│   ├── tests/                  15 test files
+│   ├── conftest.py, trail_ids.py
 │   └── load_all.py             runs the USFS/OSM/NPS loaders (local MongoDB only by default)
 ├── docs/                       architecture, setup, data-pipeline, deployment
 │   └── assets/                 screenshot-desktop.jpg; diagrams/ (rag-application.png,
 │                               platform-services.jpg, integrated-system.png; src/ draw.io sources)
 ├── frontend/nextjs-app/
-│   ├── src/app/                page.tsx, layout.tsx, globals.css, gpx-preview/page.tsx
-│   ├── src/components/         11 components
-│   ├── src/lib/api.ts
-│   └── next.config.ts, package.json, package-lock.json, tsconfig.json
+│   ├── src/app/                page.tsx, layout.tsx, globals.css (design tokens)
+│   ├── src/features/           shell, explore, saved, ask, me, trail, map, feedback
+│   ├── src/components/         TrailMap, ChatPanel, ItineraryBuilder, TrailComparison, ConditionsFeed,
+│   │                           ErrorBoundary; ui/ (the primitives)
+│   ├── src/lib/, src/store/    api, apiFetch, copy, clientErrors, theme, time, version; app.ts (zustand)
+│   ├── e2e/                    Playwright specs (flows, states, a11y, map, theme, report, crawl, shots)
+│   └── next.config.ts, playwright.config.ts, eslint.config.mjs, vercel.json, package.json, package-lock.json
 ├── scripts/                    start.sh, stop.sh (start.sh writes git-ignored logs/)
-├── .github/workflows/ci.yml    tests, lint and build on every push and pull request
+├── .github/workflows/ci.yml    jobs python, frontend (lint, token grep guard, build) and e2e; every push and pull request
 ├── .dockerignore, .gcloudignore, .gitignore, Dockerfile, docker-compose.yml (local MongoDB),
 │   README.md, LICENSE, CONTRIBUTING.md, pytest.ini, conftest.py, requirements-deploy.txt, requirements-dev.txt
 ```
@@ -584,7 +585,7 @@ The project began as a six-task team plan for the course. The plan is kept here 
 <summary>Original feature list from the first project description (<code>Project-Desc.txt</code>), with corrections</summary>
 
 - Multi-turn chat with context memory; weather-aware warnings (snow, ice, storms); answers grounded in database trails. ✔
-- Map with clustering; click a cluster to list its trails; click a pin for details; hover tooltip with name, city, difficulty, distance; route polyline with start/end markers. ✔ Pins are a single emerald color; only routes are colored by difficulty.
+- Map with clustering; click a cluster to list its trails; click a pin for details; hover tooltip with name, city, difficulty, distance; route polyline with start/end markers. ✔ Pins and routes are colored by difficulty (Easy green, Moderate amber, Hard red, Unrated gray).
 - Weather: current conditions (temperature, humidity, wind, UV), 4-day forecast with snow and rain, hiking advisory, safety notes. ✔
 - Trail detail: hero photo, stats grid, weather, advisory banner, forecast, dog-friendly status, manager, route info, photo gallery. ✔ Photos come from the Unsplash cache, not Lorem Picsum.
 - Search across trail names and cities; difficulty filter; AI recommendations section from chat results. ✔

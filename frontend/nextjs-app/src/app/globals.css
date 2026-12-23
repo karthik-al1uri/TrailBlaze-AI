@@ -1,17 +1,118 @@
 @import "tailwindcss";
 
-:root {
-  --color-primary: #2d6a4f;
-  --color-primary-light: #40916c;
-  --color-primary-dark: #1b4332;
-  --color-accent: #f59e0b;
-  --color-bg: #f8fafc;
+@theme static {
+  /* Color tokens (light). Dark values override these variables below. */
+  --color-bg: #f5f6f5;
   --color-surface: #ffffff;
-  --color-text: #1e293b;
-  --color-text-muted: #64748b;
-  --color-border: #e2e8f0;
-  --color-user-bubble: #2d6a4f;
-  --color-assistant-bubble: #f1f5f9;
+  --color-surface-2: #eceeec;
+  --color-border: #d8dcd9;
+  --color-border-strong: #7d857f;
+  --color-text: #17201b;
+  --color-muted: #4f5852;
+  --color-accent: #2d6a4f;
+  --color-accent-hover: #245a42;
+  --color-accent-subtle: #e2f0e8;
+  --color-on-accent: #ffffff;
+  --color-success: #1c6b40;
+  --color-success-subtle: #e3f3e9;
+  --color-warning: #875600;
+  --color-warning-subtle: #fcf1d8;
+  --color-danger: #b42318;
+  --color-danger-subtle: #fdeceb;
+  /* Dim layer behind modals and the Layers sheet */
+  --color-scrim: rgb(0 0 0 / 0.5);
+
+  /* Type scale: five sizes (size / line height) */
+  --text-xs: 0.75rem;
+  --text-xs--line-height: 1rem;
+  --text-sm: 0.875rem;
+  --text-sm--line-height: 1.25rem;
+  --text-base: 1rem;
+  --text-base--line-height: 1.5rem;
+  --text-lg: 1.25rem;
+  --text-lg--line-height: 1.75rem;
+  --text-xl: 1.5rem;
+  --text-xl--line-height: 2rem;
+
+  /* Radii: sm = controls, lg = containers */
+  --radius-sm: 8px;
+  --radius-lg: 16px;
+
+  /* Elevation */
+  --shadow-1: 0 1px 3px rgb(0 0 0 / 0.12), 0 1px 2px rgb(0 0 0 / 0.08);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 0.16), 0 2px 6px rgb(0 0 0 / 0.1);
+}
+
+/* z-index scale: the only allowed values (design system section 3) */
+:root {
+  --z-map: 0;
+  --z-map-controls: 10;
+  --z-sheet: 20;
+  --z-nav: 30;
+  --z-toast: 40;
+  --z-modal: 50;
+}
+@utility z-map { z-index: var(--z-map); }
+@utility z-map-controls { z-index: var(--z-map-controls); }
+@utility z-sheet { z-index: var(--z-sheet); }
+@utility z-nav { z-index: var(--z-nav); }
+@utility z-toast { z-index: var(--z-toast); }
+@utility z-modal { z-index: var(--z-modal); }
+
+/* Dark: system preference unless the user forced light */
+@media (prefers-color-scheme: dark) {
+  :root:not([data-theme="light"]) {
+    --color-bg: #0e1210;
+    --color-surface: #161b18;
+    --color-surface-2: #212823;
+    --color-border: #323a35;
+    --color-border-strong: #78827b;
+    --color-text: #e7ece8;
+    --color-muted: #a5aea8;
+    --color-accent: #62c294;
+    --color-accent-hover: #7ccfa6;
+    --color-accent-subtle: #1b3327;
+    --color-on-accent: #08160f;
+    --color-success: #5fcb8c;
+    --color-success-subtle: #173323;
+    --color-warning: #f0b649;
+    --color-warning-subtle: #3a2c10;
+    --color-danger: #f4877d;
+    --color-danger-subtle: #3d1a17;
+    --color-scrim: rgb(0 0 0 / 0.65);
+    --shadow-1: 0 1px 3px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.4);
+    --shadow-2: 0 8px 24px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.4);
+    color-scheme: dark;
+  }
+}
+
+/* Dark: forced */
+:root[data-theme="dark"] {
+  --color-bg: #0e1210;
+  --color-surface: #161b18;
+  --color-surface-2: #212823;
+  --color-border: #323a35;
+  --color-border-strong: #78827b;
+  --color-text: #e7ece8;
+  --color-muted: #a5aea8;
+  --color-accent: #62c294;
+  --color-accent-hover: #7ccfa6;
+  --color-accent-subtle: #1b3327;
+  --color-on-accent: #08160f;
+  --color-success: #5fcb8c;
+  --color-success-subtle: #173323;
+  --color-warning: #f0b649;
+  --color-warning-subtle: #3a2c10;
+  --color-danger: #f4877d;
+  --color-danger-subtle: #3d1a17;
+  --color-scrim: rgb(0 0 0 / 0.65);
+  --shadow-1: 0 1px 3px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.4);
+  --shadow-2: 0 8px 24px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.4);
+  color-scheme: dark;
+}
+
+:root {
+  color-scheme: light;
 }
 
 * {
@@ -27,12 +128,21 @@ html, body {
   color: var(--color-text);
 }
 
-/* Mapbox overrides */
-.mapboxgl-popup-content {
-  border-radius: 12px;
-  padding: 12px 16px;
-  font-size: 14px;
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.15);
+:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: 2px;
+}
+
+/* Motion off globally; .motion-essential (spinners only) keeps running. Skeleton pulse is static. */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.motion-essential),
+  *:not(.motion-essential)::before,
+  *:not(.motion-essential)::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
 }
 
 /* Custom scrollbar */
@@ -40,7 +150,7 @@ html, body {
   width: 6px;
 }
 .chat-messages::-webkit-scrollbar-thumb {
-  background: #cbd5e1;
+  background: var(--color-border-strong);
   border-radius: 3px;
 }
 
@@ -72,14 +182,14 @@ html, body {
 .prose-chat h2 { font-size: 1.05em; }
 .prose-chat h3 { font-size: 1em; }
 .prose-chat code {
-  background: rgba(0,0,0,0.06);
+  background: var(--color-surface-2);
   padding: 0.1em 0.3em;
   border-radius: 4px;
   font-size: 0.9em;
 }
 .prose-chat hr {
   border: none;
-  border-top: 1px solid rgba(0,0,0,0.1);
+  border-top: 1px solid var(--color-border);
   margin: 0.5em 0;
 }
 
@@ -94,19 +204,66 @@ html, body {
 .typing-dot:nth-child(2) { animation-delay: 0.2s; }
 .typing-dot:nth-child(3) { animation-delay: 0.4s; }
 
+/* Leaflet surfaces follow the tokens (the tiles stay as they are). */
+.leaflet-container {
+  background: var(--color-surface-2);
+  color: var(--color-text);
+}
+.leaflet-popup-content-wrapper,
+.leaflet-popup-tip {
+  background: var(--color-surface);
+  color: var(--color-text);
+}
+.leaflet-container a.leaflet-popup-close-button {
+  color: var(--color-muted);
+}
+.leaflet-container a.leaflet-popup-close-button:hover,
+.leaflet-container a.leaflet-popup-close-button:focus {
+  color: var(--color-text);
+}
+.leaflet-container a {
+  color: var(--color-accent);
+}
+/* Drive-time area and the estimated-crowds dots: Leaflet writes colors as attributes, a class beats them. */
+.iso-area {
+  stroke: var(--color-accent);
+  fill: var(--color-accent);
+}
+.crowd-dot {
+  fill: var(--color-warning);
+}
+/* Drawn routes: Leaflet writes colors as attributes; these classes follow the theme when it changes mid-session. */
+.route-halo {
+  stroke: var(--color-surface);
+}
+.route-line.route-easy { stroke: var(--color-success); }
+.route-line.route-moderate { stroke: var(--color-warning); }
+.route-line.route-hard { stroke: var(--color-danger); }
+.route-line.route-unrated { stroke: var(--color-muted); }
+.route-start.route-easy { stroke: var(--color-success); }
+.route-start.route-moderate { stroke: var(--color-warning); }
+.route-start.route-hard { stroke: var(--color-danger); }
+.route-start.route-unrated { stroke: var(--color-muted); }
+.route-start { fill: var(--color-surface); }
+.route-end { stroke: var(--color-surface); }
+.route-end.route-easy { fill: var(--color-success); }
+.route-end.route-moderate { fill: var(--color-warning); }
+.route-end.route-hard { fill: var(--color-danger); }
+.route-end.route-unrated { fill: var(--color-muted); }
+
 /* Leaflet popup overrides */
 .trail-popup .leaflet-popup-content-wrapper {
   border-radius: 14px;
   padding: 0;
   overflow: hidden;
-  box-shadow: 0 8px 30px rgba(0, 0, 0, 0.15);
+  box-shadow: var(--shadow-2);
 }
 .trail-popup .leaflet-popup-content {
   margin: 10px;
   line-height: 1.4;
 }
 .trail-popup .leaflet-popup-tip {
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-1);
 }
 
 /* Skeleton pulse for popup loading */
@@ -117,10 +274,16 @@ html, body {
 
 /* Trail tooltip */
 .trail-tooltip {
+  background: var(--color-surface) !important;
+  color: var(--color-text) !important;
   border: none !important;
   border-radius: 8px !important;
-  box-shadow: 0 4px 12px rgba(0,0,0,0.15) !important;
+  box-shadow: var(--shadow-1) !important;
   padding: 6px 10px !important;
+}
+
+.leaflet-tooltip-top.trail-tooltip::before {
+  border-top-color: var(--color-surface) !important;
 }
 
 /* Marker cluster overrides */
@@ -148,48 +311,73 @@ html, body {
   -webkit-tap-highlight-color: transparent;
 }
 
-/* Leaflet layer control — styled to match app dark theme */
-.leaflet-control-layers {
-  background: rgba(15, 23, 42, 0.92);
-  color: #e2e8f0;
-  border-radius: 8px;
-  border: 1px solid rgba(255, 255, 255, 0.1);
-  box-shadow: 0 4px 12px rgba(0, 0, 0, 0.4);
-  padding: 8px 12px;
-  font-size: 13px;
-  min-width: 140px;
+/* Leaflet controls: our layer bar and the zoom buttons share the top-right corner, with tokens and 44px targets. */
+.leaflet-top.leaflet-right .leaflet-control {
+  margin-top: 4px;
+  margin-right: 8px;
 }
-
-.leaflet-control-layers-toggle {
-  background-color: rgba(15, 23, 42, 0.92);
+@media (min-width: 768px) {
+  .leaflet-top.leaflet-right .leaflet-control {
+    margin-top: 8px;
+    margin-right: 12px;
+  }
 }
-
-.leaflet-control-layers label {
-  color: #cbd5e1;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 2px 0;
+.leaflet-bar,
+.leaflet-touch .leaflet-bar {
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+  box-shadow: var(--shadow-1);
+  overflow: hidden;
 }
-
-.leaflet-control-layers label:hover {
-  color: #ffffff;
+.leaflet-bar a,
+.leaflet-touch .leaflet-bar a {
+  width: 44px;
+  height: 44px;
+  line-height: 44px;
+  font-size: 22px;
+  background-color: var(--color-surface);
+  color: var(--color-text);
+  border-bottom-color: var(--color-border);
 }
-
-.leaflet-control-layers-separator {
-  border-top: 1px solid rgba(255, 255, 255, 0.15);
-  margin: 6px 0;
+.leaflet-bar a:hover,
+.leaflet-bar a:focus {
+  background-color: var(--color-surface-2);
+  color: var(--color-text);
 }
-
-.leaflet-control-layers-base span,
-.leaflet-control-layers-overlays span {
-  color: #cbd5e1;
+.leaflet-bar a.leaflet-disabled {
+  background-color: var(--color-surface-2);
+  color: var(--color-muted);
+}
+@media (min-width: 768px) {
+  .leaflet-bar a,
+  .leaflet-touch .leaflet-bar a {
+    width: 36px;
+    height: 36px;
+    line-height: 36px;
+  }
+}
+/* Keyboard focus on the map, markers, clusters and zoom buttons: the token ring plus a surface halo so it reads on satellite. */
+.leaflet-container:focus-visible,
+.leaflet-marker-icon:focus-visible,
+.leaflet-bar a:focus-visible {
+  outline: 3px solid var(--color-accent);
+  outline-offset: 2px;
+  box-shadow: 0 0 0 2px var(--color-surface);
+}
+.leaflet-container:focus-visible {
+  outline-offset: -3px;
+}
+/* The map never scrolls (focus would otherwise drift it); Leaflet pans its own pane. */
+.leaflet-container {
+  overflow: clip !important;
+}
+.custom-cluster-icon:focus-visible {
+  border-radius: 50%;
 }
 
 /* Custom cluster + trail pin icons */
 .leaflet-cluster-spiderfy-line {
-  stroke: rgba(255, 255, 255, 0.6) !important;
+  stroke: var(--color-border-strong) !important;
   stroke-width: 1.5px !important;
 }
 
@@ -215,3 +403,45 @@ html, body {
 /* Hide horizontal scrollbar on trail cards carousel */
 .snap-x::-webkit-scrollbar { display: none; }
 .snap-x { -ms-overflow-style: none; scrollbar-width: none; }
+
+/* Trail detail slide-over inside the panel (200ms ease-out; off under reduced motion) */
+@keyframes slide-over-in {
+  from { transform: translateX(100%); }
+  to { transform: translateX(0); }
+}
+.slide-over {
+  animation: slide-over-in 200ms ease-out;
+}
+
+/* Motion (design system: subtle, 150-250 ms, ease-out). Every rule here is covered by the
+   prefers-reduced-motion block above, which sets durations to ~0. */
+@keyframes fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+@keyframes fade-out {
+  from { opacity: 1; }
+  to { opacity: 0; }
+}
+@keyframes modal-in {
+  from { opacity: 0; transform: scale(0.97); }
+  to { opacity: 1; transform: scale(1); }
+}
+@keyframes sheet-up {
+  from { transform: translateY(24px); opacity: 0; }
+  to { transform: translateY(0); opacity: 1; }
+}
+@keyframes toast-in {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes toast-out {
+  from { opacity: 1; transform: translateY(0); }
+  to { opacity: 0; transform: translateY(8px); }
+}
+.tab-fade { animation: fade-in 150ms ease-out; }
+.scrim-fade { animation: fade-in 200ms ease-out; }
+.modal-in { animation: modal-in 200ms ease-out; }
+.sheet-up { animation: sheet-up 220ms ease-out; }
+.toast-in { animation: toast-in 200ms ease-out; }
+.toast-out { animation: toast-out 200ms ease-out forwards; }

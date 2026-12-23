@@ -2,6 +2,8 @@
 
 Target: backend on Google Cloud Run, database on MongoDB Atlas (M0), frontend on Vercel. The commands below were run for the deployment on 2026-12-22, with the deviations noted in each section. Items marked **TODO: verify** could not be confirmed.
 
+**Which code is live.** The production backend is Cloud Run revision `trailblaze-api-00004-tl6` (Stage 2.6). It predates the Stage 3 redesign: until the post-merge backend deploy (an owner step), production still has the canned chat fallback instead of the 503 `assistant_unavailable` response, no `POST /api/feedback` or `POST /api/client-errors` (the new frontend's error log and "Report a problem" fail quietly against it), and `/api/trails/featured` omits unrated trails (TODO: verify against the live service after the deploy). Preview deployments of the new frontend against revision 00004 therefore show those parts in their old form. Everything in this file below describes revision 00004 unless it says Stage 3.
+
 **State on 2026-12-22:** the app is live. Frontend: https://trailblaze-ai-theta.vercel.app (new Vercel project `trailblaze-ai`). Backend: https://trailblaze-api-901026873073.us-central1.run.app (Cloud Run service `trailblaze-api`). The old AWS ECS backend is gone (its files are in git history: `git show 26a7b29^:.github/workflows/deploy-ecs.yml`). The AWS resources and `AWS_*` GitHub secrets were not touched; shutting them down is a manual step (TODO: verify their state). The old Vercel project behind https://trail-blaze-ai.vercel.app is in another Vercel team and was not touched. It is still connected to this GitHub repo (it posts PR preview checks and builds production from `main`), and it still serves the old frontend; disconnecting or deleting it is an owner step.
 
 ## Live deployment (2026-12-22)
@@ -128,7 +130,7 @@ Run the binding loop after the secrets exist (next step). To grant on the whole 
 
 ### Create the secrets
 
-Backend variables read in code (`backend/app/config.py`, `backend/app/routes/nps.py`): `MONGO_URI`, `MONGO_DB_NAME`, `OPENAI_API_KEY`, `OPENAI_CHAT_MODEL`, `OPENAI_EMBEDDING_MODEL`, `ORS_API_KEY`, `NPS_API_KEY`, `CORS_ORIGINS`, `DEBUG`, plus the rate-limit settings `RATE_LIMIT_ENABLED`, `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`, `RATE_LIMIT_AUTO_PER_MINUTE`, `RATE_LIMIT_AUTO_PER_DAY`, `LLM_DAILY_CAP` (see "Rate limits" in section 4).
+Backend variables read in code (`backend/app/config.py`, `backend/app/routes/nps.py`): `MONGO_URI`, `MONGO_DB_NAME`, `OPENAI_API_KEY`, `OPENAI_CHAT_MODEL`, `OPENAI_EMBEDDING_MODEL`, `ORS_API_KEY`, `NPS_API_KEY`, `CORS_ORIGINS`, `DEBUG`, plus the rate-limit settings `RATE_LIMIT_ENABLED`, `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`, `RATE_LIMIT_AUTO_PER_MINUTE`, `RATE_LIMIT_AUTO_PER_DAY`, `LLM_DAILY_CAP`, `CLIENT_ERRORS_PER_MINUTE`, `CLIENT_ERRORS_PER_DAY`, `FEEDBACK_PER_MINUTE`, `FEEDBACK_PER_DAY` (the last four are Stage 3, not on revision 00004; see "Rate limits" in section 4).
 
 - Secret Manager: `MONGO_URI` (the Atlas connection string), `OPENAI_API_KEY`, `ORS_API_KEY`, `NPS_API_KEY`.
 - Plain environment variables: `MONGO_DB_NAME=trailblaze`, `CORS_ORIGINS=<Vercel URL(s)>`. `OPENAI_CHAT_MODEL` (default `gpt-4o-mini`), `OPENAI_EMBEDDING_MODEL` (default `text-embedding-3-small`) and `DEBUG` (default `false`) can stay at their defaults. Do not change the embedding model: the committed index uses 1536-dim `text-embedding-3-small` vectors.
@@ -239,8 +241,8 @@ The AI stack (langchain, langgraph, openai, faiss, numpy) loads lazily. The life
 | Response | Meaning |
 |---|---|
 | 200 `healthy` | MongoDB ok, index and graph loaded |
-| 200 `starting`, `index.state` `loading` | AI init still running; chat and similar wait up to 45 s for it instead of answering with the mock |
-| 503 `degraded` | MongoDB is down, or the AI init failed (`index.error` is the exception type only) |
+| 200 `starting`, `index.state` `loading` | AI init still running; chat and similar wait up to 45 s for it before answering 503 `assistant_unavailable` |
+| 503 `degraded` | MongoDB is down, or the AI init failed (`index.error` is the exception type only). While degraded, chat, narrate, similar and itinerary generation answer 503 `{"reason": "assistant_unavailable"}` (Stage 3; revision 00004 answers the old canned reply) |
 
 With request-based billing, Cloud Run gives CPU only while a request is handled, so the background warm-up only progresses during requests. Right after a deploy or cold start `/health` can show `starting`. The first chat after a cold start completes the warm-up (20.0 s for the first chat after the cold start: about 12 s finishing the AI warm-up (CPU is only allocated during requests) plus a normal ~8 s chat; live pipeline, no warm-up warnings in the logs). A failed init stays failed until the instance restarts (scale to zero bounds this).
 
@@ -256,7 +258,9 @@ Code: `backend/app/services/rate_limit.py`. Two per-IP buckets plus a global dai
 |---|---|---|---|
 | assistant | `POST /api/chat`, `POST /api/itineraries/generate` | 10 | 100 |
 | auto | `POST /api/trails/narrate`, `GET /api/trails/similar/{ref}` (fired automatically when a trail opens) | 30 | 300 |
-| global (both groups) | | | 1000 |
+| client_errors (Stage 3) | `POST /api/client-errors` (the frontend error log) | 20 | 200 |
+| feedback (Stage 3) | `POST /api/feedback` ("Report a problem") | 5 | 20 |
+| global (assistant and auto groups) | | | 1000 |
 
 | Setting | Default | Live value |
 |---|---|---|
@@ -264,6 +268,8 @@ Code: `backend/app/services/rate_limit.py`. Two per-IP buckets plus a global dai
 | `RATE_LIMIT_PER_MINUTE` / `RATE_LIMIT_PER_DAY` | 10 / 100 | 10 / 100 |
 | `RATE_LIMIT_AUTO_PER_MINUTE` / `RATE_LIMIT_AUTO_PER_DAY` | 30 / 300 | 30 / 300 |
 | `LLM_DAILY_CAP` | 1000 | 1000 |
+| `CLIENT_ERRORS_PER_MINUTE` / `CLIENT_ERRORS_PER_DAY` | 20 / 200 | not on revision 00004 |
+| `FEEDBACK_PER_MINUTE` / `FEEDBACK_PER_DAY` | 5 / 20 | not on revision 00004 |
 
 - Minute windows are in memory per instance (best-effort, max 2 instances). Daily counts are in MongoDB, collection `rate_limits`: one document per UTC day (`_id` `llm:YYYY-MM-DD`, `total`, `ips.<group>.<sha256(ip)[:16]>`), atomic `$inc`, undone on rejection, no index. The limiter fails open if MongoDB errors.
 - Client IP: `x-vercel-forwarded-for`, then `x-real-ip`, then the first `x-forwarded-for`, then the socket. Vercel overwrites these for external rewrites (per Vercel docs; TODO: verify). Direct callers of the Cloud Run URL can forge them, so per-IP limits are best-effort; the global cap is the hard bound. Raw IPs are never stored or logged.
@@ -275,7 +281,7 @@ Change a limit (creates a new revision):
 gcloud run services update trailblaze-api --region us-central1 --update-env-vars LLM_DAILY_CAP=2000
 ```
 
-Request body (`backend/app/models/chat.py`): `query` (1 to 1000 chars, required), `session_id` (optional string), `language` (`"en"` or `"es"`, default `"en"`). The response has `answer`, `route`, `trails_referenced`, `weather_context`, `session_id`, `quality_check`. If the answer looks like a canned "Royal Arch Trail" response, the live pipeline failed and the mock fallback answered; check the logs (section 7).
+Request body (`backend/app/models/chat.py`): `query` (1 to 1000 chars, required), `session_id` (optional string), `language` (`"en"` or `"es"`, default `"en"`). The response has `answer`, `route`, `trails_referenced`, `weather_context`, `session_id`, `quality_check`. On revision 00004, an answer that names "Royal Arch Trail" is the old canned fallback: the live pipeline failed; check the logs (section 7). From Stage 3 on, a failed pipeline returns HTTP 503 `{"detail": "The assistant is unavailable right now. Please try again in a minute.", "reason": "assistant_unavailable"}` (also from narrate, similar and itineraries/generate) and the app shows a notice with Retry.
 
 ## 5. Atlas data load
 
@@ -431,7 +437,7 @@ Notes:
 - `NEXT_PUBLIC_API_BASE_URL` is the Cloud Run URL, no trailing slash. `frontend/nextjs-app/next.config.ts` rewrites `/api/:path*` to `${NEXT_PUBLIC_API_BASE_URL}/api/:path*`; without it the rewrite falls back to `http://localhost:8000`. It is read at build time, so **redeploy** after changing it.
 - The first deploy failed with "No Output Directory named public": a project created by the CLI has no framework preset. Fix: `frontend/nextjs-app/vercel.json` with `{"framework": "nextjs"}` (committed). The build then took 51 s.
 - `vercel link` writes `.vercel/` (in the root `.gitignore`) and pulls a `.env.local` with a short-lived `VERCEL_OIDC_TOKEN` (covered by `.env.*` in `.gitignore`). CLI deploys do not need it; delete it.
-- Optional: `NEXT_PUBLIC_MAPBOX_TOKEN` for the trail map (`src/components/TrailMap.tsx`). It is not set (optional).
+- The frontend reads no other environment variable at build time except the optional `NEXT_PUBLIC_APP_VERSION` (shown in the Me tab). The Mapbox layer and `NEXT_PUBLIC_MAPBOX_TOKEN` were removed in Stage 3.
 - Production URL: https://trailblaze-ai-theta.vercel.app. Alias: https://trailblaze-ai-karthiks-projects-01d89a9d.vercel.app.
 
 Set the backend `CORS_ORIGINS` to the Vercel domains, comma-separated. The deployed frontend calls the backend through the Vercel rewrite (server-side), so CORS is only needed for direct browser calls to the Cloud Run URL, but set it anyway:
@@ -494,6 +500,6 @@ Other settings (env vars, secrets, service account, scaling) are kept from the p
 - No authentication on the public API. Rate limits exist (see "Rate limits") but per-IP limits are best-effort for callers that hit the Cloud Run URL directly (forgeable IP headers); the global daily cap (`LLM_DAILY_CAP`) is the hard bound on OpenAI spend. A Vercel-set secret header would harden this; it needs a new secret.
 - Per-minute limits are in memory per instance (max 2), so best-effort.
 - A failed AI init stays failed until the instance restarts.
-- `TrailDetail` fires `/api/trails/narrate` twice per trail open (effect deps `[tref, weather]`), which wastes the automatic-call bucket and OpenAI credit.
+- Fixed in Stage 3: opening a trail calls `/api/trails/narrate` once (the old `TrailDetail` fired it twice). Revision 00004 is called by the old frontend that still did; the new frontend sends one narrate request per open (measured 2026-12-23: 1).
 - The AI warm-up only gets CPU while a request is in flight (request-based billing), so the first chat after a cold start completes it (about 20 s instead of 8 s). Since Stage 2.6 the frontend calls `/api/warmup` on page load to hide this (numbers in the Live deployment table). After a CPU-heavy first chat, autoscaling may start the second instance, which is then cold too (max 2).
 - Atlas M0 limits: 512 MB storage, shared CPU, limited connections and throughput.

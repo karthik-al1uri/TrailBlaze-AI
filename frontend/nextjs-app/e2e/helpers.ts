@@ -1,0 +1,114 @@
+import AxeBuilder from "@axe-core/playwright";
+import { expect, type Locator, type Page } from "@playwright/test";
+
+// Shared helpers for the flow, a11y and crawl specs.
+
+/** Mesa Trail: in the dev database and in the CI seed (the only seeded trail with stored geometry). */
+export const MESA = "cotrex:28996873";
+
+export const isMobile = (testInfo: { project: { name: string } }) => testInfo.project.name === "mobile";
+
+export async function waitForList(page: Page) {
+  await expect(page.getByTestId("trail-card").first()).toBeAttached({ timeout: 30_000 });
+}
+
+/** On mobile Explore opens at peek; raise the sheet to half so the list is on screen. No-op on desktop. */
+export async function raiseSheet(page: Page) {
+  const panel = page.getByTestId("app-panel");
+  if ((await panel.getAttribute("data-snap")) === "peek" && (await page.getByTestId("sheet-handle").isVisible())) {
+    await page.getByTestId("sheet-handle").click();
+    await expect(panel).toHaveAttribute("data-snap", "half");
+  }
+}
+
+/** Raise the mobile sheet to full (it scrolls only at full). No-op on desktop. */
+export async function fullSheet(page: Page) {
+  const panel = page.getByTestId("app-panel");
+  const handle = page.getByTestId("sheet-handle");
+  if (!(await handle.isVisible())) return;
+  for (let i = 0; i < 3 && (await panel.getAttribute("data-snap")) !== "full"; i++) {
+    const before = await panel.getAttribute("data-snap");
+    await handle.click();
+    await expect(panel).not.toHaveAttribute("data-snap", before ?? "");
+  }
+  await expect(panel).toHaveAttribute("data-snap", "full");
+}
+
+/** Open a trail by its shared link and wait for the detail. */
+export async function openTrail(page: Page, id: string = MESA) {
+  await page.goto(`/?trail=${encodeURIComponent(id)}`);
+  await expect(page.getByTestId("trail-detail")).toBeVisible({ timeout: 20_000 });
+  await expect(page.getByTestId("detail-title")).toBeVisible();
+}
+
+export const detailTab = (page: Page, name: "overview" | "route" | "conditions" | "reviews") =>
+  page.getByTestId(`detail-tab-${name}`);
+
+/** The first run of digits in an element's text ("1,234 trails" -> 1234). */
+export const num = (text: string | null) => Number((text ?? "").replace(/[^0-9]/g, ""));
+export const listCount = async (page: Page) => num(await page.getByTestId("results-count").textContent());
+export const mapCount = async (page: Page) => num(await page.getByTestId("map-count").textContent());
+
+/** The list count and the map count agree (and equal `expected` when given); returns the count. */
+export async function expectSameCount(page: Page, expected?: number) {
+  await expect
+    .poll(
+      async () => {
+        const [l, m] = [await listCount(page), await mapCount(page)];
+        return l === m && (expected === undefined || l === expected);
+      },
+      { timeout: 10_000 },
+    )
+    .toBe(true);
+  return listCount(page);
+}
+
+/**
+ * The card whose heading is exactly `name`. The list is virtualized, so scroll the results pane in
+ * page-sized steps from the top until the card is rendered (bounded; never a fixed sleep).
+ */
+export async function findCard(page: Page, name: string): Promise<Locator> {
+  const card = page.getByTestId("trail-card").filter({ has: page.getByRole("heading", { name, exact: true }) });
+  const pane = page.locator("#results");
+  await pane.evaluate((el) => (el.scrollTop = 0));
+  for (let i = 0; i < 400; i++) {
+    if ((await card.count()) > 0) return card.first();
+    const more = await pane.evaluate((el) => {
+      const before = el.scrollTop;
+      el.scrollTop += el.clientHeight;
+      return el.scrollTop > before;
+    });
+    // Let the virtualizer render the new rows before looking again.
+    await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))));
+    if (!more && (await card.count()) === 0) break;
+  }
+  await expect(card.first()).toBeVisible();
+  return card.first();
+}
+
+/** Axe on the current screen: fails on any critical or serious violation, listing the rule and nodes. */
+export async function expectNoSeriousA11y(page: Page, scope?: string) {
+  // Axe reads colors, so let finite transitions (sheets sliding in, fades) finish first.
+  await page.evaluate(() =>
+    Promise.all(
+      document
+        .getAnimations()
+        .filter((a) => a.effect?.getComputedTiming().iterations !== Infinity)
+        .map((a) => a.finished.catch(() => undefined)),
+    ),
+  );
+  const builder = new AxeBuilder({ page });
+  if (scope) builder.include(scope);
+  const results = await builder.analyze();
+  const bad = results.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+  expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
+}
+
+/** Click "Show similar and nearby trails" (Similar, Nearby and Photos load only after this click). */
+export async function showMoreTrails(page: Page) {
+  await fullSheet(page);
+  const button = page.getByTestId("show-more-trails");
+  await button.scrollIntoViewIfNeeded();
+  await button.click();
+  await expect(button).toHaveCount(0);
+}

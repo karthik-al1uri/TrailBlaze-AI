@@ -28,3 +28,15 @@ async def close_db():
 def get_db():
     """Return the database instance."""
     return _client[settings.MONGO_DB_NAME]
+
+
+CLIENT_ERRORS_TTL_SECONDS = 30 * 24 * 3600
+
+
+async def ensure_indexes():
+    """Create indexes the app relies on (idempotent)."""
+    await get_db().client_errors.create_index(
+        "created_at", expireAfterSeconds=CLIENT_ERRORS_TTL_SECONDS,
+        name="client_errors_ttl")
+    # No TTL: the owner reads feedback and deletes it by hand.
+    await get_db().feedback.create_index("created_at", name="feedback_created_at")

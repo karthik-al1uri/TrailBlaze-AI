@@ -117,12 +117,12 @@ async def test_chat_waits_for_warmup_and_uses_live_graph(client):
 
 
 @pytest.mark.asyncio
-async def test_chat_falls_back_to_mock_when_init_failed(client, monkeypatch):
+async def test_chat_returns_503_when_init_failed(client, monkeypatch):
     def boom():
         ai_service._ai_state = "failed"
         raise RuntimeError("x")
 
     monkeypatch.setattr(ai_service, "_initialize_ai_sync", boom)
     resp = await client.post("/api/chat", json={"query": "hike"})
-    assert resp.status_code == 200
-    assert resp.json()["quality_check"]["status"] == "mock"
+    assert resp.status_code == 503
+    assert resp.json()["reason"] == "assistant_unavailable"

@@ -4,6 +4,7 @@ import re
 from typing import Optional, List
 import requests
 from fastapi import APIRouter, Query, HTTPException
+from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
 from backend.app.database import get_db
@@ -83,15 +84,22 @@ async def get_featured_trails(
     limit: int = Query(10000, ge=1, le=10000),
     difficulty: Optional[str] = Query(None),
 ):
-    """Return ALL trails with coordinates from trail_locations."""
+    """Return ALL trails with coordinates, including unrated ones.
+
+    Trails whose difficulty is `unknown` (or missing) are returned too; the UI
+    shows them as "Unrated". `difficulty` filters to one value; `unrated` is an
+    alias for `unknown`.
+    """
     from ai.services.geography import get_region_for_manager
 
     db = get_db()
-    query = {
-        "difficulty": {"$in": ["easy", "moderate", "hard"]},
-    }
+    query: dict = {}
     if difficulty:
-        query["difficulty"] = difficulty
+        wanted = difficulty.strip().lower()
+        if wanted in ("unrated", "unknown"):
+            query["difficulty"] = {"$nin": ["easy", "moderate", "hard"]}
+        else:
+            query["difficulty"] = wanted
 
     cursor = db.trails.find(query, {"_id": 0}).limit(limit)
     raw = await cursor.to_list(length=limit)
@@ -291,7 +299,9 @@ async def get_best_day_for_trail(trail_ref: str):
     }
 
     try:
-        resp = requests.get("https://api.open-meteo.com/v1/forecast", params=params, timeout=10)
+        resp = await run_in_threadpool(
+            requests.get, "https://api.open-meteo.com/v1/forecast", params=params, timeout=10
+        )
         resp.raise_for_status()
         data = resp.json()
     except Exception as e:
@@ -363,7 +373,9 @@ async def get_crowd_prediction(trail_ref: str, date: Optional[str] = None):
 
     forecast_days = []
     try:
-        resp = requests.get("https://api.open-meteo.com/v1/forecast", params=params, timeout=10)
+        resp = await run_in_threadpool(
+            requests.get, "https://api.open-meteo.com/v1/forecast", params=params, timeout=10
+        )
         resp.raise_for_status()
         data = resp.json().get("daily", {})
         dates = data.get("time", [])

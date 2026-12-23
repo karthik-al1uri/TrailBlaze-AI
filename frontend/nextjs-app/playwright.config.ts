@@ -1,0 +1,34 @@
+import { defineConfig } from "@playwright/test";
+
+// Uses the system Google Chrome; never run `playwright install` (no browser downloads).
+export default defineConfig({
+  testDir: "./e2e",
+  outputDir: "./test-results",
+  reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
+  // The crawl (200 trails, ~4 min) only runs through `npm run e2e:crawl`, which sets E2E_CRAWL.
+  grepInvert: process.env.E2E_CRAWL ? undefined : /@crawl/,
+  // One retry on CI only, on top of the mocked/non-blocking fixes; retried passes show up as "flaky" in the report.
+  retries: process.env.CI ? 1 : 0,
+  timeout: 60_000,
+  expect: { timeout: 10_000 },
+  use: {
+    baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",
+    channel: "chrome",
+    trace: "retain-on-failure",
+  },
+  projects: [
+    {
+      name: "desktop",
+      use: { viewport: { width: 1440, height: 900 } },
+    },
+    {
+      name: "mobile",
+      use: {
+        viewport: { width: 390, height: 844 },
+        deviceScaleFactor: 2,
+        isMobile: true,
+        hasTouch: true,
+      },
+    },
+  ],
+});
