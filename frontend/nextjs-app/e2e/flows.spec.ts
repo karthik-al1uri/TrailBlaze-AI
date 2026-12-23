@@ -5,10 +5,12 @@ import {
   detailTab,
   expectNoSeriousA11y,
   expectSameCount,
+  mapCount,
   fullSheet,
   openTrail,
   realTrails,
   searchAndWait,
+  settle,
   waitForList,
 } from "./helpers";
 import { mockAll } from "./mocks";
@@ -36,7 +38,7 @@ test.describe("flows @ci", () => {
     await searchAndWait(page, "Mesa Trail");
     await expect(page.getByTestId("result-trail").getByRole("heading", { name: "Mesa Trail", exact: true })).toBeVisible();
     await expect(page.getByTestId("pin-card-title")).toHaveText("Mesa Trail");
-    await expect(page.getByTestId("map-count")).toHaveText("1 trails on map");
+    expect(await mapCount(page)).toBe(1); // the pin layer holds only this trail (the app shows no number)
     await expectNoSeriousA11y(page);
 
     // Clearing the box goes back to the home, and the map is empty again.
@@ -57,7 +59,8 @@ test.describe("flows @ci", () => {
       expect(filtered).toBe(trails.filter((t) => (t.difficulty ?? "").toLowerCase() === "hard").length);
     }
 
-    // Every card that is on screen says Hard.
+    // Every card that is on screen says Hard (after the phone sheet has finished gliding open).
+    await settle(page);
     const cards = page.getByTestId("trail-card");
     expect(await cards.count()).toBeGreaterThan(0);
     const badges = await cards.getByTestId("difficulty-badge").allTextContents();
@@ -233,7 +236,7 @@ test.describe("flows @ci", () => {
     // The search flies the map; let that animation end before moving it ourselves.
     await page.waitForFunction(() => {
       const m = (window as unknown as { __map: { _animatingZoom?: boolean; _panAnim?: { _inProgress?: boolean } } }).__map;
-      return !m._animatingZoom && !m._panAnim?._inProgress;
+      return !m._animatingZoom && !m._panAnim?._inProgress && !document.querySelector('[data-testid="trail-map"][data-moving]');
     });
     await page.waitForTimeout(500);
     await page.evaluate(

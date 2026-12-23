@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useLayoutEffect, useRef } from "react";
 import { X } from "lucide-react";
 import { Button, DifficultyBadge, ScoreRing } from "@/components/ui";
 import { trailRef } from "@/lib/api";
@@ -11,7 +11,7 @@ import { usePreviews } from "./previews";
 
 /** Where the card sits on a phone: just above the sheet, whatever height the sheet has. */
 const ABOVE_SHEET: Record<string, string> = {
-  peek: "calc(var(--sheet-bottom, 0px) + 120px + 12px)",
+  peek: "calc(var(--sheet-bottom, 0px) + 136px + 12px)",
   half: "calc(var(--sheet-bottom, 0px) + 50dvh + 12px)",
 };
 
@@ -29,6 +29,20 @@ export default function PinCard() {
   const isDesktop = useIsDesktop();
   const id = trail?.trail_id;
   const preview = usePreviews(id ? [id] : [], !!id && !hidden);
+  const card = useRef<HTMLElement>(null);
+  const shown = !!trail && !hidden && (isDesktop || snap !== "full");
+  const name = trail?.name;
+
+  // Desktop: the card opens from the pin (its animation origin is the pin's spot on the card). Phones slide it up.
+  useLayoutEffect(() => {
+    const el = card.current;
+    if (!el || !shown || !name) return;
+    const pin = [...document.querySelectorAll<HTMLElement>(".pin")].find((p) => p.getAttribute("aria-label")?.startsWith(`${name},`));
+    if (!pin) return;
+    const a = pin.getBoundingClientRect();
+    const b = el.getBoundingClientRect();
+    el.style.setProperty("--origin", `${Math.round(a.left + a.width / 2 - b.left)}px ${Math.round(a.top + a.height / 2 - b.top)}px`);
+  }, [shown, name]);
 
   useEffect(() => {
     if (!trail || hidden) return;
@@ -46,11 +60,13 @@ export default function PinCard() {
   ].filter(Boolean);
   return (
     <aside
+      ref={card}
+      key={trailRef(trail)}
       aria-label={`${trail.name} preview`}
       data-testid="pin-card"
       data-ref={trailRef(trail)}
       style={{ bottom: ABOVE_SHEET[snap] ?? ABOVE_SHEET.half }}
-      className="absolute inset-x-3 z-map-controls rounded-lg border border-border bg-surface p-3 text-text shadow-2 md:inset-x-auto md:bottom-3! md:left-106 md:w-88"
+      className="card-in absolute inset-x-3 z-map-controls rounded-lg border border-border bg-surface p-3 text-text shadow-2 md:inset-x-auto md:bottom-3! md:left-106 md:w-88"
     >
       <button
         type="button"
@@ -66,7 +82,7 @@ export default function PinCard() {
           <RoutePreview preview={id ? preview(id) : { state: "none" }} name={trail.name} className="h-24 w-full" />
         </div>
         <div className="min-w-0 flex-1 pr-8">
-          <h3 data-testid="pin-card-title" className="line-clamp-2 text-base font-semibold">{trail.name}</h3>
+          <h2 data-testid="pin-card-title" className="line-clamp-2 text-base font-semibold">{trail.name}</h2>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <DifficultyBadge difficulty={trail.difficulty} />
             {meta.length > 0 && <span className="text-sm text-muted">{meta.join(" · ")}</span>}

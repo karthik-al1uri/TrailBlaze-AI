@@ -1,12 +1,11 @@
 "use client";
 
-import { useMemo, useRef, useState } from "react";
+import { useRef, useState } from "react";
 import { Car, Dices, LocateFixed } from "lucide-react";
 import ConditionsFeed from "@/components/ConditionsFeed";
 import { Button, Chip } from "@/components/ui";
 import { fetchSurpriseTrail, fetchTrailById, looksLikeTrailId } from "@/lib/api";
 import { dataOr } from "@/lib/apiFetch";
-import { inRegion } from "@/lib/search/engine";
 import { useAppStore } from "@/store/app";
 import FeaturedRow from "./FeaturedRow";
 import { REGIONS } from "./regions";
@@ -56,13 +55,11 @@ function QuickChips() {
 }
 
 function RegionCards() {
-  const trails = useAppStore((s) => s.trails);
-  const counts = useMemo(() => REGIONS.map((r) => inRegion(trails, r.bounds).length), [trails]);
   return (
     <section aria-labelledby="regions-h" data-testid="regions">
       <h3 id="regions-h" className="px-3 text-sm font-semibold text-muted">Regions</h3>
       <ul className="mt-2 grid grid-cols-2 gap-2 px-3">
-        {REGIONS.map((r, i) => (
+        {REGIONS.map((r) => (
           <li key={r.id}>
             <button
               type="button"
@@ -72,9 +69,6 @@ function RegionCards() {
             >
               <span className="text-sm font-semibold">{r.name}</span>
               <span className="text-xs text-muted">{r.blurb}</span>
-              <span className="text-xs text-muted">
-                {trails.length ? `${counts[i].toLocaleString()} trails` : "Loading…"}
-              </span>
             </button>
           </li>
         ))}

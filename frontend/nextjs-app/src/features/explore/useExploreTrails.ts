@@ -4,6 +4,7 @@ import { useMemo } from "react";
 import type { MapTrail } from "@/lib/api";
 import { hasRealPoint } from "@/lib/search/engine";
 import { matchesFitnessProfile } from "@/features/me/fitness";
+import { useIsDesktop } from "@/features/shell/useMediaQuery";
 import { useAppStore } from "@/store/app";
 import { sortTrails } from "./filters";
 
@@ -21,6 +22,9 @@ export function useExploreTrails() {
   const profile = useAppStore((s) => s.fitnessProfile);
   const fitnessSet = useAppStore((s) => s.fitnessSet);
   const fitnessOn = useAppStore((s) => s.fitnessFilterOn && s.fitnessSet);
+  const view = useAppStore((s) => s.viewBounds);
+  const moved = useAppStore((s) => s.mapMoved);
+  const isDesktop = useIsDesktop();
 
   /** Every result trail, before the fitness toggle. */
   const matched = useMemo<MapTrail[]>(() => (outcome?.kind === "list" ? outcome.trails : []), [outcome]);
@@ -31,16 +35,25 @@ export function useExploreTrails() {
     return m;
   }, [matched, fitnessSet, profile]);
 
-  const list = useMemo(() => {
+  /** Everything the search found (after the fitness toggle), sorted: what the map draws. */
+  const all = useMemo(() => {
     const kept = fitnessOn ? matched.filter((t) => fits.get(t)) : matched;
     return sortTrails(kept, sort);
   }, [matched, fits, fitnessOn, sort]);
+
+  // On a phone the sheet follows the map: once the user drags or zooms it, the list is what is in view.
+  const follow = !isDesktop && moved && !!view && outcome?.kind === "list";
+  const list = useMemo(() => {
+    if (!follow || !view) return all;
+    const [[s, w], [n, e]] = view;
+    return all.filter((t) => typeof t.lat === "number" && typeof t.lng === "number" && t.lat >= s && t.lat <= n && t.lng >= w && t.lng <= e);
+  }, [all, follow, view]);
 
   const pins = useMemo<MapTrail[]>(() => {
     let base: MapTrail[] = [];
     if (outcome?.kind === "trail") base = outcome.onMap ? [outcome.trail] : [];
     else if (outcome?.kind === "which") base = outcome.candidates.map((c) => c.trail);
-    else if (outcome?.kind === "list") base = list;
+    else if (outcome?.kind === "list") base = all;
     if (suggestionsOnMap) base = [...base, ...suggestions.trails];
     const seen = new Set<MapTrail>();
     return base.filter((t) => {
@@ -48,7 +61,7 @@ export function useExploreTrails() {
       seen.add(t);
       return true;
     });
-  }, [outcome, list, suggestionsOnMap, suggestions.trails, trails]);
+  }, [outcome, all, suggestionsOnMap, suggestions.trails, trails]);
 
-  return { list, pins, fits, outcome, hiddenByFitness: matched.length - (fitnessOn ? list.length : matched.length) };
+  return { list, pins, fits, outcome, hiddenByFitness: matched.length - (fitnessOn ? all.length : matched.length), followsMap: follow };
 }

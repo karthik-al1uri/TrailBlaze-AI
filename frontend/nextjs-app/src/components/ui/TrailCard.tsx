@@ -9,19 +9,25 @@ const DIFFICULTY_STYLES: Record<string, { label: string; className: string }> = 
   hard: { label: "Hard", className: "bg-danger-subtle text-danger" },
 };
 
+/**
+ * Difficulty as a text label (always) on a colored chip. With "Ski-style difficulty" on (html[data-ski])
+ * a small circle, square or diamond sits before the label; the switch is CSS only, so there is no flash.
+ */
 export function DifficultyBadge({ difficulty }: { difficulty?: string }) {
-  const style = DIFFICULTY_STYLES[(difficulty ?? "").trim().toLowerCase()] ?? {
-    label: "Unrated",
-    className: "bg-surface-2 text-muted",
-  };
+  const key = (difficulty ?? "").trim().toLowerCase();
+  const known = key in DIFFICULTY_STYLES;
+  const style = DIFFICULTY_STYLES[key] ?? { label: "Unrated", className: "bg-surface-2 text-muted" };
   return (
     <span
       data-testid="difficulty-badge"
+      data-difficulty={known ? key : "unrated"}
       className={cn(
-        "inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-semibold",
+        "diff-badge inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-xs font-semibold",
+        known ? `d-${key}` : "d-unrated",
         style.className,
       )}
     >
+      <span aria-hidden="true" className="dshape" />
       {style.label}
     </span>
   );

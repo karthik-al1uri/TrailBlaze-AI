@@ -35,13 +35,13 @@ export default function SavedTab() {
         <ErrorState
           headingLevel={3}
           title={COPY.offlineTitle}
-          message={`${unresolved.length === 1 ? "1 saved trail" : `${unresolved.length} saved trails`} can't be shown right now. ${COPY.offlineHint}`}
+          message={`${unresolved.length === 1 ? "A saved trail" : "Some saved trails"} can't be shown right now. ${COPY.offlineHint}`}
           onRetry={retry}
         />
       )}
       {removed.length > 0 && (
         <p className="px-4 pt-1 text-sm text-muted">
-          {removed.length === 1 ? "1 saved trail is" : `${removed.length} saved trails are`} no longer in the trail database.
+          {removed.length === 1 ? "A saved trail is" : "Some saved trails are"} no longer in the trail database.
         </p>
       )}
       {loaded && rows.length === 0 && unresolved.length === 0 && removed.length === 0 && (
@@ -51,7 +51,7 @@ export default function SavedTab() {
         <>
           <div className="flex flex-wrap items-center justify-between gap-2 px-4">
             <p className="text-sm text-muted">
-              {full ? `You can compare up to ${MAX_COMPARE} trails.` : "Select 2 or 3 trails to compare."}
+              {full ? "That is the most trails you can compare at once." : "Select two or three trails to compare."}
             </p>
             {compare.length > 0 && (
               <Button variant="ghost" size="sm" onClick={clearCompare} data-testid="saved-compare-clear" className="shrink-0">
@@ -66,7 +66,7 @@ export default function SavedTab() {
               data-testid="saved-compare-button"
               className="shrink-0"
             >
-              Compare ({compare.length})
+              Compare
             </Button>
           </div>
           <ul className="space-y-2 px-3 py-2" data-testid="saved-list">

@@ -21,8 +21,9 @@ export default function SearchBox() {
       }}
       className="relative"
     >
-      <input
-        type="text"
+      {/* A two-line field: the whole placeholder stays readable on a 390px phone (it wraps instead of clipping). Enter searches. */}
+      <textarea
+        rows={2}
         enterKeyHint="search"
         autoComplete="off"
         autoCorrect="off"
@@ -31,10 +32,16 @@ export default function SearchBox() {
         aria-label="Search trails"
         data-testid="explore-search"
         value={text}
-        onChange={(e) => setText(e.target.value)}
-        className="h-12 w-full rounded-lg border border-border-strong bg-surface pl-4 pr-24 text-base text-text placeholder:text-muted"
+        onChange={(e) => setText(e.target.value.replace(/\n/g, " "))}
+        onKeyDown={(e) => {
+          if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing) {
+            e.preventDefault();
+            e.currentTarget.form?.requestSubmit();
+          }
+        }}
+        className={`block h-15 w-full resize-none rounded-lg border border-border-strong bg-surface pl-4 pr-24 text-base text-text placeholder:text-muted ${text ? "py-4" : "py-1"}`}
       />
-      <div className="absolute right-0 top-0 flex h-12 items-center">
+      <div className="absolute right-0 top-0 flex h-15 items-center">
         {text && (
           <button
             type="button"

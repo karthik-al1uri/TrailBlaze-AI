@@ -263,7 +263,7 @@ test.describe("app shell @ci", () => {
     await expect(button).toBeDisabled();
     await toggles.nth(1).check();
     await expect(button).toBeEnabled();
-    await expect(button).toContainText("(2)");
+    await expect(button).toHaveText("Compare"); // no number on the button
     await button.click();
     const cmp = page.getByTestId("trail-comparison");
     await expect(cmp).toBeVisible();
@@ -293,7 +293,7 @@ test.describe("app shell @ci", () => {
     await expect(toggle).toHaveAttribute("aria-pressed", "false");
     await toggle.click();
     await expect(toggle).toHaveAttribute("aria-pressed", "true");
-    await expect(page.getByTestId("fitness-hidden")).toContainText("trails hidden (above your fitness level)");
+    await expect(page.getByTestId("fitness-hidden")).toContainText("trails are hidden (above your fitness level)");
     await expect(flagged).toHaveCount(0);
     expect(JSON.parse((await page.evaluate(() => localStorage.getItem("trailblaze_fitness"))) as string)._filterOn).toBe(true);
     await toggle.click();

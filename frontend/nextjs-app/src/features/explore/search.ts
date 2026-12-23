@@ -155,7 +155,7 @@ export function showArea(trails: MapTrail[]): void {
     kind: "list",
     parsed: emptyParsed(),
     scope: "area",
-    title: `${trails.length.toLocaleString()} ${trails.length === 1 ? "trail" : "trails"} in this area`,
+    title: "Trails in this area",
     trails: [...trails].sort((a, b) => (b.trailblaze_score ?? -1) - (a.trailblaze_score ?? -1) || a.name.localeCompare(b.name)),
     focus: { type: "keep" },
   }, "");

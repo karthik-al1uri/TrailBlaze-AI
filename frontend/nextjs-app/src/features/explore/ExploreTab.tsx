@@ -204,7 +204,7 @@ function ResultList({ scroller, preRef }: { scroller: HTMLDivElement | null; pre
   return (
     <div ref={listRef}>
       {list.length > 0 && (
-        <ul aria-label="Trails" data-testid="trail-list" className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
+        <ul aria-label="Trails" data-testid="trail-list" data-total={list.length} className="relative w-full" style={{ height: virtualizer.getTotalSize() }}>
           {virtualizer.getVirtualItems().map((v) => {
             const t = list[v.index];
             if (!t) return null;
@@ -215,8 +215,6 @@ function ResultList({ scroller, preRef }: { scroller: HTMLDivElement | null; pre
                 key={v.key}
                 ref={virtualizer.measureElement}
                 data-index={v.index}
-                aria-posinset={v.index + 1}
-                aria-setsize={list.length}
                 className="absolute left-0 top-0 w-full px-3 pb-2"
                 style={{ transform: `translateY(${v.start - virtualizer.options.scrollMargin}px)` }}
               >
@@ -241,12 +239,6 @@ function ResultList({ scroller, preRef }: { scroller: HTMLDivElement | null; pre
   );
 }
 
-function CountLine(outcomeKind: string, n: number): string {
-  if (outcomeKind === "which") return `${n} trails share this name`;
-  if (outcomeKind === "none") return "No matches";
-  return `${n.toLocaleString()} ${n === 1 ? "trail" : "trails"}`;
-}
-
 export default function ExploreTab() {
   const trailsLoad = useAppStore((s) => s.trailsLoad);
   const trailCount = useAppStore((s) => s.trails.length);
@@ -260,7 +252,7 @@ export default function ExploreTab() {
   const hovered = useAppStore((s) => s.hoveredRef);
   const setHovered = useAppStore((s) => s.setHovered);
   const { isFavorite, toggle } = useFavorites();
-  const { list, hiddenByFitness } = useExploreTrails();
+  const { list, hiddenByFitness, followsMap } = useExploreTrails();
   const isDesktop = useIsDesktop();
   const sheetSnap = useAppStore((s) => s.sheetSnap);
 
@@ -279,13 +271,14 @@ export default function ExploreTab() {
     if (scroller) scroller.scrollTop = 0;
   }, [outcome, scroller]);
 
+  // Plain labels, never a number of trails.
   const count =
     outcome?.kind === "list"
-      ? CountLine("list", list.length)
+      ? "Trails in this area"
       : outcome?.kind === "which"
-        ? CountLine("which", outcome.candidates.length)
+        ? "Several trails share this name"
         : outcome?.kind === "trail"
-          ? "1 trail"
+          ? "Best match"
           : outcome?.kind === "none"
             ? "No matches"
             : "";
@@ -316,7 +309,7 @@ export default function ExploreTab() {
         <div ref={preRef}>
           {fitnessOn && outcome?.kind === "list" && hiddenByFitness > 0 && (
             <div className="flex items-center justify-between gap-2 px-4 py-2 text-sm text-muted">
-              <span data-testid="fitness-hidden">{hiddenByFitness.toLocaleString()} trails hidden (above your fitness level)</span>
+              <span data-testid="fitness-hidden">Some trails are hidden (above your fitness level)</span>
               <button type="button" onClick={() => updateFitness({ _filterOn: false })} className="min-h-11 shrink-0 font-semibold text-accent">
                 Show all
               </button>
@@ -358,8 +351,11 @@ export default function ExploreTab() {
 
           {outcome?.kind === "list" && (
             <>
-              <h3 data-testid="results-title" className="px-3 pt-2 text-base font-semibold text-text">{outcome.title}</h3>
-              {list.length === 0 && (
+              <h3 data-testid="results-title" className="px-3 pt-2 text-base font-semibold text-text">{followsMap ? "Trails in this area" : outcome.title}</h3>
+              {list.length === 0 && followsMap && (
+                <EmptyState title="No trails in view" text="Move or zoom out the map to see more." />
+              )}
+              {list.length === 0 && !followsMap && (
                 <EmptyState title="Nothing left to show" text="The fitness filter hides every trail in this result." action={<Button variant="secondary" onClick={() => updateFitness({ _filterOn: false })}>Show all</Button>} />
               )}
             </>
@@ -390,7 +386,7 @@ export default function ExploreTab() {
             <section aria-labelledby="which-h" className="px-3 py-2" data-testid="which-one">
               <h3 id="which-h" className="text-base font-semibold text-text">Which one?</h3>
               <p className="mt-0.5 text-sm text-muted">
-                {outcome.candidates.length} trails match “{outcome.name}”. Pick the one you mean.
+                Several trails match “{outcome.name}”. Pick the one you mean.
               </p>
               <ul className="mt-2 space-y-2">
                 {outcome.candidates.map(({ trail: t, area }) => {

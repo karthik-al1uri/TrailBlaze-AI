@@ -7,6 +7,7 @@ import { Button, Card, Skeleton } from "@/components/ui";
 import ReportProblem from "@/features/feedback/ReportProblem";
 import AppVersion from "@/features/shell/AppVersion";
 import AccountCard from "./AccountCard";
+import SkiStyleControl from "./SkiStyleControl";
 import ThemeControl from "./ThemeControl";
 
 const FitnessPanel = dynamic(() => import("./FitnessPanel"), {
@@ -27,9 +28,12 @@ export default function MeTab() {
         <FitnessPanel />
       </Card>
 
-      <Card>
-        <h3 className="mb-2 text-base font-semibold text-text">Theme</h3>
+      <Card data-testid="settings">
+        <h3 className="mb-3 text-base font-semibold text-text">Settings</h3>
+        <h4 className="mb-2 text-sm font-semibold text-muted">Theme</h4>
         <ThemeControl />
+        <h4 className="mb-1 mt-4 text-sm font-semibold text-muted">Map</h4>
+        <SkiStyleControl />
       </Card>
 
       <Card>

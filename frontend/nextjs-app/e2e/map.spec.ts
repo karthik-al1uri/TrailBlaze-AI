@@ -27,11 +27,11 @@ async function open(page: Page, path = "/") {
     await expect(page.getByTestId("explore-home")).toBeVisible({ timeout: 30_000 });
     await page.getByTestId("explore-search").fill("easy");
     await page.getByTestId("explore-search").press("Enter");
-    await expect(page.getByTestId("results-count")).toHaveText(/trails?$/, { timeout: 30_000 });
+    await expect(page.getByTestId("results-count")).toHaveText("Trails in this area", { timeout: 30_000 });
     if ((page.viewportSize()?.width ?? 1440) < 768) {
       await page.getByTestId("view-map").click();
       await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "peek");
-      await page.waitForTimeout(400); // the sheet slides for 200 ms
+      await page.waitForTimeout(500); // the sheet slides for 300 ms
     }
   }
   await expect(page.locator(".leaflet-marker-icon").first()).toBeAttached({ timeout: 30_000 });
@@ -513,12 +513,15 @@ test.describe("map accessibility @ci", () => {
     expect(markers).toBeGreaterThanOrEqual(3);
   });
 
-  test("the count pill says the pins are hidden when Trails is off", async ({ page }, testInfo) => {
+  test("the map says the pins are hidden when Trails is off, and says nothing (no count) when they are on", async ({ page }, testInfo) => {
     await open(page);
+    await expect(page.getByTestId("map-count")).toHaveCount(0);
     await toggleOverlay(page, isMobile(testInfo), "trails");
     await expect(page.getByTestId("map-count")).toHaveText("Trail pins hidden");
+    await expect.poll(() => markerCount(page)).toBe(0);
     await toggleOverlay(page, isMobile(testInfo), "trails");
-    await expect(page.getByTestId("map-count")).toContainText("trails on map");
+    await expect(page.getByTestId("map-count")).toHaveCount(0);
+    await expect.poll(() => markerCount(page)).toBeGreaterThan(0);
   });
 
   test("the Skip to map link moves focus to the map", async ({ page }) => {
@@ -582,7 +585,7 @@ test.describe("map accessibility @ci", () => {
   test("Enter on a focused cluster zooms in", async ({ page }) => {
     await open(page);
     await grabMap(page);
-    const cluster = page.locator('.leaflet-marker-icon.custom-cluster-icon[aria-label$=" trails"]').first();
+    const cluster = page.locator('.leaflet-marker-icon.pin-cluster:not(.is-stack)[aria-label="Trails in this area"]').first();
     await expect(cluster).toBeAttached();
     const before = await mapZoom(page);
     await cluster.focus();

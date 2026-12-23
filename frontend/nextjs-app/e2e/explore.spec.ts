@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./fixtures";
-import { BOULDER, expectSameCount, listCount, mapCount, miles, realTrails, searchAndWait, type ApiTrail } from "./helpers";
+import { BOULDER, expectSameCount, isMobile, listCount, mapCount, miles, realTrails, searchAndWait, settle, type ApiTrail } from "./helpers";
 import { stubTiles } from "./mocks";
 
 // Explore (Stage 3.5): the search-first home, the search outcomes, pins and preview cards.
@@ -43,7 +43,7 @@ async function setView(page: Page, lat: number, lng: number, zoom: number | "max
   // A search flies the map; let that animation end first or it would override this view.
   await page.waitForFunction(() => {
     const m = (window as unknown as { __map?: { _animatingZoom?: boolean; _panAnim?: { _inProgress?: boolean } } }).__map;
-    return !!m && !m._animatingZoom && !m._panAnim?._inProgress;
+    return !!m && !m._animatingZoom && !m._panAnim?._inProgress && !document.querySelector('[data-testid="trail-map"][data-moving]');
   });
   await page.waitForTimeout(500);
   await page.evaluate(
@@ -61,14 +61,8 @@ async function openExploreMore(page: Page) {
   if (!(await details.evaluate((el) => (el as HTMLDetailsElement).open))) await details.locator("summary").click();
 }
 
-/** Count of trail pins (not clusters) in the one cluster layer, whether or not they are in view. */
-const pinCount = (page: Page) =>
-  page.evaluate(() => {
-    const map = (window as unknown as { __map?: { _layers: Record<string, { _topClusterLevel?: unknown; getLayers(): unknown[] }> } }).__map;
-    if (!map) return -1;
-    const group = Object.values(map._layers).find((l) => l._topClusterLevel);
-    return group ? group.getLayers().length : 0;
-  });
+/** Trails the pin layer holds, in view or not (an invisible hook: the app never shows this number). */
+const pinCount = (page: Page) => mapCount(page);
 
 /** Request log for this app's own /api/* calls. */
 function trackApi(page: Page) {
@@ -110,7 +104,7 @@ test.describe("explore home", () => {
     await expect(page.getByTestId("region-card").first()).toBeVisible();
     await expect(page.getByRole("heading", { name: "Featured trails", level: 3 })).toBeVisible();
     await expect(page.getByTestId("featured").getByTestId("trail-card").first()).toBeVisible({ timeout: 20_000 });
-    // Home draws no pins: the map count says so.
+    // Home draws no pins: the map says so, in words.
     await expect(page.getByTestId("map-count")).toHaveText("Search to see trails on the map");
     await expect(page.locator(".custom-trail-icon")).toHaveCount(0);
     await expect(page.getByTestId("map-legend")).toHaveCount(0);
@@ -122,17 +116,15 @@ test.describe("explore home", () => {
     expect(api.count(/\/api\/geometry(\?|$)/)).toBe(0);
   });
 
-  test("@ci region cards match real data: each card's count is what opens", async ({ page }) => {
+  test("@ci region cards show a name and a blurb, never a number; one opens its trails, list and map in sync", async ({ page }) => {
     await open(page);
     const cards = page.getByTestId("region-card");
     expect(await cards.count()).toBeGreaterThanOrEqual(6);
+    for (const text of await cards.allTextContents()) expect(text).not.toMatch(/\d/);
     const target = cards.filter({ hasText: "Front Range" });
-    await expect(target).toContainText(/[\d,]+ trails/);
-    const shown = Number(((await target.textContent()) ?? "").match(/([\d,]+) trails/)?.[1].replace(/,/g, ""));
-    test.skip(shown === 0, "no trails in the Front Range box in this database");
     await target.click();
     await expect(page.getByTestId("results-title")).toHaveText("Trails in Front Range");
-    expect(await expectSameCount(page)).toBe(shown);
+    expect(await expectSameCount(page)).toBeGreaterThan(0);
   });
 
   test("no source label anywhere in the results: no OpenStreetMap, USFS, COTREX or NPS per trail", async ({ page }) => {
@@ -160,7 +152,6 @@ test.describe("explore search", () => {
     await expect(card.getByTestId("route-preview").or(card.getByTestId("route-preview-empty"))).toBeVisible();
     await expect(card.getByTestId("pin-card-view")).toBeVisible();
     // The map holds exactly one pin, and its route is drawn.
-    await expect(page.getByTestId("map-count")).toHaveText("1 trails on map");
     expect(await pinCount(page)).toBe(1);
     await expect(page.locator(".route-line").first()).toBeAttached({ timeout: 20_000 });
     // Suggestions load after the result and are not on the map.
@@ -283,7 +274,6 @@ test.describe("explore search", () => {
     expect(await page.getByTestId("spelling").count()).toBeLessThanOrEqual(3);
     // The result list and the map are empty: the cards below are only suggestions.
     await expect(page.getByTestId("trail-list")).toHaveCount(0);
-    await expect(page.getByTestId("map-count")).toHaveText("0 trails on map");
     expect(await pinCount(page)).toBe(0);
     await expect(page.getByRole("heading", { name: "Popular trails" })).toBeVisible({ timeout: 20_000 });
     // A spelling runs as a search.
@@ -327,7 +317,7 @@ test.describe("explore search", () => {
     await expect(page.getByTestId("no-match")).toBeVisible();
     await expect(page.getByTestId("no-match-message")).toContainText("Location is turned off");
     await expect(page.getByTestId("trail-list")).toHaveCount(0);
-    await expect(page.getByTestId("map-count")).toHaveText("0 trails on map");
+    expect(await pinCount(page)).toBe(0);
     await expect(page.getByTestId("suggestions")).toHaveCount(0);
   });
 
@@ -358,21 +348,23 @@ test.describe("explore search", () => {
 });
 
 test.describe("explore map", () => {
-  test("pins are colored by difficulty with a legend, and have accessible names", async ({ page }) => {
+  test("pins are colored by difficulty with a Difficulty chip, and have accessible names", async ({ page }, testInfo) => {
     await open(page);
     await grabMap(page);
     await searchAndWait(page, "easy");
-    await expect(page.getByTestId("map-legend")).toBeVisible();
-    for (const label of ["Easy", "Moderate", "Hard", "Unrated"]) await expect(page.getByTestId("map-legend")).toContainText(label);
+    // On a phone the list sheet covers the map: lower it to see the chip.
+    if (isMobile(testInfo)) await page.getByTestId("view-map").click();
+    await expect(page.getByTestId("legend-chip")).toHaveText("Difficulty");
+    await page.getByTestId("legend-chip").click();
+    for (const label of ["Easy", "Moderate", "Hard", "Unrated"]) await expect(page.getByTestId("legend-list")).toContainText(label);
     await expect(page.locator(".leaflet-marker-icon").first()).toBeAttached({ timeout: 20_000 });
     const unnamed = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>(".leaflet-marker-icon")]
         .filter((el) => !(el.getAttribute("aria-label") || el.title || "").trim()).length,
     );
     expect(unnamed).toBe(0);
-    // The one cluster layer holds exactly the list.
+    // The pin layer holds exactly the list.
     expect(await pinCount(page)).toBe(await listCount(page));
-    expect(await mapCount(page)).toBe(await listCount(page));
   });
 
   test("@ci tapping a pin opens its preview card; View trail opens the trail", async ({ page }, testInfo) => {
@@ -418,12 +410,12 @@ test.describe("explore map", () => {
     await setView(page, t.lat, t.lng, "max");
     const pin = pinFor(page, name);
     await expect(pin).toBeAttached({ timeout: 15_000 });
-    // Row -> pin: the hovered row's pin grows (34 px wide instead of 24).
+    // Row -> pin: the hovered row's pin grows and gets a ring.
     await row.hover();
     await expect(row).toHaveAttribute("data-highlighted", "true");
-    await expect(page.locator('.leaflet-marker-icon.custom-trail-icon svg[width="34"]')).toHaveCount(1);
+    await expect(page.locator(".pin.is-hot")).toHaveCount(1);
     await page.mouse.move(900, 20);
-    await expect(page.locator('.leaflet-marker-icon.custom-trail-icon svg[width="34"]')).toHaveCount(0);
+    await expect(page.locator(".pin.is-hot")).toHaveCount(0);
     // Pin -> row.
     await pin.dispatchEvent("mouseover");
     await expect(row).toHaveAttribute("data-highlighted", "true");
@@ -451,7 +443,7 @@ test.describe("explore map", () => {
     await expectSameCount(page);
   });
 
-  test("clicking a cluster at max zoom lists the trails of that spot", async ({ page }) => {
+  test("tapping a spot where several trails share one point lists those trails", async ({ page }) => {
     await open(page);
     await grabMap(page);
     await searchAndWait(page, "easy");
@@ -462,7 +454,7 @@ test.describe("explore map", () => {
     test.skip(!stack, "no two easy trails share a point in this database");
     const [lat, lng] = (stack as [string, number])[0].split(",").map(Number);
     await setView(page, lat, lng, "max");
-    const cluster = page.locator(".leaflet-marker-icon.custom-cluster-icon").first();
+    const cluster = page.locator(".leaflet-marker-icon.is-stack").first();
     await expect(cluster).toBeAttached({ timeout: 15_000 });
     await cluster.dispatchEvent("click");
     await expect(page.getByTestId("scope-chip")).toContainText("in this area");
@@ -488,7 +480,7 @@ test.describe("explore mobile", () => {
     await page.getByTestId("view-map").click();
     await expect(panel).toHaveAttribute("data-snap", "peek");
     await expect(page.getByTestId("view-map")).toHaveAttribute("aria-pressed", "true");
-    await page.waitForTimeout(400); // the sheet slides for 200 ms
+    await page.waitForTimeout(500); // the sheet slides for 300 ms
     // Search and count are inside the peek sheet; the way back to the list is a button on the map.
     const p = (await panel.boundingBox())!;
     for (const id of ["explore-search", "results-count"]) {
@@ -512,6 +504,7 @@ test.describe("explore mobile", () => {
     await searchAndWait(page, "Mesa Trail");
     const panel = page.getByTestId("app-panel");
     await expect(panel).toHaveAttribute("data-snap", "half");
+    await settle(page); // the card slides up for a moment
     const card = (await page.getByTestId("pin-card").boundingBox())!;
     const sheet = (await panel.boundingBox())!;
     expect(card.y + card.height).toBeLessThanOrEqual(sheet.y + 1);
@@ -519,6 +512,7 @@ test.describe("explore mobile", () => {
     await page.getByTestId("view-map").click();
     await expect(panel).toHaveAttribute("data-snap", "peek");
     await page.waitForTimeout(400);
+    await settle(page);
     const card2 = (await page.getByTestId("pin-card").boundingBox())!;
     const sheet2 = (await panel.boundingBox())!;
     expect(card2.y + card2.height).toBeLessThanOrEqual(sheet2.y + 1);

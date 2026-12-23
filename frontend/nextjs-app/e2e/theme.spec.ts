@@ -336,8 +336,9 @@ test.describe("motion", () => {
       expect(d.tab).toBeGreaterThanOrEqual(0.15);
       expect(d.tab).toBeLessThanOrEqual(0.25);
       if (isMobile(testInfo)) {
+        // The owner's motion range (150 to 700 ms) applies to the sheet, which now glides for about 300 ms.
         expect(d.sheet).toBeGreaterThanOrEqual(0.15);
-        expect(d.sheet).toBeLessThanOrEqual(0.25);
+        expect(d.sheet).toBeLessThanOrEqual(0.7);
       }
       await page.getByTestId("share-trail").click();
       await expect(page.getByTestId("toast")).toBeVisible();
