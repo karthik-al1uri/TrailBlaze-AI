@@ -13,6 +13,7 @@ from typing import Dict, Optional, Tuple
 
 import requests
 
+from ai.services.cache import TTLCache
 from ai.services.weather import COLORADO_LOCATIONS
 
 # Town-center coordinates: seeded from weather.COLORADO_LOCATIONS, extended with
@@ -74,7 +75,9 @@ _PLACE_RE = re.compile(
     r"([A-Z][\w'.-]*(?:\s+[A-Z][\w'.-]*){0,3})"
 )
 
-_cache: Dict[str, Optional[Tuple[float, float]]] = {}
+# Bounded (512 places) and expiring (24 h), so the process cannot grow without limit.
+_cache = TTLCache(maxsize=512, ttl=86400)
+_MISS = object()
 _lock = threading.Lock()
 _last_request = 0.0
 
@@ -106,8 +109,9 @@ def geocode(name: str) -> Optional[Tuple[float, float]]:
     if key in COLORADO_TOWNS:
         return COLORADO_TOWNS[key]
     with _lock:
-        if key in _cache:
-            return _cache[key]
+        cached = _cache.get(key, _MISS)
+        if cached is not _MISS:
+            return cached
         wait = 1.0 - (time.monotonic() - _last_request)
         if wait > 0:
             time.sleep(wait)
@@ -129,7 +133,7 @@ def geocode(name: str) -> Optional[Tuple[float, float]]:
                 result = (float(data[0]["lat"]), float(data[0]["lon"]))
         except Exception:
             result = None
-        _cache[key] = result
+        _cache.set(key, result)
         return result
 
 

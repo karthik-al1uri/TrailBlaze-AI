@@ -8,6 +8,7 @@ import { COPY } from "@/lib/copy";
 import AnswerFeedback from "@/features/ask/AnswerFeedback";
 import { AiGateCard, quotaLine, useAiAccess, useResetChatOnAccountChange } from "@/features/ask/AiGate";
 import { useChatSend } from "@/features/ask/useChat";
+import { useStreamStore } from "@/features/ask/streamStore";
 import { useAppStore, type ChatNotice } from "@/store/app";
 
 interface SpeechRecognitionLike {
@@ -80,6 +81,7 @@ export default function ChatPanel({ onPlanTrip }: ChatPanelProps) {
   const waking = useAppStore((s) => s.chatWaking);
   const notice = useAppStore((s) => s.chatNotice);
   const openTrailRef = useAppStore((s) => s.openTrailRef);
+  const streamText = useStreamStore((s) => s.text);
   const send = useChatSend();
   const gate = useAiAccess();
   useResetChatOnAccountChange();
@@ -91,8 +93,8 @@ export default function ChatPanel({ onPlanTrip }: ChatPanelProps) {
   const inputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, notice]);
+    messagesEndRef.current?.scrollIntoView({ behavior: streamText ? "auto" : "smooth" });
+  }, [messages, notice, streamText]);
 
   const handleSend = async () => {
     const query = input.trim();
@@ -199,8 +201,21 @@ export default function ChatPanel({ onPlanTrip }: ChatPanelProps) {
 
         {notice && !isLoading && <NoticeBar notice={notice} onRetry={() => void send(notice.query, notice.language, true)} />}
 
-        {isLoading && (
-          <div role="status" className="flex justify-start gap-2">
+        {isLoading && streamText && (
+          <div className="flex justify-start gap-2" data-testid="chat-streaming" aria-busy="true">
+            <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-sm bg-accent-subtle">
+              <Bot className="size-4 text-accent" aria-hidden="true" />
+            </div>
+            <div className="max-w-[85%] min-w-0 rounded-lg bg-surface-2 px-3 py-2 text-base text-text">
+              <div className="prose-chat">
+                <ReactMarkdown>{streamText}</ReactMarkdown>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {isLoading && !streamText && (
+          <div role="status" data-testid="chat-typing" className="flex justify-start gap-2">
             <div className="flex size-8 shrink-0 items-center justify-center rounded-sm bg-accent-subtle">
               <Bot className="size-4 text-accent" aria-hidden="true" />
             </div>

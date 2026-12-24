@@ -2,7 +2,9 @@
 
 import { useCallback } from "react";
 import { noteAiBlocked, noteAiCall } from "@/lib/auth";
-import { isWarmupPending, sendChat, warmupAssistant } from "@/lib/api";
+import { isWarmupPending, warmupAssistant } from "@/lib/api";
+import { CUT_OFF_COPY, streamChat } from "@/features/ask/streamChat";
+import { useStreamStore } from "@/features/ask/streamStore";
 import { useAppStore } from "@/store/app";
 
 /** Sends a chat message. All state lives in the store, so switching tabs keeps the conversation. */
@@ -20,8 +22,16 @@ export function useChatSend() {
         if (useAppStore.getState().chatLoading) useAppStore.getState().setChatLoading(true, false);
       });
     }
+    const stream = useStreamStore.getState();
+    stream.reset();
     try {
-      const result = await sendChat(query, useAppStore.getState().chatSessionId, language);
+      // The answer is shown as it is written (streamStore); only the finished answer joins the conversation.
+      const result = await streamChat(query, useAppStore.getState().chatSessionId, language, {
+        onSession: (id) => useAppStore.getState().setChatSession(id),
+        onStep: (step) => useStreamStore.getState().setStep(step),
+        onDelta: (text) => useStreamStore.getState().append(text),
+      });
+      useStreamStore.getState().reset(); // a partial answer is never kept
       const st = useAppStore.getState();
       if (result.status === "error") {
         if (result.kind === "forbidden" && result.reason === "ai_not_enabled") {
@@ -31,9 +41,11 @@ export function useChatSend() {
         if (result.kind === "rate_limited" && result.reason === "user_quota") noteAiBlocked("user_quota");
         // A failure is a system notice with Retry, never an assistant answer. Only a rate limit
         // carries the server's own words; everything else is fixed copy (apiFetch).
+        // The server spent the question unless it says it refunded it (a model call had run).
+        if (result.kind === "unavailable" && result.refunded === false) noteAiCall();
         st.setChatNotice({
           kind: result.kind,
-          message: result.message,
+          message: result.midStream && result.kind !== "rate_limited" ? CUT_OFF_COPY : result.message,
           query,
           language,
           retryAt: result.retryAfterS ? Date.now() + result.retryAfterS * 1000 : 0,
@@ -53,6 +65,7 @@ export function useChatSend() {
       });
       st.setHighlighted(res.trails_referenced || [], res.weather_context || undefined);
     } finally {
+      useStreamStore.getState().reset();
       useAppStore.getState().setChatLoading(false, false);
     }
   }, []);

@@ -18,7 +18,10 @@ class TrailBlazeState(TypedDict):
     chat_history: List[Dict[str, str]]
 
     # Routing decision: which agents should handle the query
-    route: Optional[str]  # "trail", "weather", "both"
+    route: Optional[str]  # "trail", "weather", "both", "national_park"
+
+    # How the route was chosen: "rule" (no model call) or "model"
+    route_method: Optional[str]
 
     # Retrieved trail documents from FAISS
     retrieved_docs: List[Document]

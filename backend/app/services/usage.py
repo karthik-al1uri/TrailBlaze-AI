@@ -37,16 +37,28 @@ def usage_from_openai(usage: Optional[dict], prompt_text: str, answer_text: str)
 
 async def log_usage(uid: Optional[str], route: str, model: str,
                     input_tokens: int, output_tokens: int,
-                    estimated: bool = False) -> None:
-    """Write one ai_usage doc; never raises."""
+                    estimated: bool = False, timings: Optional[dict] = None,
+                    outcome: Optional[str] = None, route_label: Optional[str] = None,
+                    cached: bool = False) -> None:
+    """Write one ai_usage doc; never raises.
+
+    `timings` (step name to milliseconds), `outcome` (ok, error, cancelled), the route
+    label and `cached` are numbers and labels only: never a prompt or an answer.
+    """
     try:
         now = datetime.now(timezone.utc)
         cost, known = cost_usd(model, input_tokens, output_tokens)
-        await get_db().ai_usage.insert_one({
+        doc = {
             "day": f"{now:%Y-%m-%d}", "created_at": now, "uid": uid,
             "route": route, "model": model,
             "input_tokens": input_tokens, "output_tokens": output_tokens,
             "estimated": bool(estimated or not known), "cost_usd": cost,
-        })
+        }
+        if timings:
+            doc["timings"] = {k: float(v) for k, v in timings.items()}
+            doc["outcome"] = outcome or "ok"
+            doc["route_label"] = route_label
+            doc["cached"] = bool(cached)
+        await get_db().ai_usage.insert_one(doc)
     except Exception as exc:
         logger.warning("ai_usage log failed: %s", type(exc).__name__)

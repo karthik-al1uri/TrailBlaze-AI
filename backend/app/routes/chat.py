@@ -4,6 +4,8 @@ Routes user queries through the live LangGraph pipeline with FAISS retrieval
 over real MongoDB trail data. Returns 503 when the assistant is unavailable.
 """
 
+import asyncio
+import json
 import logging
 import os
 from datetime import datetime, timezone
@@ -11,6 +13,7 @@ from datetime import datetime, timezone
 from bson import ObjectId
 from bson.errors import InvalidId
 from fastapi import APIRouter, Depends, Request
+from fastapi.responses import JSONResponse, StreamingResponse
 
 from backend.app.models.chat import (
     ChatFeedback, ChatRequest, ChatResponse, TrailReference)
@@ -19,7 +22,7 @@ from backend.app.database import get_db
 from backend.app.services.auth import require_ai_user, require_user
 from backend.app.services.errors import not_found
 from backend.app.services.rate_limit import (
-    feedback_rate_limit, llm_rate_limit, user_ai_quota)
+    feedback_rate_limit, llm_rate_limit, refund_quota, user_ai_quota)
 from backend.app.services.usage import log_usage
 from backend.app.services import ai_service
 from backend.app.services.unavailable import assistant_unavailable
@@ -38,19 +41,12 @@ async def _ensure_session(session_id, db, uid):
     return (await new_session(uid)).session_id
 
 
-@router.post("", response_model=ChatResponse, dependencies=[
-    Depends(require_ai_user),
-    Depends(llm_rate_limit("assistant")),
-    Depends(user_ai_quota),
-])
-async def chat(body: ChatRequest, request: Request,
-               user: dict = Depends(require_ai_user)):
+async def _begin(body: ChatRequest, request: Request, user: dict):
+    """Shared start of both chat routes: AI ready check, session, history.
+
+    Returns (session_id, chat_history) or a JSON 503 response. The check comes before
+    anything is saved so a 503 leaves no dangling user message.
     """
-    Process a user chat query through the live LangGraph pipeline.
-    Returns 503 (reason assistant_unavailable) if the AI service is not ready.
-    """
-    # Wait for the background warm-up (first chat after a cold start). Check
-    # before saving anything so a 503 leaves no dangling user message.
     if not await ai_service.ensure_ai_ready() or ai_service._compiled_graph is None:
         return await assistant_unavailable(request)
 
@@ -71,40 +67,176 @@ async def chat(body: ChatRequest, request: Request,
     # Exclude the current user message (already saved above) — it's the last one
     if chat_history and chat_history[-1].get("role") == "user":
         chat_history = chat_history[:-1]
+    return session_id, chat_history
 
+
+async def _complete(result: dict, session_id: str, user: dict) -> ChatResponse:
+    """Save the finished answer, log usage and timings, build the response."""
+    trail_refs = ai_service.extract_trail_references(result)
+    quality = ai_service.run_quality_checks(result)
+    answer = result.get("answer", "")
+    route = result.get("route", "trail")
+    message_id = await save_message(session_id, "assistant", answer)
+    calls = result.get("llm_usage") or []
+    cached = bool(result.get("cached"))
+    await log_usage(
+        user["uid"], "chat",
+        os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"),
+        sum(c["input_tokens"] for c in calls),
+        sum(c["output_tokens"] for c in calls),
+        estimated=any(c["estimated"] for c in calls) or (not calls and not cached),
+        timings=result.get("timings"), outcome="ok", route_label=route, cached=cached)
+    return ChatResponse(
+        answer=answer,
+        route=route,
+        trails_referenced=[TrailReference(**ref) for ref in trail_refs],
+        weather_context=result.get("weather_context", None),
+        session_id=session_id,
+        quality_check=quality,
+        message_id=message_id,
+    )
+
+
+async def _settle_failure(request: Request, user: dict, exc: BaseException,
+                          outcome: str) -> bool:
+    """After a failed or broken answer: log what was spent, refund when nothing was.
+
+    Nothing spent means no model call finished and the answer model wrote no text. Returns
+    True when the quota was refunded. Nothing partial is ever saved as an answer.
+    """
+    usage = getattr(exc, "llm_usage", None) or []
+    spent = bool(usage) or bool(getattr(exc, "llm_output", False))
+    if spent:
+        await log_usage(
+            user["uid"], "chat", os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"),
+            sum(c["input_tokens"] for c in usage), sum(c["output_tokens"] for c in usage),
+            estimated=True, timings=getattr(exc, "timings", None) or {"total": 0.0},
+            outcome=outcome)
+    else:
+        await refund_quota(request)
+    return not spent
+
+
+_background: set = set()
+
+
+def _detach(coro) -> None:
+    """Run cleanup that must finish even when the request task is being cancelled."""
+    task = asyncio.get_running_loop().create_task(coro)
+    _background.add(task)
+    task.add_done_callback(_background.discard)
+
+
+_GUARDS = [
+    Depends(require_ai_user),
+    Depends(llm_rate_limit("assistant")),
+    Depends(user_ai_quota),
+]
+
+
+@router.post("", response_model=ChatResponse, dependencies=_GUARDS)
+async def chat(body: ChatRequest, request: Request,
+               user: dict = Depends(require_ai_user)):
+    """
+    Process a user chat query through the live LangGraph pipeline (whole answer at once).
+    A caller that sends `Accept: text/event-stream` gets the streamed form (see /stream).
+    Returns 503 (reason assistant_unavailable) if the AI service is not ready.
+    """
+    started = await _begin(body, request, user)
+    if isinstance(started, JSONResponse):
+        return started
+    session_id, chat_history = started
+    if "text/event-stream" in request.headers.get("accept", ""):
+        return _stream_response(body, request, user, session_id, chat_history)
     try:
         result = await ai_service.run_query(body.query, chat_history=chat_history, language=body.language or "en")
-        trail_refs = ai_service.extract_trail_references(result)
-        quality = ai_service.run_quality_checks(result)
-
-        answer = result.get("answer", "")
-        route = result.get("route", "trail")
-
-        message_id = await save_message(session_id, "assistant", answer)
-
-        calls = result.get("llm_usage") or []
-        await log_usage(
-            user["uid"], "chat",
-            os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"),
-            sum(c["input_tokens"] for c in calls),
-            sum(c["output_tokens"] for c in calls),
-            estimated=any(c["estimated"] for c in calls) or not calls)
-
-        return ChatResponse(
-            answer=answer,
-            route=route,
-            trails_referenced=[
-                TrailReference(**ref) for ref in trail_refs
-            ],
-            weather_context=result.get("weather_context", None),
-            session_id=session_id,
-            quality_check=quality,
-            message_id=message_id,
-        )
+        return await _complete(result, session_id, user)
     except Exception as e:
         # Log the type only; no stack trace to the client.
         logger.error("LangGraph pipeline error: %s", type(e).__name__, exc_info=True)
-        return await assistant_unavailable(request, llm_called=True)
+        # Refund unless a model call had already finished before the failure.
+        return await assistant_unavailable(request, llm_called=bool(getattr(e, "llm_usage", None)))
+
+
+def sse(event: str, data: dict) -> str:
+    return f"event: {event}\ndata: {json.dumps(data, separators=(',', ':'))}\n\n"
+
+
+async def stream_events(body: ChatRequest, request: Request, user: dict,
+                        session_id: str, chat_history: list):
+    """The SSE body: meta, status, delta..., then done (or error). Saves only on completion."""
+    done = False
+    progress: dict = {}
+    try:
+        yield sse("meta", {"session_id": session_id})
+        async for ev in ai_service.run_query_stream(
+                body.query, chat_history=chat_history, language=body.language or "en",
+                progress=progress):
+            if ev["type"] == "status":
+                yield sse("status", {"step": ev["step"]})
+            elif ev["type"] == "delta":
+                yield sse("delta", {"text": ev["text"]})
+            elif ev["type"] == "final":
+                try:
+                    response = await _complete(ev["result"], session_id, user)
+                except Exception as save_exc:
+                    # The model already produced the answer: that cost is spent, no refund.
+                    save_exc.llm_output = True  # type: ignore[attr-defined]
+                    raise
+                done = True
+                yield sse("done", response.model_dump())
+    except Exception as exc:
+        # A broken stream: the answer was never saved. Tell the client honestly.
+        logger.error("Chat stream error: %s", type(exc).__name__, exc_info=True)
+        if not done:
+            request.state.stream_settled = True
+            refunded = await _settle_failure(request, user, exc, "error")
+            yield sse("error", {"reason": "assistant_unavailable", "refunded": refunded})
+    finally:
+        if not done and not _settled(request):
+            # The client went away mid-stream (cancelled). Settle in a detached task:
+            # this one is being cancelled and its awaits would be cancelled too.
+            request.state.stream_settled = True
+            _detach(_settle_failure(request, user, _Cancelled(progress), "cancelled"))
+
+
+class _Cancelled(Exception):
+    """The client left mid-stream: carries what the worker had spent by then."""
+
+    def __init__(self, progress: dict) -> None:
+        super().__init__("cancelled")
+        # Finished model calls (token counts unknown, so zeros) and whether text was written.
+        self.llm_usage = [{"input_tokens": 0, "output_tokens": 0, "estimated": True}
+                          for _ in range(int(progress.get("llm_calls", 0)))]
+        self.llm_output = bool(progress.get("llm_output"))
+
+
+def _settled(request: Request) -> bool:
+    """True once an error event already settled quota (it clears request.state.quota)."""
+    return getattr(request.state, "stream_settled", False)
+
+
+def _stream_response(body, request, user, session_id, chat_history) -> StreamingResponse:
+    return StreamingResponse(
+        stream_events(body, request, user, session_id, chat_history),
+        media_type="text/event-stream",
+        # no-transform keeps proxies (Next's rewrite, gzip) from buffering the stream.
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+
+
+@router.post("/stream", dependencies=_GUARDS)
+async def chat_stream(body: ChatRequest, request: Request,
+                      user: dict = Depends(require_ai_user)):
+    """
+    Same as POST /api/chat, but the answer is streamed as server-sent events:
+    meta, status, delta (text as it is written), then done (the full ChatResponse) or
+    error. Errors before the stream starts are the usual JSON 429/403/503.
+    """
+    started = await _begin(body, request, user)
+    if isinstance(started, JSONResponse):
+        return started
+    session_id, chat_history = started
+    return _stream_response(body, request, user, session_id, chat_history)
 
 
 @router.post("/feedback", dependencies=[Depends(feedback_rate_limit())])
