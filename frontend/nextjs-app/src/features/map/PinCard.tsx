@@ -17,7 +17,8 @@ const ABOVE_SHEET: Record<string, string> = {
 
 /**
  * The preview card over the map: name, length, difficulty, score, the route drawn small, and
- * "View trail". Opens when a pin is tapped (or a specific trail was searched); the route is drawn
+ * "View trail". On a phone it is compact (the score ring takes the thumbnail's place): the card and the sheet take most of
+ * the screen, and the route has to stay readable in what is left. Opens when a pin is tapped (or a specific trail was searched); the route is drawn
  * on the map at the same time.
  */
 export default function PinCard() {
@@ -78,16 +79,24 @@ export default function PinCard() {
         <X className="size-5" aria-hidden="true" />
       </button>
       <div className="flex gap-3">
-        <div className="w-28 shrink-0">
-          <RoutePreview preview={id ? preview(id) : { state: "none" }} name={trail.name} className="h-24 w-full" />
-        </div>
+        {isDesktop ? (
+          <div className="w-28 shrink-0">
+            <RoutePreview preview={id ? preview(id) : { state: "none" }} name={trail.name} className="h-24 w-full" />
+          </div>
+        ) : (
+          typeof trail.trailblaze_score === "number" && (
+            <div className="shrink-0 self-center">
+              <ScoreRing score={trail.trailblaze_score} size={44} />
+            </div>
+          )
+        )}
         <div className="min-w-0 flex-1 pr-8">
           <h2 data-testid="pin-card-title" className="line-clamp-2 text-base font-semibold">{trail.name}</h2>
           <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-1">
             <DifficultyBadge difficulty={trail.difficulty} />
             {meta.length > 0 && <span className="text-sm text-muted">{meta.join(" · ")}</span>}
           </div>
-          {typeof trail.trailblaze_score === "number" && (
+          {isDesktop && typeof trail.trailblaze_score === "number" && (
             <div className="mt-1 flex items-center gap-2">
               <ScoreRing score={trail.trailblaze_score} size={40} />
               <span className="text-xs text-muted">TrailBlaze score</span>
@@ -95,7 +104,7 @@ export default function PinCard() {
           )}
         </div>
       </div>
-      <Button onClick={() => selectTrail(trail)} data-testid="pin-card-view" className="mt-3 w-full">
+      <Button onClick={() => selectTrail(trail)} data-testid="pin-card-view" className="mt-3 w-full max-md:mt-2">
         View trail
       </Button>
     </aside>

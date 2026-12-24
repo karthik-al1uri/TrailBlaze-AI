@@ -43,10 +43,16 @@ test.describe("distance labels @ci", () => {
   });
 });
 
-/** Union of the route lines' boxes, in viewport pixels. */
+/**
+ * Union of the selected trail's route lines' boxes, in viewport pixels. A trail drawn in two pieces
+ * far apart frames its main piece, so a piece entirely off screen is not counted.
+ */
 async function routeBox(page: Page) {
   return page.evaluate(() => {
-    const els = [...document.querySelectorAll("path.route-line")];
+    const els = [...document.querySelectorAll("path.route-selected")].filter((e) => {
+      const x = e.getBoundingClientRect();
+      return x.right > 0 && x.left < innerWidth && x.bottom > 0 && x.top < innerHeight;
+    });
     if (!els.length) return null;
     let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
     for (const e of els) {

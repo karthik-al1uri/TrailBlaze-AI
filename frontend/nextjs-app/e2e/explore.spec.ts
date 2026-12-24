@@ -136,7 +136,7 @@ test.describe("explore home", () => {
 });
 
 test.describe("explore search", () => {
-  test("@ci a specific trail (typo allowed): only that trail on the map, its card open, suggestions apart", async ({ page }) => {
+  test("@ci a specific trail (typo allowed): only that trail on the map, its card open, suggestions apart", async ({ page }, testInfo) => {
     await open(page);
     await grabMap(page);
     await searchAndWait(page, "Mesa Trial");
@@ -149,7 +149,10 @@ test.describe("explore search", () => {
     await expect(card.getByTestId("difficulty-badge")).toHaveText("Easy");
     await expect(card).toContainText("0.7 mi");
     await expect(card.getByTestId("score-ring")).toBeVisible();
-    await expect(card.getByTestId("route-preview").or(card.getByTestId("route-preview-empty"))).toBeVisible();
+    // The little route picture is on the desktop card only: on a phone the card is compact so the real route stays readable above the sheet.
+    if (testInfo.project.name !== "mobile") {
+      await expect(card.getByTestId("route-preview").or(card.getByTestId("route-preview-empty"))).toBeVisible();
+    }
     await expect(card.getByTestId("pin-card-view")).toBeVisible();
     // The map holds exactly one pin, and its route is drawn.
     expect(await pinCount(page)).toBe(1);
@@ -281,22 +284,27 @@ test.describe("explore search", () => {
     await expect.poll(seen, { message: "the map shows pins for the filtered list", timeout: 10_000 }).toBeGreaterThan(0);
   });
 
-  test("@ci a specific trail: its whole route is framed in the part of the map the panel, sheet and card leave free", async ({ page }) => {
+  test("@ci a specific trail: its route is readable and clear of the panel, sheet, card and controls", async ({ page }) => {
     await open(page);
     await searchAndWait(page, "mesa trial");
     await expect(page.getByTestId("pin-card")).toBeVisible();
-    const lines = page.locator(".leaflet-overlay-pane path.route-line");
+    // Only the selected trail's route (class route-selected), not the neighbouring trails' lines.
+    const lines = page.locator(".leaflet-overlay-pane path.route-selected");
     await expect.poll(() => lines.count(), { timeout: 20_000 }).toBeGreaterThan(0);
     await page.waitForTimeout(1500); // the fit, the sheet and the card have settled
     await expect(page.locator('[data-testid="trail-map"][data-moving]')).toHaveCount(0);
     const covers = await Promise.all(["app-panel", "pin-card"].map(async (id) => (await page.getByTestId(id).boundingBox())!));
     const vp = page.viewportSize()!;
-    const boxes = await lines.evaluateAll((els) =>
-      els.map((e) => {
-        const r = e.getBoundingClientRect();
-        return { x: r.x, y: r.y, right: r.right, bottom: r.bottom };
-      }),
-    );
+    // A trail drawn in two far-apart pieces frames its main piece: the pieces on screen are the framed route.
+    const boxes = (
+      await lines.evaluateAll((els) =>
+        els.map((e) => {
+          const r = e.getBoundingClientRect();
+          return { x: r.x, y: r.y, right: r.right, bottom: r.bottom };
+        }),
+      )
+    ).filter((b) => b.right > 0 && b.x < vp.width && b.bottom > 0 && b.y < vp.height);
+    expect(boxes.length).toBeGreaterThan(0);
     const route = {
       x: Math.min(...boxes.map((b) => b.x)),
       y: Math.min(...boxes.map((b) => b.y)),
@@ -307,9 +315,18 @@ test.describe("explore search", () => {
     expect(route.y).toBeGreaterThanOrEqual(0);
     expect(route.right).toBeLessThanOrEqual(vp.width);
     expect(route.bottom).toBeLessThanOrEqual(vp.height);
+    const larger = Math.max(route.right - route.x, route.bottom - route.y);
+    expect(larger, `the route is ${Math.round(larger)} px across: too small to read`).toBeGreaterThanOrEqual(100);
     for (const c of covers) {
       const overlaps = route.x < c.x + c.width && route.right > c.x && route.y < c.y + c.height && route.bottom > c.y;
       expect(overlaps, `the route ${JSON.stringify(route)} is under a panel or card at ${JSON.stringify(c)}`).toBe(false);
+    }
+    // Not under the map controls (layers and zoom buttons, top right) or the attribution strip.
+    for (const sel of [".trail-map-controls", ".leaflet-control-zoom"]) {
+      const c = await page.locator(sel).first().boundingBox();
+      if (!c) continue;
+      const overlaps = route.x < c.x + c.width && route.right > c.x && route.y < c.y + c.height && route.bottom > c.y;
+      expect(overlaps, `the route ${JSON.stringify(route)} is under ${sel} at ${JSON.stringify(c)}`).toBe(false);
     }
   });
 
@@ -599,6 +616,10 @@ test.describe("explore list", () => {
     await page.locator("#results").evaluate((el) => {
       el.scrollTop = 0;
     });
+    // The virtualizer re-renders a moment after the scroll: wait for row 0 so focus does not start on a stale row.
+    await expect
+      .poll(() => page.evaluate(() => Math.min(...[...document.querySelectorAll("#results li[data-index]")].map((li) => Number(li.getAttribute("data-index"))))))
+      .toBe(0);
     await cards.first().getByRole("button").first().focus();
     for (let i = 0; i < 60; i++) {
       await page.keyboard.press("Tab");

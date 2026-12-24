@@ -73,16 +73,64 @@ const ABOVE_SHEET: Record<string, string> = {
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 
 /** Fly (about 700 ms, eased) so that `bounds` fills the part of the map the panel leaves free; no animation under reduced motion. */
-function flyToFit(m: L.Map, bounds: L.LatLngBounds, tl: [number, number], br: [number, number], maxZoom: number, duration = 0.7) {
-  const size = m.getSize();
-  const free = L.point(size.x - tl[0] - br[0], size.y - tl[1] - br[1]);
-  const zoom = Math.min(maxZoom, Math.max(m.getMinZoom(), m.getBoundsZoom(bounds, false, L.point(size.x - free.x, size.y - free.y))));
+function flyToFit(m: L.Map, bounds: L.LatLngBounds, tl: [number, number], br: [number, number], maxZoom: number, duration = 0.7, snap = 1) {
+  // Leaflet rounds a zoom to options.zoomSnap, in getBoundsZoom and again in flyTo/setView: a finer
+  // snap for this one move lets a route fill a small free area instead of stopping up to a zoom level short.
+  const keep = m.options.zoomSnap;
+  m.options.zoomSnap = snap;
+  try {
+    flyToFitSnapped(m, bounds, tl, br, maxZoom, duration);
+  } finally {
+    m.options.zoomSnap = keep;
+  }
+}
+
+function flyToFitSnapped(m: L.Map, bounds: L.LatLngBounds, tl: [number, number], br: [number, number], maxZoom: number, duration: number) {
+  const zoom = fitZoom(m, bounds, tl, br, maxZoom);
   const sw = m.project(bounds.getSouthWest(), zoom);
   const ne = m.project(bounds.getNorthEast(), zoom);
   const offset = L.point((br[0] - tl[0]) / 2, (br[1] - tl[1]) / 2);
   const center = m.unproject(sw.add(ne).divideBy(2).add(offset), zoom);
   if (reducedMotion()) m.setView(center, zoom, { animate: false });
   else m.flyTo(center, zoom, { duration, easeLinearity: 0.25 });
+}
+
+/** The zoom at which `bounds` fills the free part of the map (padding tl and br), at most `maxZoom`. */
+function fitZoom(m: L.Map, bounds: L.LatLngBounds, tl: [number, number], br: [number, number], maxZoom: number) {
+  return Math.min(maxZoom, Math.max(m.getMinZoom(), m.getBoundsZoom(bounds, false, L.point(tl[0] + br[0], tl[1] + br[1]))));
+}
+
+/** A route that is smaller than this (px, longer side) on screen is not readable. */
+const MIN_ROUTE_PX = 120;
+
+/**
+ * Group the pieces of a route whose bounds are within about 400 m of each other: a trail drawn as
+ * many short segments is one cluster, while two stretches kilometres apart are two.
+ */
+function clusterPaths(paths: [number, number][][]): L.LatLngBounds[] {
+  const gap = 0.004; // degrees, about 400 m
+  const grow = (b: L.LatLngBounds) =>
+    L.latLngBounds([b.getSouth() - gap, b.getWest() - gap], [b.getNorth() + gap, b.getEast() + gap]);
+  const out = paths.map((p) => L.latLngBounds(p));
+  for (let merged = true; merged; ) {
+    merged = false;
+    for (let i = 0; i < out.length && !merged; i++) {
+      for (let j = i + 1; j < out.length && !merged; j++) {
+        if (grow(out[i]).intersects(out[j])) {
+          out[i] = L.latLngBounds(out[i].getSouthWest(), out[i].getNorthEast()).extend(out[j]);
+          out.splice(j, 1);
+          merged = true;
+        }
+      }
+    }
+  }
+  return out;
+}
+
+/** Bigger of the two sides of `bounds` on screen at `zoom`. */
+function screenExtent(m: L.Map, bounds: L.LatLngBounds, zoom: number) {
+  const d = m.project(bounds.getNorthEast(), zoom).subtract(m.project(bounds.getSouthWest(), zoom));
+  return Math.max(Math.abs(d.x), Math.abs(d.y));
 }
 
 /**
@@ -149,11 +197,24 @@ function keepFocusVisible(m: L.Map, icon: HTMLElement) {
 // Leaflet's own focus pan ignores the panel and the controls; keepFocusVisible replaces it.
 (L.Marker.prototype as unknown as { _panOnFocus: () => void })._panOnFocus = () => {};
 
-function fitClearOfPanel(m: L.Map, bounds: L.LatLngBounds) {
+function fitClearOfPanel(m: L.Map, bounds: L.LatLngBounds, pieces: L.LatLngBounds[] = []) {
   const { left, bottom } = panelInsets(m);
   // On a phone the attribution and layers button sit across the top of the map: leave room for them.
-  const top = window.innerWidth >= 768 ? 48 : 80;
-  flyToFit(m, bounds, [left + 32, top], [32, bottom + 32], 15, 0.7);
+  const phone = window.innerWidth < 768;
+  const top = phone ? 64 : 48;
+  const tl: [number, number] = [left + 32, top];
+  // The card clearance in panelInsets already has a 16 px margin; on a phone every pixel counts.
+  const br: [number, number] = [32, bottom + (phone ? 16 : 32)];
+  // A trail made of pieces far apart (the Mesa Trail has two) fits only at a low zoom, where every
+  // piece is a speck. When even the biggest piece would be under half of MIN_ROUTE_PX on screen, frame
+  // that piece instead of the whole trail.
+  let target = bounds;
+  if (pieces.length > 1) {
+    const zoom = Math.floor(fitZoom(m, bounds, tl, br, 15));
+    const main = pieces.reduce((a, c) => (screenExtent(m, c, zoom) > screenExtent(m, a, zoom) ? c : a));
+    if (screenExtent(m, main, zoom) < MIN_ROUTE_PX / 2) target = main;
+  }
+  flyToFit(m, target, tl, br, 15, 0.7, phone ? 0.25 : 1);
 }
 
 interface TrailMapProps {
@@ -242,6 +303,8 @@ export default function TrailMap({
   });
   /** Bounds of the route currently drawn (all segments), for refits. */
   const routeBoundsRef = useRef<L.LatLngBounds | null>(null);
+  /** Bounds of each separate piece of the route (to frame the main piece when the pieces are far apart). */
+  const routePiecesRef = useRef<L.LatLngBounds[]>([]);
   /** The user dragged, zoomed or tapped the map since the route was drawn: no automatic refit then. */
   const userMovedRef = useRef(false);
   const refitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -635,7 +698,7 @@ export default function TrailMap({
         pathLatLngs.forEach((latlngs) => {
           const outline = L.polyline(latlngs, { color: token("--color-surface", "#ffffff"), weight: 8, opacity: 0.6, className: "route-halo" }).addTo(m);
           const line = L.polyline(latlngs, {
-            color, weight: 4, opacity: 0.95, className: routeClass("line", routeTrail.difficulty),
+            color, weight: 4, opacity: 0.95, className: `${routeClass("line", routeTrail.difficulty)} route-selected`,
             lineCap: "round", lineJoin: "round",
           }).addTo(m);
           routeLayersRef.current.push(outline, line);
@@ -679,12 +742,13 @@ export default function TrailMap({
         // Fit bounds to all paths, clear of the panel or sheet
         const bounds = L.latLngBounds(pathLatLngs.flat());
         routeBoundsRef.current = bounds;
-        fitClearOfPanel(m, bounds);
+        routePiecesRef.current = clusterPaths(pathLatLngs);
+        fitClearOfPanel(m, bounds, routePiecesRef.current);
         // Safety net: once the sheet has finished moving, fit again unless the user has moved the map.
         userMovedRef.current = false;
         if (refitTimerRef.current) clearTimeout(refitTimerRef.current);
         refitTimerRef.current = setTimeout(() => {
-          if (!userMovedRef.current && routeBoundsRef.current === bounds) fitClearOfPanel(m, bounds);
+          if (!userMovedRef.current && routeBoundsRef.current === bounds) fitClearOfPanel(m, bounds, routePiecesRef.current);
         }, 260);
 
         // Trailheads
@@ -714,7 +778,7 @@ export default function TrailMap({
     const t = setTimeout(() => {
       const m = mapRef.current;
       const b = routeBoundsRef.current;
-      if (m && b) fitClearOfPanel(m, b);
+      if (m && b) fitClearOfPanel(m, b, routePiecesRef.current);
     }, 300);
     return () => clearTimeout(t);
   }, [routeFitNonce]);
