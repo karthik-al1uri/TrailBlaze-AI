@@ -260,7 +260,7 @@ async def _store(db, trail_id: str, doc: dict) -> None:
 
 def _public(doc: dict) -> dict:
     paths = doc.get("paths") or []
-    return {
+    out = {
         "trail_id": doc["trail_id"],
         "name": doc.get("name") or "",
         "source": doc.get("source"),
@@ -269,6 +269,41 @@ def _public(doc: dict) -> dict:
         "elevation_profile": doc.get("elevation_profile") or [],
         "trailheads": doc.get("trailheads") or [],
     }
+    out.update(doc.get("_quality") or {})
+    return out
+
+
+async def _apply_quality(db, doc: dict) -> None:
+    """Overlay the Stage 4.5a batch results (stitched route, elevation profile, flags) on a doc.
+
+    Reads trail_routes, trail_profiles and trail_metrics (written by data_engineering.quality.run);
+    a trail without them is left exactly as stored. Nothing is fetched or written here.
+    """
+    tid = doc["trail_id"]
+    route, prof, m = await asyncio.gather(
+        db.trail_routes.find_one({"trail_id": tid}, {"_id": 0}),
+        db.trail_profiles.find_one({"trail_id": tid}, {"_id": 0, "points": 1}),
+        db.trail_metrics.find_one({"trail_id": tid}, {"_id": 0}),
+    )
+    q: dict = {}
+    if route and route.get("paths"):
+        doc["paths"] = route["paths"]
+        q.update(start=route.get("start"), end=route.get("end"),
+                 length_mi=route.get("length_mi"), fragments_dropped=route.get("fragments_dropped", 0))
+    if m:
+        hidden = list(m.get("hidden_fields") or [])
+        q.update(low_confidence=bool(m.get("low_confidence")),
+                 low_confidence_reasons=list(m.get("low_confidence_reasons") or []),
+                 hidden_fields=hidden, exclude_from_map=bool(m.get("exclude_from_map")),
+                 elevation_gain_ft=None if "elevation" in hidden else m.get("elevation_gain_ft"))
+        if "length" in hidden:
+            q["length_mi"] = None
+        if "elevation" in hidden:
+            doc["elevation_profile"], doc["elevation_complete"] = [], True
+    if prof and prof.get("points") and "elevation" not in (m or {}).get("hidden_fields", []):
+        doc["elevation_profile"], doc["elevation_complete"] = prof["points"], True
+    if q:
+        doc["_quality"] = q
 
 
 async def _elevation_or_none(client: httpx.AsyncClient, paths, trail_id: str) -> Optional[List[dict]]:
@@ -370,6 +405,7 @@ async def get_trail_geometry(db, trail: dict, client: httpx.AsyncClient) -> Opti
 
     doc.setdefault("source", source)
     doc.setdefault("name", trail.get("name"))
+    await _apply_quality(db, doc)  # batch route, profile and flags (no network)
     await _fill_derived(db, client, doc, now)
     return _public(doc)
 

@@ -1,12 +1,17 @@
 """
-AI Trail Narrator — generates a personalized 2-3 sentence hike preview
-using GPT-4o-mini based on current weather, season, and trail characteristics.
+AI Trail Narrator: a 2-3 sentence "Trail summary" from GPT-4o-mini.
+
+The prompt gets the trail's difficulty, length (the mapped length when the data-quality batch has one),
+elevation gain and the live weather, and must not contradict them (an Easy 0.2 mi trail is never
+"challenging"). Each summary is cached per trail_id for 3 hours (the weather window) in the
+`narrate_cache` collection (TTL index on `created_at`, created on first use), shared by all users.
 """
 
 import os
 import logging
 from pathlib import Path
-from datetime import datetime, timezone
+import re
+from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Request
@@ -39,6 +44,119 @@ class NarrateRequest(BaseModel):
 
 class NarrateResponse(BaseModel):
     narrative: str
+    summary: Optional[str] = None  # same text as `narrative`
+    cached: bool = False
+    cached_at: Optional[str] = None  # ISO UTC time the text was generated
+
+
+CACHE_COLLECTION = "narrate_cache"
+CACHE_TTL_SECONDS = 3 * 3600
+_indexed_dbs: set = set()
+
+# Words that contradict an easy or short trail; checked against the generated text.
+_HARSH = re.compile(r"\b(challenging|strenuous|grueling|gruelling|demanding|arduous|punishing|"
+                    r"difficult|brutal|rigorous|taxing)\b", re.I)
+_EASY_MAX_MILES = 1.0
+
+
+async def _ensure_cache_index(db) -> None:
+    """TTL index so entries disappear 3 hours after `created_at` (idempotent, once per database)."""
+    if db.name in _indexed_dbs:
+        return
+    await db[CACHE_COLLECTION].create_index(
+        "created_at", expireAfterSeconds=CACHE_TTL_SECONDS, name="narrate_cache_ttl")
+    _indexed_dbs.add(db.name)
+
+
+def _iso(dt: datetime) -> str:
+    if dt.tzinfo is None:
+        dt = dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+async def trail_facts(db, req: NarrateRequest) -> dict:
+    """{trail_id, name, difficulty, length_mi, gain_ft} from the DB (None where unknown or hidden)."""
+    trail = await resolve_trail(db, req.trail_id or req.trail_name, {
+        "_id": 0, "trail_id": 1, "name": 1, "difficulty": 1, "length_miles": 1,
+        "elevation_gain_ft": 1})
+    if not trail or not trail.get("trail_id"):
+        return {"trail_id": None, "name": req.trail_name, "difficulty": None, "length_mi": None,
+                "gain_ft": None}
+    from backend.app.services import trail_metrics as tm
+    m = (await tm.metrics_by_id(db, [trail["trail_id"]])).get(trail["trail_id"])
+    shown = tm.apply_quality(dict(trail), m)
+    diff = (trail.get("difficulty") or "").lower()
+    return {"trail_id": trail["trail_id"], "name": trail.get("name") or req.trail_name,
+            "difficulty": diff if diff in ("easy", "moderate", "hard") else None,
+            "length_mi": shown.get("length_miles"), "gain_ft": shown.get("elevation_gain_ft")}
+
+
+def build_prompt(req: NarrateRequest, facts: dict, strict: bool = False) -> str:
+    """Prompt with the trail's known facts; unknown ones are said to be unknown."""
+    diff = {"easy": "Easy", "moderate": "Moderate", "hard": "Hard"}.get(facts.get("difficulty") or "")
+    length, gain = facts.get("length_mi"), facts.get("gain_ft")
+    lines = [
+        f"Difficulty: {diff or 'unknown'}",
+        f"Length: {length:g} miles" if length else "Length: unknown",
+        f"Elevation gain: {gain:,.0f} ft" if gain else "Elevation gain: unknown",
+        f"Current conditions: {req.weather_summary or 'unknown'}",
+        f"Season: {req.season or 'unknown'}",
+    ]
+    rules = (
+        "Use only these facts about the trail and never contradict them: do not call an Easy or "
+        "short trail (under 1 mile) challenging, strenuous, difficult or demanding, do not call a Hard "
+        "trail easy, and do not invent distances, gain or times. Say nothing about a number that is "
+        "unknown. "
+    )
+    if strict:
+        rules += "Do not use the words challenging, strenuous, difficult, demanding or grueling. "
+    return (
+        f"Write a 2-3 sentence hiking preview for {facts.get('name') or req.trail_name}.\n"
+        + "\n".join(lines) + "\n"
+        + rules
+        + "Be specific, practical, and safety-aware. "
+        "Mention what makes today a good or bad day for this trail. "
+        "Do not use generic phrases."
+    )
+
+
+def contradicts(text: str, facts: dict) -> bool:
+    """True when the text calls an easy or short trail harsh (the only claim we can check offline)."""
+    easy = facts.get("difficulty") == "easy" or (
+        facts.get("length_mi") is not None and facts["length_mi"] < _EASY_MAX_MILES)
+    return bool(easy and _HARSH.search(text or ""))
+
+
+def drop_contradictions(text: str, facts: dict) -> str:
+    """Remove the sentences that contradict the facts (used when a retry still contradicts)."""
+    parts = re.split(r"(?<=[.!?])\s+", text.strip())
+    return " ".join(p for p in parts if not contradicts(p, facts))
+
+
+async def _cached(db, trail_id: Optional[str]) -> Optional[dict]:
+    if not trail_id:
+        return None
+    doc = await db[CACHE_COLLECTION].find_one({"_id": trail_id})
+    if not doc:
+        return None
+    created = doc["created_at"]
+    if created.tzinfo is None:
+        created = created.replace(tzinfo=timezone.utc)
+    if datetime.now(timezone.utc) - created > timedelta(seconds=CACHE_TTL_SECONDS):
+        return None  # the TTL monitor runs about once a minute; do not serve a stale entry meanwhile
+    return doc
+
+
+async def _store(db, trail_id: Optional[str], text: str) -> datetime:
+    now = datetime.now(timezone.utc)
+    if trail_id:
+        try:
+            await _ensure_cache_index(db)
+            await db[CACHE_COLLECTION].replace_one(
+                {"_id": trail_id}, {"_id": trail_id, "narrative": text, "created_at": now}, upsert=True)
+        except Exception as exc:
+            logger.warning("narrate cache write failed: %s", type(exc).__name__)
+    return now
 
 
 async def _count_view(req: NarrateRequest) -> None:
@@ -60,33 +178,8 @@ async def _count_view(req: NarrateRequest) -> None:
         logger.warning("trail_views update failed: %s", type(exc).__name__)
 
 
-@router.post("/narrate", response_model=NarrateResponse, dependencies=[Depends(llm_rate_limit("auto"))])
-async def narrate_trail(req: NarrateRequest, request: Request,
-                        user: Optional[dict] = Depends(optional_user)):
-    """Generate an AI-powered 2-3 sentence hike preview.
-
-    503 (reason assistant_unavailable) when the AI stack failed to start, no
-    key is configured, or the LLM call fails. Never returns placeholder text.
-    """
-    await _count_view(req)
-    uid = user["uid"] if user else None
-    api_key = os.getenv("OPENAI_API_KEY")
-    if ai_service._ai_state == "failed" or not api_key:
-        if not api_key:
-            logger.warning("OPENAI_API_KEY not configured")
-        return await assistant_unavailable(request)
-
-    prompt = (
-        f"Write a 2-3 sentence hiking preview for {req.trail_name}. "
-        f"Current conditions: {req.weather_summary or 'unknown'}. "
-        f"Season: {req.season or 'unknown'}. "
-        "Be specific, practical, and safety-aware. "
-        "Mention what makes today a good or bad day for this trail. "
-        "Do not use generic phrases."
-    )
-    model = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
-
-    # Try openai SDK first (more reliable), fall back to httpx
+async def _complete(prompt: str, api_key: str, model: str, uid: Optional[str]) -> Optional[str]:
+    """One LLM call (openai SDK, then httpx); None when both fail. Logs usage."""
     try:
         from openai import AsyncOpenAI
         client = AsyncOpenAI(api_key=api_key)
@@ -103,7 +196,7 @@ async def narrate_trail(req: NarrateRequest, request: Request,
              "completion_tokens": getattr(u, "completion_tokens", None)}
             if u is not None else None, prompt, narrative)
         await log_usage(uid, "narrate", model, tin, tout, est)
-        return NarrateResponse(narrative=narrative)
+        return narrative
     except ImportError:
         pass  # openai SDK not installed, try httpx
     except Exception as e:
@@ -130,8 +223,43 @@ async def narrate_trail(req: NarrateRequest, request: Request,
             narrative = data["choices"][0]["message"]["content"].strip()
             tin, tout, est = usage_from_openai(data.get("usage"), prompt, narrative)
             await log_usage(uid, "narrate", model, tin, tout, est)
-            return NarrateResponse(narrative=narrative)
+            return narrative
     except Exception as e:
         logger.warning(f"Narrate (httpx) error: {e}")
+    return None
 
-    return await assistant_unavailable(request, llm_called=True)
+
+@router.post("/narrate", response_model=NarrateResponse, dependencies=[Depends(llm_rate_limit("auto"))])
+async def narrate_trail(req: NarrateRequest, request: Request,
+                        user: Optional[dict] = Depends(optional_user)):
+    """Trail summary: 2-3 sentences from the trail's facts and the live weather.
+
+    Served from the per-trail 3 hour cache when there is one (`cached: true`). 503 (reason
+    assistant_unavailable) when the AI stack failed to start, no key is configured, or the LLM call
+    fails. Never returns placeholder text.
+    """
+    await _count_view(req)
+    uid = user["uid"] if user else None
+    db = get_db()
+    facts = await trail_facts(db, req)
+    hit = await _cached(db, facts["trail_id"])
+    if hit:
+        return NarrateResponse(narrative=hit["narrative"], summary=hit["narrative"], cached=True,
+                               cached_at=_iso(hit["created_at"]))
+    api_key = os.getenv("OPENAI_API_KEY")
+    if ai_service._ai_state == "failed" or not api_key:
+        if not api_key:
+            logger.warning("OPENAI_API_KEY not configured")
+        return await assistant_unavailable(request)
+
+    model = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
+    narrative = await _complete(build_prompt(req, facts), api_key, model, uid)
+    if narrative is not None and contradicts(narrative, facts):
+        retry = await _complete(build_prompt(req, facts, strict=True), api_key, model, uid)
+        narrative = retry if retry is not None else narrative
+        if contradicts(narrative, facts):
+            narrative = drop_contradictions(narrative, facts)
+    if not narrative:
+        return await assistant_unavailable(request, llm_called=True)
+    created = await _store(db, facts["trail_id"], narrative)
+    return NarrateResponse(narrative=narrative, summary=narrative, cached=False, cached_at=_iso(created))

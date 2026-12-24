@@ -14,6 +14,7 @@ from backend.app.models.trail import (
     TrailheadResponse,
     TrailheadListResponse,
 )
+from backend.app.services import trail_metrics as tm
 from backend.app.services.scoring import calculate_trailblaze_score
 from backend.app.services.crowd_predictor import predict_crowd, parse_target_date
 from backend.app.services.seasonal_analyzer import analyze_seasonal_scores
@@ -46,6 +47,16 @@ class MapTrail(BaseModel):
     trailblaze_score: Optional[float] = None
     wildlife_alert: Optional[bool] = None
     wildlife_alert_species: Optional[List[str]] = None
+    # Stage 4.5a data quality (contract section 1)
+    length_source: Optional[str] = None
+    listed_length_miles: Optional[float] = None
+    mapped_length_miles: Optional[float] = None
+    elevation_gain_source: Optional[str] = None
+    est_time_min: Optional[int] = None
+    low_confidence: bool = False
+    low_confidence_reasons: List[str] = []
+    hidden_fields: List[str] = []
+    exclude_from_map: bool = False
 
 
 class TrailByIdResponse(TrailResponse):
@@ -61,22 +72,32 @@ class MapTrailsResponse(BaseModel):
 
 def _with_trailblaze_score(trail_doc: dict) -> dict:
     if trail_doc.get("trailblaze_score") is None:
-        embedded_reviews = trail_doc.get("reviews", [])
-        ratings = [
-            r.get("rating", 0)
-            for r in embedded_reviews
-            if isinstance(r, dict) and r.get("rating")
-        ]
-        review_summary = {
-            "average_rating": (sum(ratings) / len(ratings)) if ratings else 0,
-            "total_reviews": len(ratings),
-        }
+        if "review_count" in trail_doc:  # enriched: real reviews only
+            n = trail_doc.get("review_count") or 0
+            review_summary = {"average_rating": trail_doc.get("avg_rating") or 0, "total_reviews": n}
+        else:
+            embedded_reviews = trail_doc.get("reviews", [])
+            ratings = [
+                r.get("rating", 0)
+                for r in embedded_reviews
+                if isinstance(r, dict) and r.get("rating")
+            ]
+            review_summary = {
+                "average_rating": (sum(ratings) / len(ratings)) if ratings else 0,
+                "total_reviews": len(ratings),
+            }
         trail_doc["trailblaze_score"] = calculate_trailblaze_score(
             trail_doc,
             reviews=review_summary,
             weather=None,
         )
     return trail_doc
+
+
+async def _prepared(db, docs: List[dict]) -> List[dict]:
+    """Quality fields and real review stats first, then the score (so it uses the corrected numbers)."""
+    await tm.enrich(db, docs)
+    return [_with_trailblaze_score(t) for t in docs]
 
 
 @router.get("/featured", response_model=MapTrailsResponse)
@@ -105,19 +126,20 @@ async def get_featured_trails(
     raw = await cursor.to_list(length=limit)
 
     locations = await locations_for(db, [t.get("trail_id") for t in raw])
+    metrics_docs = await tm.metrics_by_id(db, [t.get("trail_id") for t in raw])
+    raw = await _prepared(db, raw)
 
     trails = []
     for t in raw:
-        t = _with_trailblaze_score(t)
         name = t.get("name", "")
-        manager = t.get("manager", "")
-        region = get_region_for_manager(manager)
-        reviews = t.get("reviews", [])
-        ratings = [r.get("rating", 0) for r in reviews if isinstance(r, dict) and r.get("rating")]
-        avg = sum(ratings) / len(ratings) if ratings else None
+        manager = t.get("manager")  # None when the data-quality batch hid a wrong manager
+        region = get_region_for_manager(manager or "")
 
-        # Per-trail location first, then the manager region center
-        loc = locations.get(t.get("trail_id"))
+        # Per-trail location (or the data-quality location fix) first, then the manager region center
+        m = metrics_docs.get(t.get("trail_id"))
+        if m and m.get("exclude_from_map"):
+            continue  # no believable in-Colorado location
+        loc = tm.effective_location(locations.get(t.get("trail_id")), m)
         if loc:
             lat, lng = loc["lat"], loc["lng"]
         elif region:
@@ -141,14 +163,15 @@ async def get_featured_trails(
             hiking=t.get("hiking"),
             dogs=t.get("dogs"),
             surface=t.get("surface"),
-            avg_rating=round(avg, 1) if avg else None,
-            review_count=len(reviews),
+            avg_rating=t.get("avg_rating"),
+            review_count=t.get("review_count") or 0,
             hp_rating=t.get("hp_rating"),
             hp_summary=t.get("hp_summary"),
             hp_condition=t.get("hp_condition"),
             trailblaze_score=t.get("trailblaze_score"),
             wildlife_alert=t.get("wildlife_alert", False),
             wildlife_alert_species=t.get("wildlife_alert_species", []),
+            **{k: t.get(k) for k in tm.QUALITY_FIELDS},
         ))
 
     # Filter to only trails that have coordinates
@@ -189,7 +212,7 @@ async def list_trails(
 
     cursor = db.trails.find(query, {"_id": 0}).skip(skip).limit(page_size)
     trails = await cursor.to_list(length=page_size)
-    trails = [_with_trailblaze_score(t) for t in trails]
+    trails = await _prepared(db, trails)
 
     return TrailListResponse(
         trails=[TrailResponse(**t) for t in trails],
@@ -511,7 +534,7 @@ async def get_nearby_trails(
 
     ids = [c["trail_id"] for c in nearby]
     trail_docs = await db.trails.find({"trail_id": {"$in": ids}}, {"_id": 0}).to_list(length=len(ids))
-    trail_map = {t["trail_id"]: _with_trailblaze_score(t) for t in trail_docs}
+    trail_map = {t["trail_id"]: t for t in await _prepared(db, trail_docs)}
 
     results = []
     for c in nearby:
@@ -539,7 +562,7 @@ async def get_trails_by_region(
         query["source"] = source
     cursor = db.trails.find(query, {"_id": 0}).limit(limit)
     trails = await cursor.to_list(length=limit)
-    trails = [_with_trailblaze_score(t) for t in trails]
+    trails = await _prepared(db, trails)
     return [TrailResponse(**t) for t in trails]
 
 
@@ -557,7 +580,7 @@ async def search_trails_by_name(
 
     cursor = db.trails.find(query, {"_id": 0}).skip(skip).limit(page_size)
     trails = await cursor.to_list(length=page_size)
-    trails = [_with_trailblaze_score(t) for t in trails]
+    trails = await _prepared(db, trails)
 
     return TrailListResponse(
         trails=[TrailResponse(**t) for t in trails],
@@ -589,7 +612,7 @@ async def surprise_trail(
         raise HTTPException(status_code=404, detail="No trails found")
 
     # Pick the one with the best trailblaze score, or random if no scores
-    scored = [_with_trailblaze_score(t) for t in results]
+    scored = await _prepared(db, results)
     scored.sort(key=lambda t: t.get("trailblaze_score") or 0, reverse=True)
     pick = scored[0]
 
@@ -606,6 +629,9 @@ async def surprise_trail(
             "trailblaze_score": pick.get("trailblaze_score"),
             "surface": pick.get("surface"),
             "manager": pick.get("manager"),
+            **{k: pick.get(k) for k in tm.QUALITY_FIELDS},
+            "avg_rating": pick.get("avg_rating"),
+            "review_count": pick.get("review_count") or 0,
         },
         "tagline": "Hidden gem picked just for you!",
     }
@@ -620,7 +646,10 @@ async def get_trail_by_id(trail_id: str):
         raise HTTPException(status_code=404, detail="Trail not found")
     resolved_from = trail.pop("resolved_from", None)
     loc = await location_for(db, trail.get("trail_id") or trail_id)
-    out = TrailResponse(**_with_trailblaze_score(trail)).model_dump()
+    m = (await tm.metrics_by_id(db, [trail.get("trail_id")])).get(trail.get("trail_id"))
+    loc = tm.effective_location(loc, m) if m else loc
+    (trail,) = await _prepared(db, [trail])
+    out = TrailResponse(**trail).model_dump()
     out["resolved_from"] = resolved_from
     out["lat"] = loc["lat"] if loc else None
     out["lng"] = loc["lng"] if loc else None
@@ -634,7 +663,7 @@ async def get_trail(cotrex_fid: int):
     trail = await db.trails.find_one({"cotrex_fid": cotrex_fid}, {"_id": 0})
     if not trail:
         raise HTTPException(status_code=404, detail="Trail not found")
-    trail = _with_trailblaze_score(trail)
+    (trail,) = await _prepared(db, [trail])
     return TrailResponse(**trail)
 
 
