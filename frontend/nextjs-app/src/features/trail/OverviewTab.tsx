@@ -360,7 +360,7 @@ export default function OverviewTab({ trail, recordLoading }: { trail: MapTrail;
   const manager = displayManager(trail.manager);
 
   return (
-    <div className="space-y-4 p-4">
+    <div className="space-y-4 px-4 pb-2 pt-4">
       <RouteThumbnail trail={trail} />
 
       <dl className="grid grid-cols-2 gap-2" aria-label="Key stats">

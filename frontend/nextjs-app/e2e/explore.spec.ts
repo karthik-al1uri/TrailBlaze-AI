@@ -263,6 +263,12 @@ test.describe("explore search", () => {
     await expectSameCount(page);
     await searchAndWait(page, "mesa trial");
     await expect(page.getByTestId("pin-card")).toBeVisible();
+    // Let the map finish framing Mesa Trail before the next search. The card appears at once, but the
+    // route (and the fly to it) arrives later; a filters-only search keeps whatever view the map has,
+    // so searching before that left the map statewide (where every pin is a cluster) in about 1 run in 10,
+    // and zoomed in on Mesa (single pins) in the rest.
+    await expect.poll(() => page.locator(".leaflet-overlay-pane path.route-selected").count(), { timeout: 20_000 }).toBeGreaterThan(0);
+    await expect(page.locator('[data-testid="trail-map"][data-moving]')).toHaveCount(0);
     await searchAndWait(page, "dog friendly under 5 mi");
     const shown = await expectSameCount(page);
     expect(shown).toBeGreaterThan(0);

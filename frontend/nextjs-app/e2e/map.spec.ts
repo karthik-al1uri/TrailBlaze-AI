@@ -342,42 +342,113 @@ for (const width of [1440, 800]) {
 }
 
 test.describe("attribution @ci", () => {
-  test("is visible, 12px or larger, readable and credits the active layers and the data sources", async ({ page }, testInfo) => {
+  test("a compact one-line credit per base layer, 12px or larger, on an opaque card", async ({ page }, testInfo) => {
     const mobile = isMobile(testInfo);
     await open(page);
     const credit = page.getByTestId("map-attribution");
     await expect(credit).toBeVisible();
-    await expect(credit).toContainText("© OpenStreetMap contributors");
-    await expect(credit).toContainText("Trail data: COTREX, USFS, OpenStreetMap, NPS");
-    await expect(credit).not.toContainText("Waymarked");
     await expect(page.getByText(/^Map tiles:/)).toHaveCount(0);
+    // The full list is closed until asked for: the line carries the base map's own credit only.
+    await expect(page.getByTestId("map-credits-list")).toHaveCount(0);
+    await expect(credit).not.toContainText("Trail data");
+    await expect(credit).not.toContainText("Waymarked");
+
+    // Topo is the default.
+    await expect(credit).toContainText("© OpenStreetMap contributors");
+    await expect(credit).toContainText("© OpenTopoMap");
+    await chooseBase(page, mobile, "map");
+    await expect(credit).toHaveText("© OpenStreetMap contributors");
+    await chooseBase(page, mobile, "satellite");
+    await expect(credit).toHaveText("© Esri, Maxar · © OpenStreetMap contributors");
+    await toggleOverlay(page, mobile, "routes");
+    await expect(credit).not.toContainText("Waymarked"); // overlays are listed under Credits
+
+    // One line on both viewports (a 12px line is under 20px tall), fully inside the screen, never cut off.
+    const box = (await credit.boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(20);
+    const fits = await page.getByTestId("map-attribution").evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+    expect(fits).toBe(true);
+    const bb = (await page.getByTestId("map-credits-button").boundingBox())!;
+    expect(bb.x + bb.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    const style = await credit.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { size: parseFloat(cs.fontSize), bg: getComputedStyle(el.parentElement as HTMLElement).backgroundColor };
+    });
+    expect(style.size).toBeGreaterThanOrEqual(12);
+    // Opaque card, so the contrast does not depend on the tiles (or satellite imagery) under it.
+    expect(style.bg).not.toMatch(/rgba\(.*, 0\)|transparent/);
+    const links = await credit.getByRole("link").evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
+    expect(links.some((h) => h.includes("openstreetmap.org/copyright"))).toBe(true);
+  });
+
+  test("Credits is a 44px button that opens the full list, Escape closes it and returns focus", async ({ page }, testInfo) => {
+    const mobile = isMobile(testInfo);
+    await open(page);
+    const button = page.getByTestId("map-credits-button");
+    const list = page.getByTestId("map-credits-list");
+    await expect(button).toHaveText("Credits");
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    const b = (await button.boundingBox())!;
+    expect(b.width).toBeGreaterThanOrEqual(44);
+    expect(b.height).toBeGreaterThanOrEqual(44);
 
     await chooseBase(page, mobile, "satellite");
     await toggleOverlay(page, mobile, "routes");
-    await expect(credit).toContainText("Esri");
-    await expect(credit).toContainText("Waymarked Trails");
-    await expect(credit).toContainText("Trail data: COTREX, USFS, OpenStreetMap, NPS");
+    await button.focus();
+    const before = (await button.boundingBox())!;
+    await page.keyboard.press("Enter");
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    await expect(list).toBeVisible();
+    for (const t of ["Imagery © Esri, Maxar, Earthstar Geographics", "Routes © Waymarked Trails", "Trail data: COTREX, USFS, OpenStreetMap, NPS"]) {
+      await expect(list).toContainText(t);
+    }
+    // It floats: opening it moves neither the strip nor the button.
+    expect((await button.boundingBox())!.y).toBe(before.y);
+    await page.keyboard.press("Escape");
+    await expect(list).toHaveCount(0);
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await expect(button).toBeFocused();
+
+    // Pointer or touch toggles it too.
+    await (mobile ? button.tap() : button.click());
+    await expect(list).toBeVisible();
+    await (mobile ? button.tap() : button.click());
+    await expect(list).toHaveCount(0);
+
+    // Without Routes, the list does not name Waymarked Trails; the base layer changes its first line.
+    await toggleOverlay(page, mobile, "routes");
     await chooseBase(page, mobile, "topo");
-    await expect(credit).toContainText("OpenTopoMap");
-    await expect(credit).toContainText("OpenStreetMap contributors");
+    await button.click();
+    await expect(list).toContainText("© OpenTopoMap");
+    await expect(list).toContainText("SRTM");
+    await expect(list).not.toContainText("Waymarked");
+    await expect(list).toContainText("Trail data: COTREX, USFS, OpenStreetMap, NPS");
+    await page.mouse.click(mobile ? 200 : 900, mobile ? 300 : 300);
+    await expect(list).toHaveCount(0);
+  });
 
-    const style = await credit.evaluate((el) => {
-      const cs = getComputedStyle(el);
-      return { size: parseFloat(cs.fontSize), color: cs.color, bg: cs.backgroundColor };
-    });
-    expect(style.size).toBeGreaterThanOrEqual(12);
-    // Opaque card, so the contrast does not depend on the tiles under it.
-    expect(style.bg).not.toMatch(/rgba\(.*, 0\)|transparent/);
-
-    const links = await credit.getByRole("link").evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
-    expect(links.some((h) => h.includes("openstreetmap.org/copyright"))).toBe(true);
+  test("the open list has no serious accessibility violations (light and dark, over satellite)", async ({ page }, testInfo) => {
+    const mobile = isMobile(testInfo);
+    for (const theme of ["light", "dark"]) {
+      await page.addInitScript((t) => localStorage.setItem("trailblaze_theme", t), theme);
+      await open(page);
+      await chooseBase(page, mobile, "satellite");
+      await page.getByTestId("map-credits-button").click();
+      await expect(page.getByTestId("map-credits-list")).toBeVisible();
+      const res = await new AxeBuilder({ page })
+        .include('[data-testid="map-attribution"]')
+        .include('[data-testid="map-credits-list"]')
+        .analyze();
+      expect(res.violations.filter((v) => v.impact === "serious" || v.impact === "critical"), theme).toEqual([]);
+      expect(res.violations, theme).toEqual([]);
+    }
   });
 
   test("does not overlap the controls, the panel, the sheet or the nav", async ({ page }, testInfo) => {
     const mobile = isMobile(testInfo);
     await open(page);
     await chooseBase(page, mobile, "satellite");
-    await toggleOverlay(page, mobile, "routes"); // the longest credit text
+    await toggleOverlay(page, mobile, "routes");
     const boxes = await page.evaluate(() => {
       const r = (el: Element | null) => {
         const b = el?.getBoundingClientRect();

@@ -313,7 +313,7 @@ export default function ReviewsTab({ trail }: { trail: MapTrail }) {
   const editing = mode === "edit" && mine ? mine : undefined;
 
   return (
-    <div className="space-y-4 p-4">
+    <div className="space-y-4 px-4 pb-2 pt-4">
       {(mode === "write" || editing) && (
         <ReviewForm
           key={editing?.id ?? "new"}

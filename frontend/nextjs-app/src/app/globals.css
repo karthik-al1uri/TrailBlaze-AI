@@ -318,6 +318,12 @@ html, body {
   margin-top: 4px;
   margin-right: 8px;
 }
+/* On a phone the credit strip has the top row to itself (one line, full width); the controls sit under it. */
+@media (max-width: 767px) {
+  .leaflet-top.leaflet-right {
+    margin-top: 32px;
+  }
+}
 @media (min-width: 768px) {
   .leaflet-top.leaflet-right .leaflet-control {
     margin-top: 8px;
