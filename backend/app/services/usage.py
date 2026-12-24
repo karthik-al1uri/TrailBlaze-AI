@@ -1,0 +1,52 @@
+"""LLM token usage and cost logging (collection `ai_usage`, one doc per route call)."""
+
+import logging
+from datetime import datetime, timezone
+from typing import Optional
+
+from backend.app.database import get_db
+
+logger = logging.getLogger(__name__)
+
+# USD per 1M tokens: (input, output)
+PRICES = {
+    "gpt-4o-mini": (0.15, 0.60),
+    "text-embedding-3-small": (0.02, 0.0),
+}
+DEFAULT_MODEL = "gpt-4o-mini"
+
+
+def estimate_tokens(text: str) -> int:
+    return max(1, len(text or "") // 4)
+
+
+def cost_usd(model: str, input_tokens: int, output_tokens: int) -> tuple[float, bool]:
+    """Return (cost, price_known). Unknown models use gpt-4o-mini prices."""
+    known = model in PRICES
+    p_in, p_out = PRICES.get(model, PRICES[DEFAULT_MODEL])
+    return round((input_tokens * p_in + output_tokens * p_out) / 1_000_000, 8), known
+
+
+def usage_from_openai(usage: Optional[dict], prompt_text: str, answer_text: str):
+    """(input, output, estimated) from an OpenAI usage dict, else chars/4."""
+    if usage and usage.get("prompt_tokens") is not None:
+        return (int(usage.get("prompt_tokens") or 0),
+                int(usage.get("completion_tokens") or 0), False)
+    return estimate_tokens(prompt_text), estimate_tokens(answer_text), True
+
+
+async def log_usage(uid: Optional[str], route: str, model: str,
+                    input_tokens: int, output_tokens: int,
+                    estimated: bool = False) -> None:
+    """Write one ai_usage doc; never raises."""
+    try:
+        now = datetime.now(timezone.utc)
+        cost, known = cost_usd(model, input_tokens, output_tokens)
+        await get_db().ai_usage.insert_one({
+            "day": f"{now:%Y-%m-%d}", "created_at": now, "uid": uid,
+            "route": route, "model": model,
+            "input_tokens": input_tokens, "output_tokens": output_tokens,
+            "estimated": bool(estimated or not known), "cost_usd": cost,
+        })
+    except Exception as exc:
+        logger.warning("ai_usage log failed: %s", type(exc).__name__)

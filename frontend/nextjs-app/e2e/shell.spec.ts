@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./fixtures";
-import { mockAi, mockExternal, stubTiles } from "./mocks";
+import { mockAi, mockExternal, signedOut, stubTiles } from "./mocks";
 
 // App shell behaviour (Stage 3 phase 2). Hits the real backend for the trail list;
 // no AI endpoint is called. Map tiles are not stubbed here because nothing asserts on them.
@@ -69,13 +69,14 @@ test.describe("app shell @ci", () => {
   });
 
   test("tabs switch, update the URL and survive a reload", async ({ page }) => {
+    await signedOut(page);
     await page.goto("/");
     await page.getByTestId("tab-saved").click();
     await expect(page).toHaveURL(/tab=saved/);
     await expect(page.getByText("No saved trails yet")).toBeVisible();
     await page.getByTestId("tab-ask").click();
     await expect(page).toHaveURL(/tab=ask/);
-    await expect(page.getByTestId("chat-input")).toBeVisible();
+    await expect(page.getByTestId("ai-signin")).toBeVisible();
     await page.getByTestId("tab-me").click();
     await expect(page.getByTestId("me-signin")).toBeVisible();
     await page.getByTestId("tab-explore").click();
@@ -85,7 +86,8 @@ test.describe("app shell @ci", () => {
     await expect(page.getByTestId("me-signin")).toBeVisible();
   });
 
-  test("sign-in button opens the placeholder", async ({ page }) => {
+  test("sign-in button opens the sign-in sheet", async ({ page }) => {
+    await signedOut(page);
     await page.goto("/?tab=me");
     await page.getByTestId("me-signin").click();
     await expect(page.getByRole("dialog", { name: "Sign in" })).toBeVisible();

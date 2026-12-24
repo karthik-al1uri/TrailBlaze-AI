@@ -7,6 +7,7 @@ import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
 
+from backend.tests.authutil import login
 from backend.app.main import app
 from backend.app.database import connect_db, close_db
 
@@ -16,7 +17,7 @@ async def client():
     """Create an async test client with DB connection."""
     await connect_db()
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+    async with AsyncClient(transport=transport, base_url="http://test", headers=login()) as ac:
         yield ac
     await close_db()
 
@@ -95,7 +96,7 @@ async def test_create_and_get_session(client):
     assert resp.status_code == 201
     data = resp.json()
     assert "session_id" in data
-    assert data["user_id"] == "test_user"
+    assert data["user_id"] == "test-user"  # from the token, never the body
     session_id = data["session_id"]
 
     # Get

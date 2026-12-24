@@ -1,20 +1,22 @@
 "use client";
 
 import { Star } from "lucide-react";
-import { useState } from "react";
-import { Button, Card, useToast } from "@/components/ui";
+import { useEffect, useState } from "react";
+import { Button, Card, Modal, useToast } from "@/components/ui";
 import {
+  CONDITION_TAGS,
+  deleteReview,
   fetchReviewSummary,
   fetchReviews,
-  submitReview,
+  reportReview,
   trailRef,
+  type AccuracyField,
   type MapTrail,
   type Review,
   type ReviewSummary,
 } from "@/lib/api";
-import { COPY } from "@/lib/copy";
-import { useOnline } from "@/lib/network";
-import { timeAgo } from "@/lib/time";
+import { useAuth } from "@/lib/auth";
+import { ReviewForm } from "./ReviewForm";
 import { Section } from "./Section";
 import { useSessionApi } from "./sessionCache";
 
@@ -33,6 +35,39 @@ function Stars({ value, size = "size-4" }: { value: number; size?: string }) {
         />
       ))}
     </span>
+  );
+}
+
+const TAG_LABEL: Record<string, string> = Object.fromEntries(CONDITION_TAGS.map((t) => [t.value, t.label]));
+const ANSWER_LABEL = { accurate: "Accurate", inaccurate: "Inaccurate", not_sure: "Not sure" } as const;
+const FIELD_LABEL: Record<AccuracyField, string> = { length: "Length", difficulty: "Difficulty", conditions: "Conditions" };
+
+const dateLabel = (iso: string | undefined) => {
+  const d = iso ? new Date(iso) : null;
+  return d && !Number.isNaN(d.getTime())
+    ? d.toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })
+    : "";
+};
+
+/** How hikers rated the listed length, difficulty and conditions. Nothing when no one answered. */
+function AccuracySummary({ s }: { s: ReviewSummary }) {
+  const acc = s.accuracy;
+  const rows = (Object.keys(FIELD_LABEL) as AccuracyField[]).filter((f) => {
+    const c = acc?.[f];
+    return !!c && c.accurate + c.inaccurate + c.not_sure > 0;
+  });
+  if (!acc || rows.length === 0) return null;
+  return (
+    <div data-testid="accuracy-summary">
+      <p className="text-sm font-semibold text-text">Was the trail info accurate?</p>
+      <ul className="mt-1 space-y-0.5">
+        {rows.map((f) => (
+          <li key={f} className="text-sm text-muted">
+            {FIELD_LABEL[f]}: {acc[f].accurate} accurate, {acc[f].inaccurate} inaccurate, {acc[f].not_sure} not sure
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 
@@ -67,6 +102,7 @@ function SummaryBlock({ s }: { s: ReviewSummary }) {
           {s.difficulty_breakdown.easier} said easier, {s.difficulty_breakdown.as_expected} as expected, {s.difficulty_breakdown.harder} said harder
         </p>
       )}
+      <AccuracySummary s={s} />
       {themes.length > 0 && (
         <p className="text-sm text-muted">
           {s.sentiment_summary?.positive_pct}% positive. Often mentioned: {themes.map(([t, n]) => `${t} (${n})`).join(", ")}
@@ -76,118 +112,218 @@ function SummaryBlock({ s }: { s: ReviewSummary }) {
   );
 }
 
-function ReviewForm({ trail, onDone }: { trail: MapTrail; onDone: () => void }) {
+function ReportDialog({ review, onClose }: { review: Review; onClose: () => void }) {
   const toast = useToast();
-  const [rating, setRating] = useState(0);
-  const [title, setTitle] = useState("");
-  const [body, setBody] = useState("");
-  const [date, setDate] = useState("");
-  const [felt, setFelt] = useState("");
+  const [reason, setReason] = useState("");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const online = useOnline();
 
-  async function submit() {
-    if (rating === 0 || busy || !online) return;
+  async function send() {
     setBusy(true);
     setError(null);
-    const res = await submitReview({
-      trail_name: trail.name,
-      ...(trail.trail_id ? { trail_id: trail.trail_id } : {}),
-      rating,
-      title: title || undefined,
-      body: body || undefined,
-      hike_date: date || undefined,
-      difficulty_felt: felt || undefined,
-    });
+    const res = await reportReview(review.id, reason.trim() || undefined);
     setBusy(false);
     if (res.status === "error") {
       setError(res.message);
       return;
     }
-    toast.show("Thanks, review posted");
-    onDone();
+    toast.show("Thanks, we'll take a look.");
+    onClose();
   }
 
-  const field = "min-h-11 w-full rounded-sm border border-border-strong bg-surface px-3 py-2 text-base text-text";
   return (
-    <form
-      data-testid="review-form"
-      aria-label="Write a review"
-      onSubmit={(e) => {
-        e.preventDefault();
-        void submit();
-      }}
-      className="space-y-3 rounded-lg border border-border bg-surface p-3"
-    >
-      <fieldset disabled={busy} className="space-y-3">
-        <legend className="text-sm font-semibold text-text">Rating (required)</legend>
-        <div className="flex">
-          {[1, 2, 3, 4, 5].map((s) => (
-            <button
-              key={s}
-              type="button"
-              aria-label={`${s} star${s === 1 ? "" : "s"}`}
-              aria-pressed={s <= rating}
-              onClick={() => setRating(s)}
-              className="inline-flex size-11 items-center justify-center rounded-sm hover:bg-surface-2"
-            >
-              <Star className={`size-6 ${s <= rating ? "text-warning" : "text-border-strong"}`} fill={s <= rating ? "currentColor" : "none"} aria-hidden="true" />
-            </button>
-          ))}
-        </div>
-        <input aria-label="Title (optional)" placeholder="Title (optional)" maxLength={80} value={title} onChange={(e) => setTitle(e.target.value)} className={field} />
-        <textarea aria-label="Your review (optional)" placeholder="Share your experience (optional)" maxLength={500} rows={3} value={body} onChange={(e) => setBody(e.target.value)} className={`${field} resize-none`} />
-        <div className="grid grid-cols-2 gap-2">
-          <input type="date" aria-label="Hike date" value={date} onChange={(e) => setDate(e.target.value)} className={field} />
-          <select aria-label="How hard it felt" value={felt} onChange={(e) => setFelt(e.target.value)} className={field}>
-            <option value="">How hard?</option>
-            <option value="Easier than expected">Easier</option>
-            <option value="As expected">As expected</option>
-            <option value="Harder than expected">Harder</option>
-          </select>
-        </div>
-      </fieldset>
-      {!online && (
-        <p role="status" data-testid="form-offline" className="text-sm text-muted">
-          {COPY.formOffline}
-        </p>
-      )}
+    <Modal open onClose={onClose} title="Report this review">
+      <p className="text-base text-text">Tell us what is wrong with it. This is optional and goes to the TrailBlaze admin only.</p>
+      <label htmlFor="report-reason" className="mt-3 block text-sm font-semibold text-muted">
+        Reason (optional)
+      </label>
+      <textarea
+        id="report-reason"
+        value={reason}
+        maxLength={200}
+        rows={3}
+        onChange={(e) => setReason(e.target.value)}
+        className="mt-1 min-h-11 w-full resize-none rounded-sm border border-border-strong bg-surface px-3 py-2 text-base text-text"
+      />
+      <p className="mt-1 text-right text-xs text-muted">{reason.length} of 200</p>
       {error && (
-        <p role="alert" className="text-sm text-danger">
+        <p role="alert" className="mt-2 text-sm text-danger">
           {error}
         </p>
       )}
-      <Button type="submit" loading={busy} disabled={rating === 0 || !online} className="w-full" data-testid="review-submit">
-        Submit review
-      </Button>
-    </form>
+      <div className="mt-3 flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+        <Button onClick={() => void send()} loading={busy} data-testid="report-send">
+          Send report
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+function DeleteDialog({ review, onClose, onDeleted }: { review: Review; onClose: () => void; onDeleted: () => void }) {
+  const toast = useToast();
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  async function remove() {
+    setBusy(true);
+    setError(null);
+    const res = await deleteReview(review.id);
+    setBusy(false);
+    if (res.status === "error") {
+      setError(res.message);
+      return;
+    }
+    toast.show("Review deleted");
+    onDeleted();
+  }
+
+  return (
+    <Modal open onClose={onClose} title="Delete your review?">
+      <p className="text-base text-text">This removes your review from the trail. It can&apos;t be undone.</p>
+      {error && (
+        <p role="alert" className="mt-2 text-sm text-danger">
+          {error}
+        </p>
+      )}
+      <div className="mt-4 flex justify-end gap-2">
+        <Button variant="ghost" onClick={onClose} disabled={busy}>
+          Cancel
+        </Button>
+        <Button onClick={() => void remove()} loading={busy} data-testid="review-delete-confirm">
+          Delete review
+        </Button>
+      </div>
+    </Modal>
+  );
+}
+
+function ReviewItem({
+  r,
+  onEdit,
+  onDelete,
+  onReport,
+}: {
+  r: Review;
+  onEdit: () => void;
+  onDelete: () => void;
+  onReport: () => void;
+}) {
+  const accuracy = (Object.keys(FIELD_LABEL) as AccuracyField[]).filter((f) => r.accuracy?.[f]);
+  return (
+    <li className="rounded-lg border border-border bg-surface px-3 py-2" data-testid="review-item">
+      <div className="flex items-center justify-between gap-2">
+        <Stars value={r.rating} size="size-4" />
+        <span className="text-sm text-muted">{dateLabel(r.created_at)}</span>
+      </div>
+      <p className="mt-1 text-sm text-muted">
+        Verified hiker{r.mine ? " (you)" : ""}
+      </p>
+      {r.title && <p className="mt-1 text-sm font-semibold text-text">{r.title}</p>}
+      {r.body && <p className="mt-0.5 text-sm text-text">{r.body}</p>}
+      {(r.hike_date || r.difficulty_felt) && (
+        <p className="mt-1 text-sm text-muted">
+          {r.hike_date && `Hiked ${dateLabel(r.hike_date) || r.hike_date}`}
+          {r.hike_date && r.difficulty_felt && " · "}
+          {r.difficulty_felt}
+        </p>
+      )}
+      {r.condition_tags && r.condition_tags.length > 0 && (
+        <ul className="mt-1 flex flex-wrap gap-1" aria-label="Conditions">
+          {r.condition_tags.map((t) => (
+            <li key={t} className="rounded-sm border border-border bg-surface-2 px-2 py-0.5 text-xs text-text">
+              {TAG_LABEL[t] ?? t}
+            </li>
+          ))}
+        </ul>
+      )}
+      {accuracy.length > 0 && (
+        <p className="mt-1 text-sm text-muted">
+          {accuracy.map((f) => `${FIELD_LABEL[f]}: ${ANSWER_LABEL[r.accuracy![f]!].toLowerCase()}`).join(" · ")}
+        </p>
+      )}
+      <div className="mt-1 flex gap-2">
+        {r.mine ? (
+          <>
+            <Button variant="secondary" size="sm" onClick={onEdit} data-testid="review-edit">
+              Edit
+            </Button>
+            <Button variant="ghost" size="sm" onClick={onDelete} data-testid="review-delete">
+              Delete
+            </Button>
+          </>
+        ) : (
+          <Button variant="ghost" size="sm" onClick={onReport} data-testid="review-report">
+            Report
+          </Button>
+        )}
+      </div>
+    </li>
   );
 }
 
 export default function ReviewsTab({ trail }: { trail: MapTrail }) {
   const ref = trailRef(trail);
-  const reviews = useSessionApi<Review[]>(`reviews:${ref}`, () => fetchReviews(ref, FETCH_LIMIT));
+  const auth = useAuth();
+  const uid = auth.user?.uid ?? "anon";
+  // Wait for the sign-in state so "mine" is right on the first load.
+  const reviews = useSessionApi<Review[]>(auth.status === "loading" ? null : `reviews:${ref}:${uid}`, () =>
+    fetchReviews(ref, FETCH_LIMIT),
+  );
   const summary = useSessionApi<ReviewSummary | null>(`review-summary:${ref}`, () => fetchReviewSummary(ref));
   const [shown, setShown] = useState(PAGE);
-  const [writing, setWriting] = useState(false);
+  const [mode, setMode] = useState<"none" | "write" | "edit">("none");
+  const [switchToEdit, setSwitchToEdit] = useState(false);
+  const [reporting, setReporting] = useState<Review | null>(null);
+  const [deleting, setDeleting] = useState<Review | null>(null);
+
+  const list = reviews.state === "ok" ? reviews.data : undefined;
+  const mine = list?.find((r) => r.mine);
+
+  // After a 409 the list reloads; once it holds the user's review, open it for editing.
+  useEffect(() => {
+    if (switchToEdit && mine) {
+      setSwitchToEdit(false);
+      setMode("edit");
+    }
+  }, [switchToEdit, mine]);
+
+  const startWrite = () => {
+    if (auth.status !== "signed-in") {
+      auth.signIn();
+      return;
+    }
+    setMode(mine ? "edit" : "write");
+  };
+  const reload = () => {
+    reviews.reload();
+    summary.reload();
+  };
+  const closeForm = () => setMode("none");
 
   const write = (
-    <Button variant="secondary" size="sm" onClick={() => setWriting(true)} data-testid="write-review">
+    <Button variant="secondary" size="sm" onClick={startWrite} data-testid="write-review">
       Write a review
     </Button>
   );
   const hasSummary = summary.state === "ok" && !!summary.data && summary.data.total_reviews > 0;
+  const editing = mode === "edit" && mine ? mine : undefined;
 
   return (
     <div className="space-y-4 p-4">
-      {writing && (
+      {(mode === "write" || editing) && (
         <ReviewForm
+          key={editing?.id ?? "new"}
           trail={trail}
-          onDone={() => {
-            setWriting(false);
-            reviews.reload();
-            summary.reload();
+          existing={editing}
+          onCancel={closeForm}
+          onDone={(opts) => {
+            closeForm();
+            if (opts?.alreadyReviewed) setSwitchToEdit(true);
+            reload();
           }}
         />
       )}
@@ -208,43 +344,35 @@ export default function ReviewsTab({ trail }: { trail: MapTrail }) {
       <Section<Review[]>
         title="Latest reviews"
         aside={
-          writing ? (
-            <Button variant="ghost" size="sm" onClick={() => setWriting(false)}>
-              Cancel
-            </Button>
-          ) : reviews.state === "empty" || reviews.state === "idle" ? undefined : (
-            write
-          )
+          mode !== "none" || mine || reviews.state === "empty" || reviews.state === "idle" || reviews.state === "loading"
+            ? undefined
+            : write
         }
         api={reviews}
         emptyTitle="No reviews yet"
-        emptyText="Nobody has reviewed this trail yet. Be the first."
-        emptyAction={writing ? undefined : (<Button variant="secondary" size="sm" onClick={() => setWriting(true)} data-testid="write-review">Write a review</Button>)}
+        emptyText="Be the first to share how it went."
+        emptyAction={mode !== "none" ? undefined : (
+          <Button variant="secondary" size="sm" onClick={startWrite} data-testid="write-review">
+            Write a review
+          </Button>
+        )}
         skeleton="h-32"
         testId="review-list"
       >
-        {(list) => (
+        {(items) => (
           <div className="space-y-2">
             <ul className="space-y-2">
-              {list.slice(0, shown).map((r) => (
-                <li key={r.id} className="rounded-lg border border-border bg-surface px-3 py-2">
-                  <div className="flex items-center justify-between">
-                    <Stars value={r.rating} size="size-4" />
-                    <span className="text-xs text-muted">{timeAgo(r.reported_at)}</span>
-                  </div>
-                  {r.title && <p className="mt-1 text-sm font-semibold text-text">{r.title}</p>}
-                  {r.body && <p className="mt-0.5 text-sm text-text">{r.body}</p>}
-                  {(r.hike_date || r.difficulty_felt) && (
-                    <p className="mt-1 text-xs text-muted">
-                      {r.hike_date && `Hiked ${r.hike_date}`}
-                      {r.hike_date && r.difficulty_felt && " · "}
-                      {r.difficulty_felt}
-                    </p>
-                  )}
-                </li>
+              {items.slice(0, shown).map((r) => (
+                <ReviewItem
+                  key={r.id}
+                  r={r}
+                  onEdit={() => setMode("edit")}
+                  onDelete={() => setDeleting(r)}
+                  onReport={() => (auth.status === "signed-in" ? setReporting(r) : auth.signIn())}
+                />
               ))}
             </ul>
-            {shown < list.length && (
+            {shown < items.length && (
               <Button variant="ghost" className="w-full" onClick={() => setShown((n) => n + PAGE)}>
                 Show more reviews
               </Button>
@@ -252,6 +380,19 @@ export default function ReviewsTab({ trail }: { trail: MapTrail }) {
           </div>
         )}
       </Section>
+
+      {reporting && <ReportDialog review={reporting} onClose={() => setReporting(null)} />}
+      {deleting && (
+        <DeleteDialog
+          review={deleting}
+          onClose={() => setDeleting(null)}
+          onDeleted={() => {
+            setDeleting(null);
+            setMode("none");
+            reload();
+          }}
+        />
+      )}
     </div>
   );
 }

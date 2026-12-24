@@ -18,6 +18,7 @@ from backend.app.config import settings
 from backend.app.database import connect_db, close_db, ensure_indexes
 from backend.app.services.ai_service import start_ai_warmup, stop_ai_warmup
 from backend.app.services.rate_limit import RateLimitExceeded, rate_limit_handler
+from backend.app.services.errors import ApiError, api_error_handler
 
 logger = logging.getLogger(__name__)
 from backend.app.routes.health import router as health_router
@@ -39,6 +40,8 @@ from backend.app.routes.sun import router as sun_router
 from backend.app.routes.similar import router as similar_router
 from backend.app.routes.client_errors import router as client_errors_router
 from backend.app.routes.feedback import router as feedback_router
+from backend.app.routes.me import router as me_router
+from backend.app.routes.admin import router as admin_router
 
 
 @asynccontextmanager
@@ -82,6 +85,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 
 # Register routes
 app.add_exception_handler(RateLimitExceeded, rate_limit_handler)
+app.add_exception_handler(ApiError, api_error_handler)
 
 app.include_router(health_router)
 app.include_router(warmup_router)
@@ -102,3 +106,5 @@ app.include_router(sun_router)
 app.include_router(similar_router)
 app.include_router(client_errors_router)
 app.include_router(feedback_router)
+app.include_router(me_router)
+app.include_router(admin_router)

@@ -72,9 +72,18 @@ There is exactly one env file: `.env` in the repository root. There is no templa
 | `LLM_DAILY_CAP` | no (default 1000 AI requests per UTC day, all clients together) | `backend/app/config.py` |
 | `CLIENT_ERRORS_PER_MINUTE`, `CLIENT_ERRORS_PER_DAY` | no (default 20 and 200 per IP) for `POST /api/client-errors` | `backend/app/config.py` |
 | `FEEDBACK_PER_MINUTE`, `FEEDBACK_PER_DAY` | no (default 5 and 20 per IP) for `POST /api/feedback` | `backend/app/config.py` |
+| `FIREBASE_PROJECT_ID` | no (the code has a default project id; set it to your own Firebase project). Used to verify ID tokens (audience and issuer) | `backend/app/config.py`, `backend/app/services/auth.py` |
+| `ADMIN_EMAILS` | no (default empty, so nobody is an admin). Comma-separated, case-insensitive Google emails allowed into `/admin`; the token must also have a verified email | `backend/app/config.py` |
+| `USER_AI_DAILY_QUOTA` | no (default 30 AI requests per user per UTC day, for Ask AI and the itinerary builder) | `backend/app/config.py` |
+| `SHOW_SAMPLE_REVIEWS` | no (default `false`; `true` also shows seeded sample reviews, for development only) | `backend/app/config.py` |
+| `NEXT_PUBLIC_FIREBASE_API_KEY`, `NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`, `NEXT_PUBLIC_FIREBASE_PROJECT_ID`, `NEXT_PUBLIC_FIREBASE_APP_ID` | needed for sign-in (the public web config of your Firebase web app; not secrets). Without them the sign-in button cannot work | `frontend/nextjs-app/src/lib/firebaseClient.ts` (read from the root `.env` locally) |
 | `TEST_MONGO_URI` | no (default `mongodb://127.0.0.1:27017`; must be localhost) | `backend/conftest.py` |
 | `TEST_MONGO_DB_NAME` | no (default `trailblaze_test`) | `backend/conftest.py` |
 
+
+### Sign-in (Firebase) for local development
+
+Accounts use Firebase Auth with the Google provider only. In the Firebase console, enable the Google sign-in provider, register a web app, and copy its public web config into the four `NEXT_PUBLIC_FIREBASE_*` variables. Under Authentication > Settings > Authorized domains, make sure `localhost` is listed (and every other domain that shows the sign-in popup: the production domain, and each Vercel preview URL, which is added individually). The backend needs no credentials for this: it checks ID tokens against Google's public certificates, so only `FIREBASE_PROJECT_ID` matters. To open `/admin`, put your own Google email in `ADMIN_EMAILS` (for example `ADMIN_EMAILS=you@example.com`); to use Ask AI, request AI access in the app and approve it yourself in `/admin` under Access requests (or Users).
 
 ## 4. Frontend dependencies
 
@@ -141,8 +150,9 @@ PYTHONPATH=. uvicorn backend.app.main:app --host 0.0.0.0 --port 8000
 # Frontend (second terminal)
 cd frontend/nextjs-app
 npm run dev            # development server on :3000
-# or, for what runs in production and in the e2e tests:
+# or, for what runs in production:
 npm run build && npm run start
+# for the e2e tests use `npm run build:e2e && npm run start` instead
 ```
 
 Open http://localhost:3000. API docs (Swagger) are at http://localhost:8000/docs.
@@ -186,25 +196,26 @@ MONGO_DB_NAME=trailblaze_ci python -m pytest backend/tests -m "not live" -q
 
 `seed_ci` loads `backend/tests/fixtures/ci_seed.json` (31 real trails from COTREX, USFS, OSM and NPS, plus locations, trailheads, reviews and conditions). It refuses to run unless `MONGO_DB_NAME` ends in `_ci` or `_test` and the URI is local. With `TRAILBLAZE_OFFLINE_TESTS=1` (set by CI), any non-`live` test that connects to a non-local host fails with a clear error (`conftest.py` at the repo root). Run `pytest ... -m live` to exercise only the live tests (needs a valid `OPENAI_API_KEY` and internet).
 
-Test counts (2026-12-23): 261 Python tests in total, 5 marked `live` (3 COTREX, 1 OpenAI chat, 1 guard check) and 256 offline (123 in `ai` + `data_engineering`, 133 in `backend`).
+Test counts (2026-12-23): 329 Python tests in total, 5 marked `live` (3 COTREX, 1 OpenAI chat, 1 guard check) and 324 offline (123 in `ai` + `data_engineering`, 201 in `backend`).
 
 ### End-to-end tests
 
 The Playwright suite in `frontend/nextjs-app/e2e/` drives the real app in **system Google Chrome** (`channel: "chrome"`). It never downloads a browser: do not run `playwright install`; set `PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1` if a tool tries. It runs every spec at two viewports (desktop 1440 x 900, mobile 390 x 844) and includes an axe-core sweep (0 critical and 0 serious violations on every screen, light and dark).
 
-It needs the backend on :8000 and the production build of the frontend on :3000 (the specs use real trail data from the backend and mock the AI routes, weather, tiles and elevation, so no OpenAI call or public API is made):
+It needs the backend on :8000 and the e2e build of the frontend on :3000 (the specs use real trail data from the backend and mock the AI routes, weather, tiles and elevation, so no OpenAI call or public API is made):
 
 ```bash
 docker compose up -d --wait
 PYTHONPATH=. uvicorn backend.app.main:app --port 8000      # terminal 1, repository root
 cd frontend/nextjs-app
-npm run build && npm run start                              # terminal 2
-npm run e2e          # terminal 3: every spec, both viewports (388 tests)
-npm run e2e:ci       # the @ci subset that CI runs (280 tests)
+npm run build:e2e && npm run start                          # terminal 2 (e2e build, see below)
+npm run e2e          # terminal 3: every spec, both viewports (440 tests)
+npm run e2e:ci       # the @ci subset that CI runs (330 tests)
 npm run e2e:crawl    # opens 200 trails (fixed seed) on the desktop project, about 4 minutes, needs the full dev database
 npm run shots        # screenshots; set SHOTS_DIR=<folder> (skipped without it)
 ```
 
+- The signed-in and admin specs use a test-only sign-in hook. It is compiled in only by `npm run build:e2e` (which sets `NEXT_PUBLIC_E2E_AUTH=1`); the normal `npm run build` and Vercel builds never contain it. Build with `npm run build:e2e` before `npm run start` for e2e; a normal build leaves those specs without a way to sign in.
 - `e2e/fixtures.ts` is imported by every spec: it answers `POST /api/client-errors` with 204 and `POST /api/feedback` with 201 before anything else, so no test writes error reports or feedback to the database.
 - `e2e/mocks.ts` holds the shared mocks (narrate, similar, chat, elevation, weather, tiles). Point the suite at another server with `E2E_BASE_URL`.
 - Without the full database, only the `@ci` subset is meant to pass; it also runs against the small seeded `trailblaze_ci` database that CI uses.
@@ -212,7 +223,7 @@ npm run shots        # screenshots; set SHOTS_DIR=<folder> (skipped without it)
 
 ### CI
 
-`.github/workflows/ci.yml` runs on every pull request and push (read-only token, no secrets, one run per ref). Job `python` starts a `mongo:7.0` service, installs `requirements-dev.txt` (Python 3.11), then runs the offline commands above: `ai` + `data_engineering` tests, `seed_ci`, and the `backend` tests against `trailblaze_ci`. Job `frontend` (Node 22, in `frontend/nextjs-app`) runs `npm ci`, `npm run lint`, a grep guard that fails on arbitrary `z-[...]` or `text-[...]` values in `src`, and `npm run build`. Job `e2e` seeds `trailblaze_ci`, starts the backend and the production build of the frontend, and runs `npm run e2e:ci` in the preinstalled Google Chrome (the Playwright report is uploaded when it fails).
+`.github/workflows/ci.yml` runs on every pull request and push (read-only token, no secrets, one run per ref). Job `python` starts a `mongo:7.0` service, installs `requirements-dev.txt` (Python 3.11), then runs the offline commands above: `ai` + `data_engineering` tests, `seed_ci`, and the `backend` tests against `trailblaze_ci`. Job `frontend` (Node 22, in `frontend/nextjs-app`) runs `npm ci`, `npm run lint`, a grep guard that fails on arbitrary `z-[...]` or `text-[...]` values in `src`, and `npm run build`. Job `e2e` seeds `trailblaze_ci`, starts the backend and the e2e build of the frontend (`npm run build:e2e`), and runs `npm run e2e:ci` in the preinstalled Google Chrome (the Playwright report is uploaded when it fails).
 
 ## Troubleshooting
 

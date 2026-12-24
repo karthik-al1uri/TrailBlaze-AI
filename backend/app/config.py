@@ -49,5 +49,15 @@ class Settings(BaseSettings):
     FEEDBACK_PER_DAY: int = int(os.getenv("FEEDBACK_PER_DAY", "20"))
     LLM_DAILY_CAP: int = int(os.getenv("LLM_DAILY_CAP", "1000"))
 
+    # Accounts (Firebase Auth, Google sign-in only) and AI gating
+    FIREBASE_PROJECT_ID: str = os.getenv(
+        "FIREBASE_PROJECT_ID", "trailblaze-ai-518501-6a297")
+    # comma-separated, case-insensitive; the token must also have email_verified
+    ADMIN_EMAILS: str = os.getenv("ADMIN_EMAILS", "")
+    USER_AI_DAILY_QUOTA: int = int(os.getenv("USER_AI_DAILY_QUOTA", "30"))
+    # Dev only: also show seeded sample reviews (no uid / is_sample) publicly.
+    SHOW_SAMPLE_REVIEWS: bool = os.getenv(
+        "SHOW_SAMPLE_REVIEWS", "false").lower() == "true"
+
 
 settings = Settings()

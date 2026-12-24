@@ -19,6 +19,11 @@ An AI trail assistant for Colorado. Browse 5,714 trails on an interactive map, o
 - **Honest states.** Loading skeletons, "Can't reach TrailBlaze" with Retry when the backend is down, an "assistant unavailable" notice (never a made-up answer) when the AI is down, and a clear "not found" for a bad link.
 - **Dark mode** (System, Light or Dark, in Me), keyboard access to the map, skip links, and 0 critical or serious axe violations on every screen at phone and desktop sizes.
 - **Report a problem** from Me or any trail: a short message goes to the owner, with no account and no tracking.
+- **Accounts (Google sign-in only).** Browsing, search, trail details, saving trails (kept in your browser) and Report a problem need no account. Writing reviews, condition reports, Ask AI and the itinerary builder need you to sign in. Sign-in uses Firebase Auth; the backend verifies the ID token on every protected request.
+- **AI access.** Ask AI and the itinerary builder also need AI access: request it in the app, and the admin approves it. Each approved user has a daily question quota (`USER_AI_DAILY_QUOTA`, default 30) on top of the per-IP limits and the global daily cap. Answers have thumbs up and down.
+- **Reliability reviews.** A review has a rating, condition tags and "was the listing accurate" checks (length, difficulty, conditions). Reviews show "Verified hiker", never a name. Sample and pre-account reviews are hidden unless `SHOW_SAMPLE_REVIEWS=true`.
+- **Admin dashboard** at `/admin` for the owner (allowlist by verified Google email in `ADMIN_EMAILS`): overview, access requests, users, questions, reviews, client errors, feedback, top trails and a JSON backup export.
+- **Privacy.** A `/privacy` page explains what is stored, and **Delete my account** in Me removes your account data.
 - **Stable trail links.** Every trail has a permanent `trail_id` (for example `cotrex:28996873`, `usfs:946`), and older links keep working through aliases.
 
 ## Architecture
@@ -26,8 +31,10 @@ An AI trail assistant for Colorado. Browse 5,714 trails on an interactive map, o
 ```mermaid
 flowchart LR
     U[Browser] -->|Next.js app on Vercel| F[Frontend<br/>Next.js 15 · React 19 · Leaflet]
-    F -->|/api/* proxy| B[FastAPI backend<br/>Google Cloud Run]
-    B --> M[(MongoDB Atlas<br/>trails, routes, reviews)]
+    U -->|Google sign-in popup| FB[Firebase Auth]
+    F -->|/api/* proxy, Bearer ID token| B[FastAPI backend<br/>Google Cloud Run]
+    B -->|verifies ID tokens with Google public certs| FB
+    B --> M[(MongoDB Atlas<br/>trails, routes, reviews, users)]
     B --> G[LangGraph pipeline]
     G --> R[Router] --> V[FAISS retrieval<br/>5,714 vectors] --> W[Weather agent] --> S[Answer synthesis<br/>GPT-4o-mini]
     B --> X[Live data<br/>Open-Meteo · iNaturalist · NPS · OpenRouteService]
@@ -35,7 +42,7 @@ flowchart LR
 
 1. **Data pipeline** (`data_engineering/`): loaders for COTREX, USFS, OpenStreetMap and NPS normalize and deduplicate trails, assign stable IDs, store route geometry and load MongoDB. `ai/rag/rebuild_index.py` embeds each trail with OpenAI `text-embedding-3-small` (1,536 dimensions) into a FAISS index shipped in the Docker image.
 2. **AI pipeline** (`ai/`): a four-node LangGraph graph (router → retrieval → weather → synthesis), run at temperature 0 and loaded lazily so the API starts fast.
-3. **Backend** (`backend/`): async FastAPI with Motor, gzip responses, per-IP and daily rate limits on AI routes, and a `/health` check that reports the database and index state.
+3. **Backend** (`backend/`): async FastAPI with Motor, gzip responses, Firebase ID token verification, a per-user AI quota, per-IP and daily rate limits on AI routes, an admin API, and a `/health` check that reports the database and index state.
 4. **Frontend** (`frontend/nextjs-app/`): Next.js with Tailwind CSS (design tokens, light and dark), zustand and Leaflet. It warms up the AI backend in the background when the page loads.
 
 More detail, including the API reference: [docs/architecture.md](docs/architecture.md). The original design diagrams are in [docs/assets/diagrams/](docs/assets/diagrams/).
@@ -79,11 +86,12 @@ bash scripts/start.sh
 docker compose up -d --wait
 pytest ai/tests backend/tests data_engineering/tests -m "not live"
 cd frontend/nextjs-app && npm run lint && npm run build
-# end to end (backend on :8000 and `npm run start` on :3000 running):
+# end to end: backend on :8000 and the e2e build served on :3000
+npm run build:e2e && npm run start
 npm run e2e
 ```
 
-There are 261 Python tests: 256 run offline and 5 are marked `live` (4 call OpenAI or the COTREX API, 1 checks the offline network guard). The Playwright suite has 388 tests (194 per viewport at desktop and phone sizes; 280 of them are tagged `@ci`), including an axe accessibility sweep, honest-state and dark-mode checks, and a 200-trail crawl (`npm run e2e:crawl`). Backend tests use a separate local test database (`trailblaze_test`), which is seeded automatically, so they never touch your development data. CI runs three jobs on every push and pull request: `python` (offline tests), `frontend` (lint, a guard against arbitrary z-index and font-size values, and the production build) and `e2e` (the `@ci` Playwright subset in Chrome against a seeded database). See [docs/setup.md](docs/setup.md#end-to-end-tests).
+There are 329 Python tests: 324 run offline and 5 are marked `live` (4 call OpenAI or the COTREX API, 1 checks the offline network guard). The Playwright suite has 440 tests (220 per viewport at desktop and phone sizes; 330 of them are tagged `@ci`), including an axe accessibility sweep, signed-in and admin flows (through a test-only sign-in hook that exists only in `npm run build:e2e` builds, never in normal or Vercel builds), honest-state and dark-mode checks, and a 200-trail crawl (`npm run e2e:crawl`). Backend tests use a separate local test database (`trailblaze_test`), which is seeded automatically, so they never touch your development data. CI runs three jobs on every push and pull request: `python` (offline tests), `frontend` (lint, a guard against arbitrary z-index and font-size values, and the production build) and `e2e` (the `@ci` Playwright subset in Chrome against a seeded database). See [docs/setup.md](docs/setup.md#end-to-end-tests).
 
 ## Deployment
 
@@ -103,7 +111,7 @@ The backend runs as a Docker image on Google Cloud Run and scales to zero. The d
 | Map tiles: OpenStreetMap, [OpenTopoMap](https://opentopomap.org/), Esri World Imagery, [Waymarked Trails](https://hiking.waymarkedtrails.org/) | Base maps and overlay | Attribution shown on the map |
 | [Unsplash](https://unsplash.com/) | Trail photos (when the cache is filled) | Unsplash License |
 
-Trail reviews in the dataset are synthetic sample data generated from trail attributes. They are not real user reviews.
+Seeded sample reviews in the dataset are synthetic, generated from trail attributes. They are not real user reviews and are hidden by default; reviews shown in the app are written by signed-in users.
 
 ## Documentation
 

@@ -13,6 +13,7 @@ import pytest
 import pytest_asyncio
 from httpx import AsyncClient, ASGITransport
 
+from backend.tests.authutil import login
 from backend.app.main import app
 from backend.app.database import connect_db, close_db
 from backend.app.services.ai_service import initialize_ai
@@ -26,7 +27,7 @@ async def client():
     # test, and live tests must not reuse a FAISS index loaded with fakes.
     await initialize_ai()
     transport = ASGITransport(app=app)
-    async with AsyncClient(transport=transport, base_url="http://test") as ac:
+    async with AsyncClient(transport=transport, base_url="http://test", headers=login()) as ac:
         yield ac
     await close_db()
 

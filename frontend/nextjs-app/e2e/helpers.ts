@@ -87,7 +87,7 @@ export async function findCard(page: Page, name: string): Promise<Locator> {
 }
 
 /** Axe on the current screen: fails on any critical or serious violation, listing the rule and nodes. */
-export async function expectNoSeriousA11y(page: Page, scope?: string) {
+export async function expectNoSeriousA11y(page: Page, scope?: string, anyImpact = false) {
   // Axe reads colors, so let finite transitions (sheets sliding in, fades) finish first.
   await page.evaluate(() =>
     Promise.all(
@@ -100,7 +100,7 @@ export async function expectNoSeriousA11y(page: Page, scope?: string) {
   const builder = new AxeBuilder({ page });
   if (scope) builder.include(scope);
   const results = await builder.analyze();
-  const bad = results.violations.filter((v) => v.impact === "critical" || v.impact === "serious");
+  const bad = results.violations.filter((v) => anyImpact || v.impact === "critical" || v.impact === "serious");
   expect(bad.map((v) => `${v.id}: ${v.nodes.map((n) => n.target.join(" ")).join(" | ")}`)).toEqual([]);
 }
 

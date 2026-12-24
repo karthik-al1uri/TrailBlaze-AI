@@ -5,6 +5,8 @@ import { Send, Bot, User, Mic, MicOff, Globe, CalendarDays, TriangleAlert, WifiO
 import ReactMarkdown from "react-markdown";
 import { Button, Chip, IconButton } from "@/components/ui";
 import { COPY } from "@/lib/copy";
+import AnswerFeedback from "@/features/ask/AnswerFeedback";
+import { AiGateCard, quotaLine, useAiAccess, useResetChatOnAccountChange } from "@/features/ask/AiGate";
 import { useChatSend } from "@/features/ask/useChat";
 import { useAppStore, type ChatNotice } from "@/store/app";
 
@@ -79,6 +81,8 @@ export default function ChatPanel({ onPlanTrip }: ChatPanelProps) {
   const notice = useAppStore((s) => s.chatNotice);
   const openTrailRef = useAppStore((s) => s.openTrailRef);
   const send = useChatSend();
+  const gate = useAiAccess();
+  useResetChatOnAccountChange();
   const [input, setInput] = useState("");
   const [isListening, setIsListening] = useState(false);
   const [chatLang, setChatLang] = useState<"en" | "es">("en");
@@ -181,6 +185,9 @@ export default function ChatPanel({ onPlanTrip }: ChatPanelProps) {
                   ))}
                 </div>
               )}
+              {msg.role === "assistant" && msg.id && (
+                <AnswerFeedback key={msg.id} messageId={msg.id} rating={msg.rating} />
+              )}
             </div>
             {msg.role === "user" && (
               <div className="mt-0.5 flex size-8 shrink-0 items-center justify-center rounded-sm bg-accent">
@@ -209,37 +216,48 @@ export default function ChatPanel({ onPlanTrip }: ChatPanelProps) {
       </div>
 
       <div className="shrink-0 border-t border-border bg-surface p-3">
-        <div className="flex gap-2">
-          <input
-            ref={inputRef}
-            type="text"
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => e.key === "Enter" && handleSend()}
-            placeholder="Ask about Colorado trails..."
-            aria-label="Ask about Colorado trails"
-            data-testid="chat-input"
-            className="h-11 min-w-0 flex-1 rounded-sm border border-border-strong bg-surface px-3 text-base text-text placeholder:text-muted"
-            disabled={isLoading}
-          />
-          <IconButton
-            aria-label={isListening ? "Stop listening" : "Voice input"}
-            pressed={isListening}
-            onClick={toggleVoice}
-            className="bg-surface-2"
-          >
-            {isListening ? <MicOff className="size-5" aria-hidden="true" /> : <Mic className="size-5" aria-hidden="true" />}
-          </IconButton>
-          <IconButton
-            aria-label="Send message"
-            onClick={handleSend}
-            disabled={isLoading || !input.trim()}
-            data-testid="chat-send"
-            className="bg-accent text-on-accent hover:bg-accent-hover"
-          >
-            <Send className="size-5" aria-hidden="true" />
-          </IconButton>
-        </div>
+        {gate.access !== "enabled" ? (
+          <AiGateCard access={gate.access} retry={gate.retry} />
+        ) : (
+          <>
+            <div className="flex gap-2">
+              <input
+                ref={inputRef}
+                type="text"
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => e.key === "Enter" && handleSend()}
+                placeholder="Ask about Colorado trails..."
+                aria-label="Ask about Colorado trails"
+                data-testid="chat-input"
+                className="h-11 min-w-0 flex-1 rounded-sm border border-border-strong bg-surface px-3 text-base text-text placeholder:text-muted"
+                disabled={isLoading}
+              />
+              <IconButton
+                aria-label={isListening ? "Stop listening" : "Voice input"}
+                pressed={isListening}
+                onClick={toggleVoice}
+                className="bg-surface-2"
+              >
+                {isListening ? <MicOff className="size-5" aria-hidden="true" /> : <Mic className="size-5" aria-hidden="true" />}
+              </IconButton>
+              <IconButton
+                aria-label="Send message"
+                onClick={handleSend}
+                disabled={isLoading || !input.trim()}
+                data-testid="chat-send"
+                className="bg-accent text-on-accent hover:bg-accent-hover"
+              >
+                <Send className="size-5" aria-hidden="true" />
+              </IconButton>
+            </div>
+            {quotaLine(gate.quota) && (
+              <p className="mt-2 text-xs text-muted" data-testid="ai-quota">
+                {quotaLine(gate.quota)}
+              </p>
+            )}
+          </>
+        )}
       </div>
     </div>
   );

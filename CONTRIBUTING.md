@@ -14,11 +14,12 @@ Run the same checks as CI:
 docker compose up -d --wait
 pytest ai/tests data_engineering/tests backend/tests -m "not live"
 cd frontend/nextjs-app && npm run lint && npm run build
-# end to end: needs the backend on :8000 and `npm run start` (the production build) on :3000
+# end to end: needs the backend on :8000 and the e2e build (`npm run build:e2e`, then `npm run start`) on :3000
+npm run build:e2e && npm run start   # in its own terminal
 npm run e2e
 ```
 
-- `npm run e2e` runs the Playwright suite in your installed Google Chrome (never run `playwright install`). It needs the backend and the production build running; see [End-to-end tests](docs/setup.md#end-to-end-tests) in the setup guide. CI runs the `@ci` subset (`npm run e2e:ci`) against a seeded database, so a pull request that changes the UI should pass `npm run e2e:ci` locally first.
+- `npm run e2e` runs the Playwright suite in your installed Google Chrome (never run `playwright install`). It needs the backend and the e2e build (`npm run build:e2e`, which adds a test-only sign-in hook that normal and Vercel builds never contain) running; see [End-to-end tests](docs/setup.md#end-to-end-tests) in the setup guide. CI runs the `@ci` subset (`npm run e2e:ci`) against a seeded database, so a pull request that changes the UI should pass `npm run e2e:ci` locally first.
 - CI also fails the build if `src` contains an arbitrary `z-[...]` or `text-[...]` value: use the tokens in `globals.css`.
 
 - Backend tests use a throwaway database (`trailblaze_test` by default). They never touch your dev database or Atlas.

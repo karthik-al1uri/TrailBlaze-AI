@@ -5,6 +5,7 @@ through the full LangGraph orchestration (router → retriever → weather → s
 """
 
 import asyncio
+import contextvars
 import os
 import logging
 import time
@@ -251,8 +252,17 @@ async def run_query(
         "language": language,
     }
 
+    from ai.langgraph.agents import usage_sink
+
+    # run_in_executor does not carry contextvars; run the graph in a copied
+    # context that holds the usage sink, then attach what it collected.
+    sink: List[Dict[str, Any]] = []
+    ctx = contextvars.copy_context()
+    ctx.run(usage_sink.set, sink)
     loop = asyncio.get_event_loop()
-    result = await loop.run_in_executor(None, _compiled_graph.invoke, initial_state)
+    result = await loop.run_in_executor(
+        None, ctx.run, _compiled_graph.invoke, initial_state)
+    result["llm_usage"] = sink
     return result
 
 
