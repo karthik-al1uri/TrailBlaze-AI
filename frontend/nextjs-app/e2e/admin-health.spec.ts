@@ -12,6 +12,8 @@ const hours = Array.from({ length: 24 }, (_, i) => ({
   ai_calls: i === 22 ? 5 : 0,
   thumbs_up: 0,
   thumbs_down: 0,
+  http_5xx: i === 21 ? 4 : 0,
+  ai_failures: i === 21 ? 1 : 0,
 }));
 
 test("admin Health: counts, not-recorded notes and the test error button @ci", async ({ page }) => {
@@ -24,7 +26,7 @@ test("admin Health: counts, not-recorded notes and the test error button @ci", a
       body: JSON.stringify({
         generated_at: "2026-12-30T23:30:00Z",
         hours,
-        totals: { client_errors: 2, user_reports: 0, ai_calls: 5, thumbs_up: 0, thumbs_down: 0 },
+        totals: { client_errors: 2, user_reports: 0, ai_calls: 5, thumbs_up: 0, thumbs_down: 0, http_5xx: 4, ai_failures: 1 },
         thumbs_down_rate: null,
         assistant_unavailable: "not recorded",
         quota_hits: "not recorded",
@@ -41,6 +43,8 @@ test("admin Health: counts, not-recorded notes and the test error button @ci", a
   await page.goto("/admin");
   await page.getByTestId("admin-tab-health").click();
   await expect(page.getByTestId("health-errors")).toContainText("2");
+  await expect(page.getByTestId("health-5xx")).toContainText("4");
+  await expect(page.getByTestId("health-ai-failures")).toContainText("1");
   await expect(page.getByTestId("health-build")).toContainText("abc1234");
   await expect(page.getByText("Assistant unavailable").first()).toBeVisible();
   await expect(page.getByRole("region", { name: "Counts per hour" })).toBeVisible();

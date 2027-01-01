@@ -5,15 +5,22 @@ What tells the owner that something is wrong, and what to do about it. Set up by
 
 ## What is watched
 
+Email goes to the owner for exactly two things: the site is down, or deep health is failing.
+Everything else is read in `/admin`, Health (counts per hour) or with `scripts/monitoring/pull_report.sh`.
+
 | Signal | Where it comes from | Emails the owner |
 |---|---|---|
-| Site or API down | Uptime check on `/health` (existing) | Yes (existing alert) |
+| Site or API down | Uptime check on `/health` (existing) and its alert | Yes |
+| Deep health failing (database, index, search, model settings) | Uptime check on `/api/health/deep` every 5 min from 3 regions; policy `TrailBlaze: deep health failing` fires when 2 or more regions fail | Yes |
 | Broken flow on the live site | GitHub Actions `prod-smoke` (every 6 hours) | Yes, GitHub's failed-run email |
-| 5xx spike | log-based metric `http_5xx` | Yes |
-| AI failure spike | log-based metric `ai_failures` | Yes |
-| Someone used "Report a problem" | log-based metric `user_reports` | Yes |
-| New backend exception | Error Reporting (groups stack traces) | Yes, once notifications are on (console step) |
-| Frontend errors | `/admin`, Errors and Health | No (look at it; see "Client errors") |
+| 5xx responses | `/admin`, Health (`http_5xx` per hour) and `pull_report.sh` | No |
+| AI failures (chat answered 503) | `/admin`, Health (`ai_failures` per hour) and `pull_report.sh` | No |
+| Someone used "Report a problem" | `/admin`, Feedback and Health; `pull_report.sh` (ids only) | No |
+| Backend exceptions | Error Reporting in the console (email notifications stay off); `pull_report.sh` | No |
+| Frontend errors | `/admin`, Errors and Health; `pull_report.sh` (fingerprints) | No |
+
+The 5xx, AI-failure and user-report alert policies and their log-based metrics were removed
+(owner decision, January 2027). `teardown_alerts.sh` deletes them if an older setup created them.
 
 Logs are one JSON object per line (`severity`, `message`, and for requests `request_id`, `method`,
 `route`, `status`, `latency_ms`, `build_id`, `uid_hash`). They never contain emails, names, tokens,
@@ -21,31 +28,38 @@ prompts, query strings or request bodies. `uid_hash` is a salted sha256 prefix o
 (salt: env `LOG_UID_SALT`). `build_id` is env `BUILD_ID`, else the Cloud Run revision, else the app
 version.
 
-Not stored anywhere in MongoDB (so "not recorded" in the admin Health section): assistant-unavailable
-and quota outcomes, and AI latency. They are in the request log: status 503 on `/api/chat` means
-the assistant was unavailable, 429 means a quota or rate limit, and `latency_ms` on `/api/chat`
-gives latency.
+Not stored in MongoDB (so "not recorded" in the admin Health section): quota outcomes and AI latency.
+They are in the request log: 429 means a quota or rate limit, and `latency_ms` on `/api/chat` gives
+latency. Assistant unavailable (503 on the chat routes) is counted per hour as `ai_failures`.
 
-## The alerts
+## Where problems show up
 
-### TrailBlaze: 5xx spike (more than 5 in 5 minutes)
-The API answered with a server error more than 5 times. First checks:
+### Admin Health (`/admin`, Health)
+Counts per hour for the last 24 hours: app (frontend) errors, server errors (5xx), AI failures, user
+reports, AI calls and thumbs. 5xx and AI failures are counted by the request middleware
+(`backend/app/logging_setup.py`) in the `health_hourly` collection: one document per UTC hour with
+`http_5xx` and `ai_failures` (chat routes answered 503). It is written only when a response is 5xx (one
+cheap upsert, fire and forget with a 1 s timeout; a failure writes one WARNING log and never affects the
+request). It stores counts only, nothing personal, and is deleted after 30 days (TTL index).
+
+First checks when 5xx or AI failures rise:
 1. `/api/health/deep`: which check fails (database, index, search, model_config)?
 2. Error Reporting: is there a new group? Open it, read the stack trace.
 3. Logs Explorer: `jsonPayload.event="request" AND jsonPayload.status>=500`, note `route` and `build_id`.
    If all errors began with a new `build_id`, roll back (below).
+4. AI failures: `/health` (`index.loaded`, `graph`, `index.state`), the "LangGraph pipeline error" entry
+   next to the 503, OpenAI status and spend. A cold start can cause a few 503s; repeated ones after a
+   deploy mean roll back.
 
-### TrailBlaze: AI failure spike (more than 3 in 10 minutes)
-The chat routes answered 503 (assistant unavailable): the index or graph failed to load, or the
-pipeline raised. First checks:
-1. `/health`: `index.loaded`, `graph`, `index.state` ("failed" shows the error class).
-2. Logs Explorer: `jsonPayload.route="/api/chat" AND jsonPayload.status=503`, and the
-   "LangGraph pipeline error" entry next to it (stack trace).
-3. OpenAI status and spend; model env names via `/api/health/deep` (`model_config`).
-A cold start can cause a few 503s; repeated ones after a deploy mean roll back.
-
-### TrailBlaze: new user report (above 0 in 5 minutes)
-Someone sent a message. Read it in `/admin`, Feedback (the log line only has the id and kind).
+### pull_report.sh (local report, read only)
+`scripts/monitoring/pull_report.sh [--hours N]` reads Cloud Logging (and uptime samples from Cloud
+Monitoring if the installed gcloud can) for the last 24 hours and appends a block to `report.log` in the
+repo root (git-ignored), in the report.log format `time MT | source | what failed | likely cause | fix or
+status | commit`, status `OPEN (auto)`, times in America/Denver. One line per group: 5xx by route
+template and status, AI failures, unhandled exceptions by first line, user reports (ids only), client
+errors by fingerprint, uptime check failures for `/health` and `/api/health/deep`. It prints
+"no problems" when empty. It never prints tokens, emails, uids or message bodies. `DRY_RUN=1` prints the
+gcloud commands and writes nothing. Edit the status by hand when something is fixed.
 
 ### Deep health (`GET /api/health/deep`)
 200 when the database answers a query, the FAISS index is loaded with the expected vector count
@@ -98,21 +112,30 @@ All test data is clearly marked; delete the rows afterwards.
 1. Backend exception: as admin, `POST /api/admin/health/test-error` (for example with a fresh
    Firebase ID token: `curl -X POST -H "Authorization: Bearer $TOKEN" https://<api>/api/admin/health/test-error`).
    Expect a 500 with `reason: server_error`, a new Error Reporting group "FIRE DRILL test exception",
-   and (with notifications on) an email. One drill request will not trip the 5xx alert (needs more than 5).
+   one more `http_5xx` in `/admin`, Health for the current hour, and a line in `pull_report.sh` output
+   ("unhandled exception: RuntimeError: FIRE DRILL ..."). No email (Error Reporting email is off).
 2. Frontend error: `/admin`, Health, "Send test frontend error". Expect a row in Errors with
-   "FIRE DRILL test frontend error" and a count in Health.
-3. User report: Me, Report a problem, message "FIRE DRILL test report". Expect the
-   `TrailBlaze: new user report` email within about 5 minutes.
-4. Confirm each email arrived. Then delete the test rows: in MongoDB `feedback` (the FIRE DRILL
-   message) and `client_errors` (message starting "FIRE DRILL"); mark the Error Reporting group resolved.
+   "FIRE DRILL test frontend error", a count in Health and a `client error <fingerprint>` line in
+   `pull_report.sh`.
+3. User report: Me, Report a problem, message "FIRE DRILL test report". Expect it in `/admin`, Feedback,
+   in the Health user reports count, and as `user report created (ids: ...)` in `pull_report.sh`.
+4. Email path: email is only for site down and deep health. Check that the uptime check
+   `TrailBlaze: deep health` is green in Cloud Monitoring, Uptime checks, and that the policy
+   `TrailBlaze: deep health failing` is enabled and lists the email channel. A full test is
+   optional: pause nothing in production; instead temporarily set `EXPECTED_INDEX_VECTORS` to a wrong
+   number on a test revision with no traffic, or trust the policy JSON (TODO: verify by a real failure).
+5. Delete the test rows: in MongoDB `feedback` (the FIRE DRILL message) and `client_errors` (message
+   starting "FIRE DRILL"); mark the Error Reporting group resolved.
 
 ## Cost and changes
 
-3 alert conditions (about $0.30/month at $0.10 each; TODO: verify on the Cloud Monitoring pricing
-page), Error Reporting and the uptime check are free, GitHub Actions minutes for the smoke test are
-within the free tier (about 120 runs a month of a couple of minutes each; TODO: verify). Cap for this
-stage: $1/month. The earlier "$0.00" note on the uptime alert is wrong since Cloud Monitoring began
-charging per condition: correct it wherever it is repeated.
+2 alert conditions in total: the existing `/health` one and `deep health failing` (about $0.20/month at
+$0.10 each; TODO: verify Cloud Monitoring pricing for alert conditions and uptime checks). The new
+uptime check runs every 5 minutes from 3 regions (TODO: verify uptime check pricing). Error Reporting is
+free, GitHub Actions minutes for the smoke test are within the free tier (about 120 runs a month of a
+couple of minutes each; TODO: verify). Cap for this stage: $1/month. The earlier "$0.00" note on the
+uptime alert is wrong since Cloud Monitoring began charging per condition: correct it wherever it is
+repeated.
 To remove everything: `scripts/monitoring/teardown_alerts.sh`.
 
 ## Known stale text (not edited here)
