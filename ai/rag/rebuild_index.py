@@ -13,6 +13,12 @@ Usage:
 Every trail must have a trail_id (the migration guarantees one); it is stored in
 document metadata. Coordinates come from the trail_locations collection, joined
 by trail_id. A trail's own lat/lng wins over trail_locations.
+
+Stage 4.5a overlay: the corrections live in the trail_metrics collection (manager_fix,
+length_mi, elevation_gain_ft, region, location_fix, exclude_from_map). They are applied with
+backend.app.services.trail_metrics.apply_quality (the same function the API uses; that module
+only imports math/typing), so the document text and metadata carry the corrected values.
+Trails with exclude_from_map are left out of the index.
 """
 
 import argparse
@@ -30,6 +36,8 @@ from langchain_core.documents import Document
 from langchain_openai import OpenAIEmbeddings
 from langchain_community.vectorstores import FAISS
 from pymongo import MongoClient
+
+from backend.app.services.trail_metrics import apply_quality
 
 logging.basicConfig(level=logging.INFO, format="%(levelname)s: %(message)s")
 logger = logging.getLogger(__name__)
@@ -111,9 +119,35 @@ def require_trail_id(trail: Dict[str, Any]) -> str:
     return tid
 
 
-def resolve_coordinates(trail: Dict[str, Any], locations: Locations):
-    """Return (lat, lng, outcome, method). A trail's own lat/lng wins."""
+def build_metrics_lookup(metric_docs) -> Dict[str, Dict[str, Any]]:
+    """Map trail_id -> trail_metrics doc."""
+    return {d["trail_id"]: d for d in metric_docs if d.get("trail_id")}
+
+
+def apply_overlay(trails, metrics: Dict[str, Dict[str, Any]]):
+    """Apply the trail_metrics corrections; drop trails excluded from the map.
+
+    Returns (kept_trails, excluded_count). The trail dicts are corrected in place (manager,
+    length_miles, elevation_gain_ft, region), exactly as the API does.
+    """
+    kept, excluded = [], 0
+    for t in trails:
+        m = metrics.get(t.get("trail_id"))
+        if m and m.get("exclude_from_map"):
+            excluded += 1
+            continue
+        apply_quality(t, m)
+        kept.append(t)
+    return kept, excluded
+
+
+def resolve_coordinates(trail: Dict[str, Any], locations: Locations,
+                        metrics: Optional[Dict[str, Dict[str, Any]]] = None):
+    """Return (lat, lng, outcome, method). The metrics location_fix wins, then a trail's own lat/lng."""
     tid = require_trail_id(trail)
+    fix = ((metrics or {}).get(tid) or {}).get("location_fix")
+    if fix:
+        return fix["lat"], fix["lng"], OUTCOME_LOCATION, "location_fix"
     if trail.get("lat") and trail.get("lng"):
         return trail["lat"], trail["lng"], OUTCOME_OWN, OUTCOME_OWN
     entry = locations.get(tid)
@@ -153,9 +187,53 @@ def _print_summary(summary: Dict[str, Dict[str, Any]]) -> None:
         print(f"  {m}: {methods[m]}")
 
 
-def _trail_to_document(trail: Dict[str, Any], locations: Optional[Locations] = None) -> Document:
-    """Convert a MongoDB trail to a LangChain Document with full metadata."""
-    lat, lng, _, _ = resolve_coordinates(trail, locations or {})
+def load_index_metadata(index_dir: str = INDEX_DIR) -> Dict[str, Dict[str, Any]]:
+    """trail_id -> metadata of the documents in the current saved index ({} when there is none)."""
+    import pickle
+    path = os.path.join(index_dir, "index.pkl")
+    if not os.path.exists(path):
+        return {}
+    with open(path, "rb") as f:   # our own file, written by save_local
+        docstore = pickle.load(f)[0]
+    return {d.metadata["trail_id"]: d.metadata for d in docstore._dict.values()
+            if d.metadata.get("trail_id")}
+
+
+CHANGE_FIELDS = (("manager", "manager"), ("length", "distance_miles"),
+                 ("gain", "elevation_gain_ft"), ("region", "region"))
+
+
+def _norm(field: str, v: Any):
+    if isinstance(v, (int, float)) and not isinstance(v, bool):
+        return round(float(v), 2)
+    return v or None
+
+
+def count_changes(documents, current: Dict[str, Dict[str, Any]]) -> Dict[str, int]:
+    """How many new documents differ from the current index metadata, per field.
+
+    Only trails present in both are compared; `new` / `dropped` count the rest.
+    """
+    out = {label: 0 for label, _ in CHANGE_FIELDS}
+    new_ids = set()
+    for d in documents:
+        tid = d.metadata["trail_id"]
+        new_ids.add(tid)
+        old = current.get(tid)
+        if old is None:
+            continue
+        for label, key in CHANGE_FIELDS:
+            if _norm(key, old.get(key)) != _norm(key, d.metadata.get(key)):
+                out[label] += 1
+    out["new"] = len(new_ids - set(current))
+    out["dropped"] = len(set(current) - new_ids)
+    return out
+
+
+def _trail_to_document(trail: Dict[str, Any], locations: Optional[Locations] = None,
+                       metrics: Optional[Dict[str, Dict[str, Any]]] = None) -> Document:
+    """Convert a (corrected) MongoDB trail to a LangChain Document with full metadata."""
+    lat, lng, _, _ = resolve_coordinates(trail, locations or {}, metrics)
     text = _trail_to_text(trail)
     manager = trail.get("manager", "")
     region = trail.get("region", "")
@@ -227,9 +305,25 @@ def main():
         require_trail_id(t)
     locations = build_location_lookup(
         db.trail_locations.find({}, {"_id": 0, "trail_id": 1, "lat": 1, "lng": 1, "method": 1}))
-    resolved = [resolve_coordinates(t, locations) for t in valid_trails]
-    documents = [_trail_to_document(t, locations) for t in valid_trails]
+    metrics = build_metrics_lookup(db.trail_metrics.find({}, {"_id": 0}))
+    valid_trails, excluded = apply_overlay(valid_trails, metrics)
+    print(f"Quality overlay: {len(metrics)} trail_metrics rows; "
+          f"{excluded} trails excluded (exclude_from_map); {len(valid_trails)} kept.")
+    resolved = [resolve_coordinates(t, locations, metrics) for t in valid_trails]
+    documents = [_trail_to_document(t, locations, metrics) for t in valid_trails]
     _print_summary(summarize(valid_trails, resolved))
+
+    current = load_index_metadata()
+    if current:
+        ch = count_changes(documents, current)
+        label = f"source {args.source}" if args.source else "full index"
+        print(f"Changes vs current index metadata ({len(current)} docs, {label}):")
+        print(f"  manager changed: {ch['manager']}")
+        print(f"  length changed:  {ch['length']}")
+        print(f"  gain changed:    {ch['gain']}")
+        print(f"  region changed:  {ch['region']}")
+        print(f"  new trails: {ch['new']}, trails no longer indexed: "
+              f"{ch['dropped'] if not args.source else 'n/a (--source merge)'}")
 
     if args.dry_run:
         print(f"Dry run: {len(documents)} documents built. No embeddings, nothing written.")

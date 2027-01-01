@@ -104,13 +104,24 @@ def _round(value, digits: int):
 
 def _trimmed_quality(t: dict) -> dict:
     """Data-quality fields for /featured, trimmed like the rest of the payload: only set values,
-    numbers rounded; exclude_from_map is never sent (those trails are skipped)."""
+    numbers rounded; exclude_from_map is never sent (those trails are skipped).
+
+    Also omitted (absent means the default): mapped_length_miles / listed_length_miles when equal to
+    length_miles, length_source when "listed", elevation_gain_source when "computed"."""
     out = {}
     for k in tm.QUALITY_FIELDS:
         v = t.get(k)
         if k == "exclude_from_map" or v is None or v is False or v == [] or v == "":
             continue
         out[k] = _round(v, 2) if isinstance(v, float) else v
+    length = _round(t.get("length_miles"), 2)
+    for k in ("mapped_length_miles", "listed_length_miles"):
+        if k in out and length is not None and out[k] == length:
+            del out[k]
+    if out.get("length_source") == tm.DEFAULT_LENGTH_SOURCE:
+        del out["length_source"]
+    if out.get("elevation_gain_source") == tm.DEFAULT_ELEVATION_SOURCE:
+        del out["elevation_gain_source"]
     return out
 
 

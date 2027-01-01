@@ -12,7 +12,7 @@ from backend.app.main import app
 
 BIG, SHORT, PLAIN = "osm:q45-big", "osm:q45-short", "osm:q45-plain"
 IDS = [BIG, SHORT, PLAIN]
-COLLS = ("trails", "trail_metrics", "trail_routes", "trail_profiles", "trail_geometry")
+COLLS = ("trails", "trail_metrics", "trail_routes", "trail_profiles", "trail_geometry", "trail_locations")
 
 RAW = [[[-105.0, 39.9], [-105.0, 39.91]], [[-105.0, 39.95], [-105.0, 39.96]]]   # stored, unordered
 CLEAN = [[[-105.0, 39.9], [-105.0, 39.91], [-105.0, 39.92]]]                     # stitched route
@@ -35,6 +35,10 @@ async def client():
          "length_miles": 0.18, "elevation_gain_ft": 40},
         {"trail_id": PLAIN, "name": "Q45 Plain Trail", "source": "OSM", "difficulty": "easy",
          "length_miles": 2.0},   # no metrics row: behaves as before
+    ])
+    await db.trail_locations.insert_many([
+        {"trail_id": BIG, "source": "osm", "name": "Q45 Big Loop", "lat": 39.9, "lng": -105.0},
+        {"trail_id": PLAIN, "source": "osm", "name": "Q45 Plain Trail", "lat": 39.5, "lng": -105.5},
     ])
     await db.trail_metrics.insert_many([
         {"trail_id": BIG, "listed_length_mi": 5.0, "mapped_length_mi": 12.38, "length_primary": "mapped",
@@ -74,6 +78,27 @@ async def test_by_id_uses_mapped_length_computed_gain_time_and_fixed_manager(cli
     assert t["low_confidence"] is False and t["hidden_fields"] == []
     assert t["reviews"] == [] and t["avg_rating"] is None and t["review_count"] == 0  # synthetic dropped
     assert isinstance(t["trailblaze_score"], float)
+
+
+@pytest.mark.asyncio
+async def test_featured_omits_values_equal_to_length_and_default_sources(client):
+    by = {t["trail_id"]: t for t in (await client.get("/api/trails/featured")).json()["trails"]}
+    big, plain = by[BIG], by[PLAIN]
+    # mapped == length_miles and computed (default) gain source are omitted; the differing listed length stays
+    assert big["length_miles"] == 12.38 and "mapped_length_miles" not in big
+    assert big["listed_length_miles"] == 5.0 and big["length_source"] == "mapped"
+    assert big["elevation_gain_ft"] == 1800 and "elevation_gain_source" not in big
+    assert big["est_time_min"] == 300
+    # no metrics row: listed == length_miles and the default "listed" source are omitted
+    assert plain["length_miles"] == 2.0
+    assert not {"listed_length_miles", "mapped_length_miles", "length_source", "elevation_gain_source"} & set(plain)
+
+
+@pytest.mark.asyncio
+async def test_featured_keeps_non_default_elevation_source(client):
+    await get_db().trail_metrics.update_one({"trail_id": BIG}, {"$set": {"elevation_gain_source": "listed"}})
+    big = {t["trail_id"]: t for t in (await client.get("/api/trails/featured")).json()["trails"]}[BIG]
+    assert big["elevation_gain_source"] == "listed"
 
 
 @pytest.mark.asyncio

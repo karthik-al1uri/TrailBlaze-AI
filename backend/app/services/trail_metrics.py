@@ -14,6 +14,10 @@ QUALITY_FIELDS = (
     "est_time_min", "low_confidence", "low_confidence_reasons", "hidden_fields", "exclude_from_map",
 )
 
+# /featured omits these sources when they hold the default value (absent means default).
+DEFAULT_LENGTH_SOURCE = "listed"
+DEFAULT_ELEVATION_SOURCE = "computed"
+
 REGION_FOR_FIX = None  # resolved lazily (ai package import is heavy)
 
 
