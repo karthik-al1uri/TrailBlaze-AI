@@ -3,10 +3,14 @@ AI Trail Narrator: a 2-3 sentence "Trail summary" from GPT-4o-mini.
 
 The prompt gets the trail's difficulty, length (the mapped length when the data-quality batch has one),
 elevation gain and the live weather, and must not contradict them (an Easy 0.2 mi trail is never
-"challenging"). Each summary is cached per trail_id for 3 hours (the weather window) in the
+"challenging"). The prompt is built only from server-side facts: the trail record and weather fetched
+on the server for the trail's coordinates. `weather_summary` and `season` in the request body are
+accepted for old clients but never used, so client text can not reach the model or the shared cache.
+Each summary is cached per trail_id for 3 hours (the weather window) in the
 `narrate_cache` collection (TTL index on `created_at`, created on first use), shared by all users.
 """
 
+import asyncio
 import os
 import logging
 from pathlib import Path
@@ -68,6 +72,46 @@ async def _ensure_cache_index(db) -> None:
     _indexed_dbs.add(db.name)
 
 
+def _clean_name(value: str) -> str:
+    """Client trail name for an unknown trail: letters, digits and simple punctuation, at most 80."""
+    return re.sub(r"[^\w .,'&()/-]", "", value or "")[:80].strip() or "this trail"
+
+
+def _season(now: datetime) -> str:
+    return {12: "winter", 1: "winter", 2: "winter", 3: "spring", 4: "spring", 5: "spring",
+            6: "summer", 7: "summer", 8: "summer"}.get(now.month, "fall")
+
+
+async def server_weather(db, trail_id: Optional[str]) -> str:
+    """Short conditions line from a server-side fetch at the trail's coordinates ('' when unknown).
+
+    Built from numeric and enumerated fields only, never from free text, so it is safe to cache.
+    """
+    if not trail_id:
+        return ""
+    try:
+        from backend.app.services.trail_lookup import location_for
+        loc = await location_for(db, trail_id)
+        if not loc or loc.get("lat") is None or loc.get("lng") is None:
+            return ""
+        from ai.services.weather import WMO_CODES, fetch_weather_by_coords
+        w = await asyncio.to_thread(fetch_weather_by_coords, loc["lat"], loc["lng"], "the trail")
+        if w.get("error") or w.get("temperature_f") is None:
+            return ""
+        sky = w.get("sky_condition") if w.get("sky_condition") in WMO_CODES.values() else "unknown sky"
+        parts = [f"{sky}", f"{float(w['temperature_f']):.0f} F"]
+        if isinstance(w.get("wind_gusts_mph"), (int, float)):
+            parts.append(f"gusts to {w['wind_gusts_mph']:.0f} mph")
+        if isinstance(w.get("afternoon_precip_max_pct"), (int, float)):
+            parts.append(f"afternoon rain chance up to {w['afternoon_precip_max_pct']:.0f}%")
+        if w.get("thunderstorm_risk"):
+            parts.append("thunderstorms possible this afternoon")
+        return ", ".join(parts)
+    except Exception as exc:
+        logger.warning("narrate weather failed: %s", type(exc).__name__)
+        return ""
+
+
 def _iso(dt: datetime) -> str:
     if dt.tzinfo is None:
         dt = dt.replace(tzinfo=timezone.utc)
@@ -80,7 +124,7 @@ async def trail_facts(db, req: NarrateRequest) -> dict:
         "_id": 0, "trail_id": 1, "name": 1, "difficulty": 1, "length_miles": 1,
         "elevation_gain_ft": 1})
     if not trail or not trail.get("trail_id"):
-        return {"trail_id": None, "name": req.trail_name, "difficulty": None, "length_mi": None,
+        return {"trail_id": None, "name": _clean_name(req.trail_name), "difficulty": None, "length_mi": None,
                 "gain_ft": None}
     from backend.app.services import trail_metrics as tm
     m = (await tm.metrics_by_id(db, [trail["trail_id"]])).get(trail["trail_id"])
@@ -92,15 +136,18 @@ async def trail_facts(db, req: NarrateRequest) -> dict:
 
 
 def build_prompt(req: NarrateRequest, facts: dict, strict: bool = False) -> str:
-    """Prompt with the trail's known facts; unknown ones are said to be unknown."""
+    """Prompt with the trail's known facts; unknown ones are said to be unknown.
+
+    Only `facts` (server-side) is used; the request's own weather/season text is ignored.
+    """
     diff = {"easy": "Easy", "moderate": "Moderate", "hard": "Hard"}.get(facts.get("difficulty") or "")
     length, gain = facts.get("length_mi"), facts.get("gain_ft")
     lines = [
         f"Difficulty: {diff or 'unknown'}",
         f"Length: {length:g} miles" if length else "Length: unknown",
         f"Elevation gain: {gain:,.0f} ft" if gain else "Elevation gain: unknown",
-        f"Current conditions: {req.weather_summary or 'unknown'}",
-        f"Season: {req.season or 'unknown'}",
+        f"Current conditions: {facts.get('weather') or 'unknown'}",
+        f"Season: {facts.get('season') or 'unknown'}",
     ]
     rules = (
         "Use only these facts about the trail and never contradict them: do not call an Easy or "
@@ -111,7 +158,7 @@ def build_prompt(req: NarrateRequest, facts: dict, strict: bool = False) -> str:
     if strict:
         rules += "Do not use the words challenging, strenuous, difficult, demanding or grueling. "
     return (
-        f"Write a 2-3 sentence hiking preview for {facts.get('name') or req.trail_name}.\n"
+        f"Write a 2-3 sentence hiking preview for {facts.get('name') or _clean_name(req.trail_name)}.\n"
         + "\n".join(lines) + "\n"
         + rules
         + "Be specific, practical, and safety-aware. "
@@ -252,6 +299,8 @@ async def narrate_trail(req: NarrateRequest, request: Request,
             logger.warning("OPENAI_API_KEY not configured")
         return await assistant_unavailable(request)
 
+    facts["weather"] = await server_weather(db, facts["trail_id"])
+    facts["season"] = _season(datetime.now(timezone.utc))
     model = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
     narrative = await _complete(build_prompt(req, facts), api_key, model, uid)
     if narrative is not None and contradicts(narrative, facts):

@@ -8,6 +8,7 @@ Fallback: the legacy Unsplash cache (`trail_photos`, python -m backend.scripts.c
 """
 
 import logging
+import time
 from typing import List, Optional
 
 from fastapi import APIRouter, HTTPException, Query
@@ -46,6 +47,12 @@ class TrailPhoto(BaseModel):
     lng: Optional[float] = None
 
 
+def _live(photos: list) -> list:
+    """Drop photos whose signed url has expired (Mapillary `expires_at`, unix seconds)."""
+    now = time.time()
+    return [p for p in photos if not p.get("expires_at") or p["expires_at"] > now]
+
+
 class PhotoResponse(BaseModel):
     trail_name: str
     photos: List[TrailPhoto]
@@ -73,10 +80,11 @@ async def get_trail_photos(
         if not name:
             name = trail["name"] if trail else trail_id
         v2 = await db.trail_photos_v2.find_one({"trail_id": trail_id}, {"_id": 0, "photos": 1})
-        if v2 and v2.get("photos"):
+        live = _live(v2["photos"]) if v2 and v2.get("photos") else []
+        if live:
             return PhotoResponse(trail_name=name, photos=[
                 TrailPhoto(**{**p, "description": p.get("description") or p.get("title") or ""})
-                for p in v2["photos"][:MAX_PHOTOS]])
+                for p in live[:MAX_PHOTOS]])
         cached = await db.trail_photos.find_one({"trail_id": trail_id}, {"_id": 0})
     if not cached and name:
         # Legacy name lookup; skip docs already tagged with another trail's id.

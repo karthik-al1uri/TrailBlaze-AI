@@ -50,9 +50,12 @@ def query_centres(paths, spacing_mi: float = CENTRE_SPACING_MI, max_n: int = MAX
     """Points along the route (spaced about `spacing_mi`, at most max_n) to search around."""
     total = geo.paths_length_mi(paths)
     n = max(1, min(max_n, int(total / spacing_mi) + 1))
-    samples = geo.resample(paths, step_m=max(total * geo.MI_TO_M / max(n, 1), 50.0), min_points=n, max_points=n)
-    return [(s["lat"], s["lng"]) for s in samples][:n] if n > 1 else [
-        (samples[len(samples) // 2]["lat"], samples[len(samples) // 2]["lng"])]
+    if n == 1:  # short route: one search around its middle (resample needs at least 2 points)
+        samples = geo.resample(paths, step_m=50.0, min_points=3, max_points=3)
+        mid = samples[len(samples) // 2]
+        return [(mid["lat"], mid["lng"])]
+    samples = geo.resample(paths, step_m=max(total * geo.MI_TO_M / n, 50.0), min_points=n, max_points=n)
+    return [(s["lat"], s["lng"]) for s in samples][:n]
 
 
 # ---------------------------------------------------------------- Wikimedia
@@ -165,13 +168,29 @@ def parse_mapillary(im: Dict, paths) -> Optional[Dict]:
     if d > rules.MAPILLARY_MAX_DISTANCE_M:
         return None
     creator = (im.get("creator") or {}).get("username")
+    expires = url_expiry(url, im.get("thumb_256_url"))
     return {
         "url": url, "thumb_url": im.get("thumb_256_url") or url, "width": im.get("width") or 1024,
         "height": im.get("height") or 768, "title": "Street-level photo",
         "credit": creator or "Mapillary contributor", "license": "CC BY-SA 4.0",
         "license_url": "https://creativecommons.org/licenses/by-sa/4.0/", "source": "mapillary",
         "source_page_url": f"https://www.mapillary.com/app/?pKey={im['id']}",
-        "distance_m": round(d), "lat": geom[1], "lng": geom[0]}
+        "distance_m": round(d), "lat": geom[1], "lng": geom[0],
+        **({"expires_at": expires} if expires else {})}
+
+
+def url_expiry(*urls) -> Optional[int]:
+    """Earliest unix time at which signed CDN urls stop working (`oe=<hex>` parameter), or None.
+
+    Mapillary thumb urls are signed and expire about three weeks after they are fetched; the photos
+    endpoint stops serving an image once this time has passed, so the UI never shows a broken image.
+    """
+    times = []
+    for u in urls:
+        m = re.search(r"[?&]oe=([0-9A-Fa-f]{6,10})(?:&|$)", u or "")
+        if m:
+            times.append(int(m.group(1), 16))
+    return min(times) if times else None
 
 
 # ---------------------------------------------------------------- NPS
@@ -277,6 +296,10 @@ def run_photos(db, client: PoliteClient, n: Optional[int] = None, sources=("wiki
                 except HttpError as exc:
                     stats["errors"][src] += 1
                     logger.warning("%s %s: %s", src, tid, exc)
+                    continue
+                except Exception as exc:  # one odd trail must not end a multi-hour batch
+                    stats["errors"][src] += 1
+                    logger.warning("%s %s: unexpected %s", src, tid, type(exc).__name__)
                     continue
                 with lock:
                     stats["searched"][src] += 1
