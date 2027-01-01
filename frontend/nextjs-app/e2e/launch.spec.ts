@@ -105,7 +105,7 @@ test.describe("security headers", () => {
       expect(h["x-content-type-options"], path).toBe("nosniff");
       expect(h["referrer-policy"], path).toBe("strict-origin-when-cross-origin");
       expect(h["x-frame-options"], path).toBe("DENY");
-      expect(h["permissions-policy"], path).toBe("geolocation=(self), camera=(), microphone=()");
+      expect(h["permissions-policy"], path).toBe("geolocation=(self), camera=(), microphone=(self)");
       expect(h["content-security-policy"], path).toBeUndefined();
       const csp = h["content-security-policy-report-only"];
       expect(csp, path).toContain("default-src 'self'");
