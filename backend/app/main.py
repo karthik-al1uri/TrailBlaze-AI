@@ -42,6 +42,8 @@ from backend.app.routes.client_errors import router as client_errors_router
 from backend.app.routes.feedback import router as feedback_router
 from backend.app.routes.me import router as me_router
 from backend.app.routes.admin import router as admin_router
+from backend.app.routes.admin_health import router as admin_health_router
+from backend.app.logging_setup import install_logging
 
 
 @asynccontextmanager
@@ -86,6 +88,7 @@ app.add_middleware(GZipMiddleware, minimum_size=1000)
 # Register routes
 app.add_exception_handler(RateLimitExceeded, rate_limit_handler)
 app.add_exception_handler(ApiError, api_error_handler)
+install_logging(app)  # JSON logs, request log line, 500 handler (outermost middleware)
 
 app.include_router(health_router)
 app.include_router(warmup_router)
@@ -108,3 +111,4 @@ app.include_router(client_errors_router)
 app.include_router(feedback_router)
 app.include_router(me_router)
 app.include_router(admin_router)
+app.include_router(admin_health_router)

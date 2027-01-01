@@ -136,7 +136,10 @@ async def test_client_error_stored_with_allowed_fields_only(client, errors_coll)
     assert resp.status_code == 204 and resp.content == b""
     doc = await errors_coll.find_one({}, {"_id": 0})
     assert set(doc) == {"kind", "message", "stack", "page", "trail_id", "viewport",
-                        "app_version", "api_path", "status", "created_at"}
+                        "app_version", "api_path", "status", "created_at",
+                        # grouping (Stage 4.8)
+                        "fingerprint", "count", "hours", "first_seen", "last_seen",
+                        "breadcrumbs"}
     assert doc["page"] == "/?trail=abc&tab=map"
     assert doc["created_at"].year >= 2026
     assert "9.9.9.9" not in str(doc) and "Mozilla" not in str(doc)
@@ -156,7 +159,7 @@ async def test_client_error_page_query_stripped(client, errors_coll):
     assert (await client.post(URL, json=_payload(page=page))).status_code == 204
     doc = await errors_coll.find_one({}, {"_id": 0})
     assert doc["page"] == "/explore?trail=t1&tab=route"
-    assert (await client.post(URL, json=_payload(page="/a?x=1", api_path="/api/x?q=me"))
+    assert (await client.post(URL, json=_payload(message="other", page="/a?x=1", api_path="/api/x?q=me"))
             ).status_code == 204
     doc = await errors_coll.find_one({"page": "/a"}, {"_id": 0})
     assert doc["api_path"] == "/api/x"

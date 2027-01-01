@@ -19,6 +19,7 @@ const Questions = dynamic(() => import("@/features/admin/Questions"), { ssr: fal
 const ReviewsAdmin = dynamic(() => import("@/features/admin/ReviewsAdmin"), { ssr: false, loading });
 const ClientErrors = dynamic(() => import("@/features/admin/Lists").then((m) => m.ClientErrors), { ssr: false, loading });
 const FeedbackList = dynamic(() => import("@/features/admin/Lists").then((m) => m.FeedbackList), { ssr: false, loading });
+const Health = dynamic(() => import("@/features/admin/Health"), { ssr: false, loading });
 const TopTrails = dynamic(() => import("@/features/admin/Lists").then((m) => m.TopTrails), { ssr: false, loading });
 
 const TABS = [
@@ -30,6 +31,7 @@ const TABS = [
   { id: "errors", label: "Errors" },
   { id: "feedback", label: "Feedback" },
   { id: "trails", label: "Top trails" },
+  { id: "health", label: "Health" },
 ];
 
 function Section({ id }: { id: string }) {
@@ -48,6 +50,8 @@ function Section({ id }: { id: string }) {
       return <FeedbackList />;
     case "trails":
       return <TopTrails />;
+    case "health":
+      return <Health />;
     default:
       return <Overview />;
   }

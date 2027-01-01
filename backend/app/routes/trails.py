@@ -35,14 +35,11 @@ class MapTrail(BaseModel):
     nearby_city: Optional[str] = None
     lat: Optional[float] = None
     lng: Optional[float] = None
-    hiking: Optional[bool] = None
     dogs: Optional[str] = None
     surface: Optional[str] = None
     avg_rating: Optional[float] = None
     review_count: int = 0
-    hp_rating: Optional[float] = None
     hp_summary: Optional[str] = None
-    hp_condition: Optional[str] = None
     trailblaze_score: Optional[float] = None
     wildlife_alert: Optional[bool] = None
     wildlife_alert_species: Optional[List[str]] = None
@@ -79,7 +76,11 @@ def _with_trailblaze_score(trail_doc: dict) -> dict:
     return trail_doc
 
 
-@router.get("/featured", response_model=MapTrailsResponse)
+def _round(value, digits: int):
+    return round(value, digits) if isinstance(value, (int, float)) and not isinstance(value, bool) else None
+
+
+@router.get("/featured", response_model=MapTrailsResponse, response_model_exclude_none=True)
 async def get_featured_trails(
     limit: int = Query(10000, ge=1, le=10000),
     difficulty: Optional[str] = Query(None),
@@ -89,6 +90,11 @@ async def get_featured_trails(
     Trails whose difficulty is `unknown` (or missing) are returned too; the UI
     shows them as "Unrated". `difficulty` filters to one value; `unrated` is an
     alias for `unknown`.
+
+    The payload is trimmed to the fields the client reads (map pins, search engine, cards, detail):
+    null values are omitted, coordinates are rounded to 5 decimals, scores to 1 decimal, the
+    wildlife alert fields appear only when an alert is active, and `region` is omitted when it equals
+    `location`. Other fields are dropped because no client code reads them.
     """
     from ai.services.geography import get_region_for_manager
 
@@ -125,30 +131,31 @@ async def get_featured_trails(
         else:
             lat, lng = None, None
 
+        region_name = t.get("region") or (region[0] if region else None)
+        location_name = region[0] if region else t.get("region") or manager
+        alert = bool(t.get("wildlife_alert"))
+        species = t.get("wildlife_alert_species") or []
         trails.append(MapTrail(
             trail_id=t.get("trail_id"),
             name=name,
             difficulty=t.get("difficulty"),
-            length_miles=t.get("length_miles"),
-            elevation_gain_ft=t.get("elevation_gain_ft"),
-            manager=manager,
-            region=t.get("region") or (region[0] if region else None),
+            length_miles=_round(t.get("length_miles"), 2),
+            elevation_gain_ft=_round(t.get("elevation_gain_ft"), 0),
+            manager=manager or None,
+            region=region_name if region_name != location_name else None,
             source=t.get("source", "cotrex"),
-            location=region[0] if region else t.get("region") or manager,
-            nearby_city=region[1] if region else "",
-            lat=lat,
-            lng=lng,
-            hiking=t.get("hiking"),
+            location=location_name or None,
+            nearby_city=(region[1] if region else "") or None,
+            lat=_round(lat, 5),
+            lng=_round(lng, 5),
             dogs=t.get("dogs"),
             surface=t.get("surface"),
-            avg_rating=round(avg, 1) if avg else None,
+            avg_rating=_round(avg, 1) or None,
             review_count=len(reviews),
-            hp_rating=t.get("hp_rating"),
-            hp_summary=t.get("hp_summary"),
-            hp_condition=t.get("hp_condition"),
-            trailblaze_score=t.get("trailblaze_score"),
-            wildlife_alert=t.get("wildlife_alert", False),
-            wildlife_alert_species=t.get("wildlife_alert_species", []),
+            hp_summary=t.get("hp_summary") or None,
+            trailblaze_score=_round(t.get("trailblaze_score"), 1),
+            wildlife_alert=True if alert else None,
+            wildlife_alert_species=list(species) if alert and species else None,
         ))
 
     # Filter to only trails that have coordinates
