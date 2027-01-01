@@ -76,8 +76,10 @@ fi
 if [ "$DRY_RUN" = "1" ]; then
   CHANNEL="projects/$PROJECT/notificationChannels/EXISTING_EMAIL_CHANNEL_ID"
 else
-  CHANNEL="$($GCLOUD_MON channels list --project "$PROJECT" \
-    --filter='type="email"' --format='value(name)' | head -n 1)"
+  # `channels list` is only in the gcloud beta component (not installed here), so reuse the email
+  # channel of the existing /health alert policy. CHANNEL can also be passed in the environment.
+  CHANNEL="${CHANNEL:-$($GCLOUD_MON policies list --project "$PROJECT" \
+    --filter='displayName="trailblaze-api /health is failing"' --format='value(notificationChannels[0])' | head -n 1)}"
   if [ -z "$CHANNEL" ]; then
     echo "No email notification channel found in $PROJECT. Create one in the console first." >&2
     exit 1
