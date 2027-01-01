@@ -107,6 +107,8 @@ const nextConfig: NextConfig = {
     NEXT_PUBLIC_APP_VERSION: appVersion(),
     // Always defined, so a build without the e2e flag inlines "" and the test-only auth code is removed.
     NEXT_PUBLIC_E2E_AUTH: process.env.NEXT_PUBLIC_E2E_AUTH === "1" ? "1" : "",
+    // Feedback form link in Me > About, inlined at build time. Empty hides the link.
+    NEXT_PUBLIC_FEEDBACK_FORM_URL: process.env.FEEDBACK_FORM_URL || process.env.NEXT_PUBLIC_FEEDBACK_FORM_URL || "",
   },
   async headers() {
     return [

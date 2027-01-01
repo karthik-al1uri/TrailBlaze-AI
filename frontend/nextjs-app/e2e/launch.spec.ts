@@ -53,6 +53,12 @@ test.describe("installable app", () => {
     await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
   });
 
+  test("About hides Give feedback when FEEDBACK_FORM_URL is not set @ci", async ({ page }) => {
+    await page.goto("/?tab=me");
+    await expect(page.getByTestId("about-install")).toBeVisible();
+    await expect(page.getByRole("link", { name: "Give feedback" })).toHaveCount(0);
+  });
+
   test("About explains how to install on a phone @ci", async ({ page }) => {
     await page.goto("/");
     await page.getByTestId("tab-me").click();

@@ -6,6 +6,7 @@ import { useState } from "react";
 import { Button, Card, Skeleton } from "@/components/ui";
 import ReportProblem from "@/features/feedback/ReportProblem";
 import AppVersion from "@/features/shell/AppVersion";
+import { feedbackUrl } from "@/lib/feedback";
 import AccountCard from "./AccountCard";
 import SkiStyleControl from "./SkiStyleControl";
 import ThemeControl from "./ThemeControl";
@@ -16,6 +17,7 @@ const FitnessPanel = dynamic(() => import("./FitnessPanel"), {
 });
 
 export default function MeTab() {
+  const feedback = feedbackUrl(process.env.NEXT_PUBLIC_FEEDBACK_FORM_URL);
   const [reporting, setReporting] = useState(false);
   return (
     <div className="h-full space-y-3 overflow-y-auto px-3 pb-4">
@@ -60,6 +62,19 @@ export default function MeTab() {
         <p className="mt-1 text-sm text-muted">
           Android: open TrailBlaze in Chrome, tap the menu, then choose Install app.
         </p>
+        {feedback && (
+          <p className="mt-3 text-sm">
+            <a
+              href={feedback}
+              target="_blank"
+              rel="noopener noreferrer"
+              data-testid="give-feedback"
+              className="inline-flex min-h-11 items-center font-semibold text-accent underline"
+            >
+              Give feedback
+            </a>
+          </p>
+        )}
         <p className="mt-3 text-sm">
           <Link href="/privacy" className="font-semibold text-accent underline">
             Privacy notice
