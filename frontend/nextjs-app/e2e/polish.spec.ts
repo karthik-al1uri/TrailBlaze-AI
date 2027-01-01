@@ -166,6 +166,21 @@ test.describe("two-tier, sticky pins @ci", () => {
     await open(page);
     await grabMap(page);
     await regionSearch(page);
+    // Wait until the pin count has settled (same count on several polls in a row) before sampling: under load the layer fills in a few steps.
+    const pinTotal = () => page.locator(".leaflet-marker-icon[data-trail-id]").count();
+    let last = -1;
+    let stable = 0;
+    await expect
+      .poll(
+        async () => {
+          const n = await pinTotal();
+          stable = n > 10 && n === last ? stable + 1 : 0;
+          last = n;
+          return stable;
+        },
+        { message: "the pin count settles above 10", timeout: 20_000, intervals: [250] },
+      )
+      .toBeGreaterThanOrEqual(4);
     const before = await page.evaluate(() => {
       const w = window as unknown as { __pins: Map<string, { el: Element; cls: string }> };
       w.__pins = new Map();
@@ -472,9 +487,10 @@ test.describe("phone sheet over a live map", () => {
     const all = await listCount(page);
     expect(all).toBeGreaterThan(0);
     // Drag the map with a finger-like motion in the free area above the sheet.
-    await page.mouse.move(200, 300);
+    // Far enough that trails at the edge of a dense, state-wide result leave the view (a short drag can keep them all in).
+    await page.mouse.move(260, 300);
     await page.mouse.down();
-    await page.mouse.move(120, 360, { steps: 8 });
+    await page.mouse.move(100, 380, { steps: 12 });
     await page.mouse.up();
     await expect.poll(() => listCount(page)).toBeLessThan(all);
     await page.getByTestId("view-list").click();
