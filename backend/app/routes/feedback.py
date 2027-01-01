@@ -12,6 +12,7 @@ from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field, field_validator
 
 from backend.app.database import get_db
+from backend.app.logging_setup import log_event
 from backend.app.routes.client_errors import sanitize_page
 from backend.app.services.rate_limit import feedback_rate_limit
 
@@ -42,5 +43,7 @@ async def submit_feedback(body: FeedbackReport) -> dict:
     doc = body.model_dump(mode="json")
     doc["created_at"] = datetime.now(timezone.utc)
     doc["status"] = "new"
-    await get_db().feedback.insert_one(doc)
+    res = await get_db().feedback.insert_one(doc)
+    # Metric line for the user_reports alert: id and kind only, never the message text.
+    log_event("user_report_created", feedback_id=str(res.inserted_id), kind="report_problem")
     return {"ok": True}

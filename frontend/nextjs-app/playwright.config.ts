@@ -6,7 +6,9 @@ export default defineConfig({
   outputDir: "./test-results",
   reporter: [["list"], ["html", { open: "never", outputFolder: "playwright-report" }]],
   // The crawl (200 trails, ~4 min) only runs through `npm run e2e:crawl`, which sets E2E_CRAWL.
-  grepInvert: process.env.E2E_CRAWL ? undefined : /@crawl/,
+  // The read-only production smoke test (e2e/prod-smoke.spec.ts, @prod-smoke) runs only from the
+  // prod-smoke workflow, which sets E2E_PROD_SMOKE.
+  grepInvert: process.env.E2E_CRAWL || process.env.E2E_PROD_SMOKE ? undefined : /@crawl|@prod-smoke/,
   // One retry on CI only, on top of the mocked/non-blocking fixes; retried passes show up as "flaky" in the report.
   retries: process.env.CI ? 1 : 0,
   timeout: 60_000,

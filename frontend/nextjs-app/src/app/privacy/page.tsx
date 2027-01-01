@@ -30,7 +30,14 @@ export default function PrivacyPage() {
           <li>The reviews you write.</li>
           <li>Your Ask AI questions, the answers, and the thumbs up or down you give them.</li>
           <li>Anonymous usage counts, such as how many times a trail was opened. These are not tied to you.</li>
-          <li>Error logs from the app, without personal data. We keep them for 30 days.</li>
+          <li>
+            Error reports from the app, kept for 30 days. A report has the error message, the page address without
+            anything you typed, the app version, your browser name and version, the screen size, and the last few
+            things you did in the app by name only (for example &quot;opened the Map tab&quot; or &quot;searched&quot;).
+            It never has your name, email, search words, questions or reviews. Repeats of the same error are counted
+            together. The service logs also keep a scrambled (hashed) code instead of your account id to help us find
+            problems.
+          </li>
           <li>
             Messages you send with Report a problem. They are not linked to your account, so Delete my account does
             not remove them. We keep them until we have reviewed them.
