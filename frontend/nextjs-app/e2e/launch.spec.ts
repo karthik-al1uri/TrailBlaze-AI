@@ -129,3 +129,28 @@ test.describe("security headers", () => {
     });
   }
 });
+
+test.describe("firebase auth proxy", () => {
+  // The installed app signs in with authDomain = its own host, so /__/auth/* must reach firebaseapp.com.
+  test("/__/auth/handler is proxied from firebaseapp.com @ci", async ({ request }) => {
+    const projectId = process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "trailblaze-ai-518501-6a297";
+    let direct;
+    try {
+      direct = await request.get(`https://${projectId}.firebaseapp.com/__/auth/handler`, { timeout: 15_000 });
+    } catch {
+      test.skip(true, "offline: firebaseapp.com is unreachable");
+      return;
+    }
+    const res = await request.get("/__/auth/handler");
+    expect(res.status()).toBe(direct.status());
+    expect(res.status()).toBeLessThan(500);
+    expect(res.headers()["content-type"] ?? "").toMatch(/text\/html/);
+    expect(await res.text()).toMatch(/firebase|auth/i);
+  });
+
+  test("CSP frame-src and connect-src already allow the app's own origin @ci", async ({ request }) => {
+    const csp = (await request.get("/")).headers()["content-security-policy-report-only"];
+    expect(csp).toMatch(/frame-src 'self'/);
+    expect(csp).toMatch(/connect-src 'self'/);
+  });
+});

@@ -14,6 +14,7 @@ import {
   type Auth,
   type User,
 } from "firebase/auth";
+import { chooseAuthDomain, isStandalone } from "./standalone";
 
 export interface FbUser {
   uid: string;
@@ -26,7 +27,11 @@ function app(): FirebaseApp {
   if (getApps().length) return getApp();
   return initializeApp({
     apiKey: process.env.NEXT_PUBLIC_FIREBASE_API_KEY,
-    authDomain: process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+    authDomain: chooseAuthDomain(
+      isStandalone(),
+      process.env.NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN,
+      window.location.host,
+    ),
     projectId: process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID,
     appId: process.env.NEXT_PUBLIC_FIREBASE_APP_ID,
   });

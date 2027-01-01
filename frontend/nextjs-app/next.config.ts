@@ -125,11 +125,21 @@ const nextConfig: NextConfig = {
   async rewrites() {
     const apiBase =
       process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:8000";
+    const projectId = (process.env.NEXT_PUBLIC_FIREBASE_PROJECT_ID || "").trim();
+    // The installed app signs in by redirect with authDomain = its own host, so Firebase's auth handler
+    // (and its init.json) is proxied from the same origin; see firebaseClient.ts.
+    const firebaseProxy = projectId
+      ? ["auth", "firebase"].map((dir) => ({
+          source: `/__/${dir}/:path*`,
+          destination: `https://${projectId}.firebaseapp.com/__/${dir}/:path*`,
+        }))
+      : [];
     return [
       {
         source: "/api/:path*",
         destination: `${apiBase}/api/:path*`,
       },
+      ...firebaseProxy,
     ];
   },
 };

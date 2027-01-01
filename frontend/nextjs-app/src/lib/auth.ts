@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
 import { COPY } from "./copy";
+import { isStandalone } from "./standalone";
 
 // Auth state lives in a tiny module store, so useAuth() works anywhere without a provider. Firebase is
 // loaded with a dynamic import (see firebaseClient.ts) and only when it is needed: after a sign-in
@@ -13,17 +14,6 @@ const HINT_KEY = "trailblaze_signed_in";
 // Set just before leaving for Google in the installed app, so the reload that follows loads Firebase
 // and reads the redirect result even though no signed-in hint exists yet.
 const REDIRECT_KEY = "trailblaze_auth_redirect";
-
-/** True when the page runs as an installed app (Home Screen / Android install), not in a browser tab. */
-export function isStandalone(): boolean {
-  if (typeof window === "undefined") return false;
-  try {
-    if (window.matchMedia?.("(display-mode: standalone)").matches) return true;
-  } catch {
-    // matchMedia unavailable: fall through to the iOS flag
-  }
-  return (navigator as Navigator & { standalone?: boolean }).standalone === true;
-}
 
 function redirectPending(): boolean {
   try {
@@ -93,6 +83,8 @@ declare global {
 const INITIAL: AuthState = { status: "loading", user: null, me: null, meState: "idle" };
 let state: AuthState = INITIAL;
 let signInOpen = false;
+// Set when a redirect sign-in came back without a user; the sign-in sheet shows it.
+let redirectError: string | null = null;
 let started = false;
 let fb: Promise<typeof import("./firebaseClient")> | null = null;
 let ready: Promise<void> = Promise.resolve();
@@ -110,6 +102,13 @@ function setState(patch: Partial<AuthState>) {
 function setSignInOpen(next: boolean) {
   if (signInOpen === next) return;
   signInOpen = next;
+  emit();
+}
+
+function setRedirectError(next: string | null) {
+  if (redirectError === next) return;
+  redirectError = next;
+  if (next) signInOpen = true;
   emit();
 }
 
@@ -193,6 +192,7 @@ function start() {
 }
 
 let watching: Promise<void> | null = null;
+let redirectUnfinished = false;
 
 /** Load Firebase and follow its user. Resolves once the first user state is known. */
 function attachWatcher(): Promise<void> {
@@ -203,9 +203,9 @@ function attachWatcher(): Promise<void> {
           // Back from Google in the installed app. A failure leaves the user signed out to try again.
           setRedirectPending(false);
           try {
-            await m.completeRedirect();
-          } catch {
-            // the watcher below reports the signed-out state
+            if ((await m.completeRedirect()) === null) redirectUnfinished = true;
+          } catch (e) {
+            setRedirectError(authFailure(e));
           }
         }
       })().then(() => new Promise<void>((resolve) => {
@@ -214,6 +214,9 @@ function attachWatcher(): Promise<void> {
           applyUser(u);
           if (first) {
             first = false;
+            // Redirect returned nothing and nobody is signed in (the result was lost): say so.
+            if (redirectUnfinished && !u) setRedirectError(COPY.signInDidntFinish);
+            redirectUnfinished = false;
             resolve();
           }
         });
@@ -316,7 +319,17 @@ const signOut = () => {
 };
 
 export function closeSignIn(): void {
+  setRedirectError(null);
   setSignInOpen(false);
+}
+
+/** The message for a redirect sign-in that did not finish, or null. Used by SignInSheet. */
+export function useRedirectError(): string | null {
+  return useSyncExternalStore(
+    subscribe,
+    () => redirectError,
+    () => null,
+  );
 }
 
 /** Whether the sign-in dialog is open. Used by SignInSheet. */
