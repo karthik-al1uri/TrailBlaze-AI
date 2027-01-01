@@ -13,6 +13,8 @@ load_dotenv(os.path.join(os.path.dirname(__file__), "..", "..", "..", ".env"))
 
 logger = logging.getLogger(__name__)
 
+from ai.llm_config import (api_key as chat_api_key, chat_completions_url, chat_model,
+                           completion_params)
 from backend.app.database import get_db
 from backend.app.services import ai_service
 from backend.app.services.auth import require_ai_user, require_user
@@ -99,7 +101,7 @@ async def generate_itinerary(req: GenerateItineraryRequest, request: Request,
     503 (reason assistant_unavailable) when the AI stack failed to start, no
     key is configured, or the LLM call fails. Never returns placeholder text.
     """
-    api_key = os.getenv("OPENAI_API_KEY")
+    api_key = chat_api_key()
     if ai_service._ai_state == "failed" or not api_key:
         return await assistant_unavailable(request)
 
@@ -131,16 +133,14 @@ async def generate_itinerary(req: GenerateItineraryRequest, request: Request,
 
         async with httpx.AsyncClient(timeout=20.0) as client:
             resp = await client.post(
-                "https://api.openai.com/v1/chat/completions",
+                chat_completions_url(),
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
                 json={
-                    "model": os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"),
                     "messages": [{"role": "user", "content": prompt}],
-                    "max_tokens": 600,
-                    "temperature": 0.5,
+                    **completion_params(max_tokens=600, temperature=0.5),
                 },
             )
             resp.raise_for_status()
@@ -148,7 +148,7 @@ async def generate_itinerary(req: GenerateItineraryRequest, request: Request,
             itinerary_text = data["choices"][0]["message"]["content"].strip()
             tin, tout, est = usage_from_openai(data.get("usage"), prompt, itinerary_text)
             await log_usage(user["uid"], "itinerary",
-                            os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"), tin, tout, est)
+                            chat_model(), tin, tout, est)
             return {"itinerary": itinerary_text, "days": req.days}
 
     except Exception as e:

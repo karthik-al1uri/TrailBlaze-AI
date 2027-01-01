@@ -10,10 +10,15 @@ logger = logging.getLogger(__name__)
 
 # USD per 1M tokens: (input, output)
 PRICES = {
-    "gpt-4o-mini": (0.15, 0.60),
+    "gpt-6-luna": (0.10, 0.50),
+    "gpt-4o-mini": (0.15, 0.60),  # rollback model, shut down by OpenAI on 2027-01-14
+    # TODO: verify (paid tier; pricing page was read from a truncated summary)
+    "gemini-3.1-flash-lite": (0.25, 1.50),
+    # Free tier only, no paid tier exists; cost is 0.0 while on the free tier
+    "gemma-4-31b-it": (0.0, 0.0),
     "text-embedding-3-small": (0.02, 0.0),
 }
-DEFAULT_MODEL = "gpt-4o-mini"
+DEFAULT_MODEL = "gpt-6-luna"  # price fallback for unknown models
 
 
 def estimate_tokens(text: str) -> int:
@@ -21,7 +26,7 @@ def estimate_tokens(text: str) -> int:
 
 
 def cost_usd(model: str, input_tokens: int, output_tokens: int) -> tuple[float, bool]:
-    """Return (cost, price_known). Unknown models use gpt-4o-mini prices."""
+    """Return (cost, price_known). Unknown models use gpt-6-luna prices."""
     known = model in PRICES
     p_in, p_out = PRICES.get(model, PRICES[DEFAULT_MODEL])
     return round((input_tokens * p_in + output_tokens * p_out) / 1_000_000, 8), known

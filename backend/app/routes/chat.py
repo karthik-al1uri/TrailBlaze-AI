@@ -18,6 +18,7 @@ from fastapi.responses import JSONResponse, StreamingResponse
 from backend.app.models.chat import (
     ChatFeedback, ChatRequest, ChatResponse, TrailReference)
 from backend.app.routes.sessions import new_session, save_message
+from ai.llm_config import chat_model
 from backend.app.database import get_db
 from backend.app.services.auth import require_ai_user, require_user
 from backend.app.services.errors import not_found
@@ -81,7 +82,7 @@ async def _complete(result: dict, session_id: str, user: dict) -> ChatResponse:
     cached = bool(result.get("cached"))
     await log_usage(
         user["uid"], "chat",
-        os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"),
+        chat_model(),
         sum(c["input_tokens"] for c in calls),
         sum(c["output_tokens"] for c in calls),
         estimated=any(c["estimated"] for c in calls) or (not calls and not cached),
@@ -108,7 +109,7 @@ async def _settle_failure(request: Request, user: dict, exc: BaseException,
     spent = bool(usage) or bool(getattr(exc, "llm_output", False))
     if spent:
         await log_usage(
-            user["uid"], "chat", os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini"),
+            user["uid"], "chat", chat_model(),
             sum(c["input_tokens"] for c in usage), sum(c["output_tokens"] for c in usage),
             estimated=True, timings=getattr(exc, "timings", None) or {"total": 0.0},
             outcome=outcome)

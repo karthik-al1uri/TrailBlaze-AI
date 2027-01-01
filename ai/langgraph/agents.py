@@ -8,9 +8,9 @@ import time
 from contextvars import ContextVar
 from typing import Dict, Any, List, Optional
 
-from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
+from ai.llm_config import get_chat_llm
 from ai.langgraph.prompt import build_synth_messages, format_context_compact
 from ai.langgraph.router_rules import rule_route, signals
 from ai.langgraph.state import TrailBlazeState
@@ -39,10 +39,9 @@ def _record_usage(messages: list, response) -> None:
                  "output_tokens": max(1, answer // 4), "estimated": True})
 
 
-def _get_llm() -> ChatOpenAI:
-    """Return a ChatOpenAI instance using env config (token usage is reported while streaming)."""
-    model = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
-    return ChatOpenAI(model=model, temperature=0, stream_usage=True)
+def _get_llm():
+    """Return the chat model from ai.llm_config (token usage is reported while streaming)."""
+    return get_chat_llm()
 
 
 # ---------------------------------------------------------------------------
