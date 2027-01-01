@@ -1,0 +1,31 @@
+{
+  "description": "20 realistic Ask AI questions for the Stage 4.6 speed benchmark. 'route' is the expected route label (trail, weather, both, national_park). 'kind' is the question type. 'history' is prior conversation for follow-ups.",
+  "questions": [
+    {"id": 1, "kind": "specific_trail", "query": "Tell me about the Mesa Trail in Boulder", "route": "trail"},
+    {"id": 2, "kind": "specific_trail", "query": "How hard is the Chautauqua trail loop?", "route": "trail"},
+    {"id": 3, "kind": "place_filters", "query": "Easy dog-friendly hikes near Boulder under 5 miles", "route": "trail"},
+    {"id": 4, "kind": "place_filters", "query": "Moderate trails near Colorado Springs longer than 6 miles", "route": "trail"},
+    {"id": 5, "kind": "place_filters", "query": "Hard hikes near Aspen with great views", "route": "trail"},
+    {"id": 6, "kind": "place_filters", "query": "Waterfall hikes that allow dogs near Glenwood Springs", "route": "trail"},
+    {"id": 7, "kind": "place_filters", "query": "Short beginner walks in Salida", "route": "trail"},
+    {"id": 8, "kind": "weather_only", "query": "What is the weather like in Breckenridge today?", "route": "weather"},
+    {"id": 9, "kind": "weather_only", "query": "Will there be lightning in Vail this afternoon?", "route": "weather"},
+    {"id": 10, "kind": "weather_only", "query": "What is the temperature in Grand Junction right now?", "route": "weather"},
+    {"id": 11, "kind": "trail_weather", "query": "Good moderate hike near Golden, and what is the forecast for tomorrow?", "route": "both"},
+    {"id": 12, "kind": "trail_weather", "query": "Plan an easy hike near Durango and check the weather first", "route": "both"},
+    {"id": 13, "kind": "trail_weather", "query": "Best hikes near Telluride this week given the forecast", "route": "both"},
+    {"id": 14, "kind": "national_park", "query": "What are the best hikes in Rocky Mountain National Park?", "route": "national_park"},
+    {"id": 15, "kind": "national_park", "query": "Is Longs Peak doable for a beginner?", "route": "national_park"},
+    {"id": 16, "kind": "national_park", "query": "Easy walks with kids near Bear Lake", "route": "national_park"},
+    {"id": 17, "kind": "vague", "query": "What should I do this weekend?", "route": "both"},
+    {"id": 18, "kind": "vague", "query": "Surprise me", "route": "trail"},
+    {"id": 19, "kind": "follow_up", "query": "Make it easier", "route": "trail",
+     "history": [
+       {"role": "user", "content": "Moderate hikes near Boulder"},
+       {"role": "assistant", "content": "I recommend **Mesa Trail**, a moderate hike near Boulder with views of the Flatirons."}]},
+    {"id": 20, "kind": "follow_up", "query": "What is the weather like there?", "route": "weather",
+     "history": [
+       {"role": "user", "content": "Good hikes near Leadville"},
+       {"role": "assistant", "content": "Try **Mount Elbert Trail** near Leadville, a long hard day hike."}]}
+  ]
+}

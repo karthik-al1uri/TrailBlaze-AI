@@ -3,7 +3,7 @@ Shared state definition for the TrailBlaze AI LangGraph execution.
 All agents read from and write to this typed state dict.
 """
 
-from typing import TypedDict, List, Optional, Dict
+from typing import Any, TypedDict, List, Optional, Dict
 
 from langchain_core.documents import Document
 
@@ -18,7 +18,10 @@ class TrailBlazeState(TypedDict):
     chat_history: List[Dict[str, str]]
 
     # Routing decision: which agents should handle the query
-    route: Optional[str]  # "trail", "weather", "both"
+    route: Optional[str]  # "trail", "weather", "both", "national_park"
+
+    # How the route was chosen: "rule" (no model call) or "model"
+    route_method: Optional[str]
 
     # Retrieved trail documents from FAISS
     retrieved_docs: List[Document]
@@ -44,3 +47,30 @@ class TrailBlazeState(TypedDict):
 
     # Final synthesized answer
     answer: str
+
+    # App context from the client (whitelisted by ai.langgraph.context.clean_app_context)
+    app_context: Dict[str, Any]
+
+    # What a follow-up refers to (ai.langgraph.context.resolve_followup)
+    followup: Dict[str, Any]
+
+    # Structured facts of the trails in the context, in order (context.trail_fact dicts)
+    trail_facts: List[Dict[str, Any]]
+
+    # The complete context block the synthesizer was given
+    context_block: str
+
+    # The trails the checked answer names, in order: ids for the UI's trail cards
+    trail_ids: List[str]
+
+    # Post-check report (invented ids/names, number fixes)
+    postcheck: Dict[str, Any]
+
+    # Trails the checked answer names, shaped like backend TrailReference (for the cards)
+    trail_refs: List[Dict[str, Any]]
+
+    # Real trails named in the conversation or app (shown, open, saved): trail_id and name
+    known_trails: List[Dict[str, str]]
+
+    # Notice line for the trail facts (for example "within 25 miles of Boulder")
+    notice: str

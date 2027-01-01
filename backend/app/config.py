@@ -22,7 +22,7 @@ class Settings(BaseSettings):
 
     MONGO_URI: str = os.getenv("MONGO_URI", "")
     OPENAI_API_KEY: str = os.getenv("OPENAI_API_KEY", "")
-    OPENAI_CHAT_MODEL: str = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
+    OPENAI_CHAT_MODEL: str = os.getenv("OPENAI_CHAT_MODEL", "")  # unused; see ai/llm_config.py
     OPENAI_EMBEDDING_MODEL: str = os.getenv(
         "OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
     MONGO_DB_NAME: str = os.getenv("MONGO_DB_NAME", "trailblaze")

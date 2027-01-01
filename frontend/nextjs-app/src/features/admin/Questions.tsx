@@ -41,6 +41,35 @@ function QuestionsBody({ q }: { q: AdminQuestions }) {
         )}
       </section>
 
+      {(q.recent ?? []).length > 0 && (
+        <section aria-label="Recent answers" className="space-y-2">
+          <h2 className="text-base font-semibold text-text">Recent answers</h2>
+          <TableScroll label="Recent answers">
+            <table className="w-full min-w-100">
+              <thead className="border-b border-border">
+                <tr>
+                  <th scope="col" className={TH}>Question</th>
+                  <th scope="col" className={TH}>Model</th>
+                  <th scope="col" className={TH}>Date</th>
+                </tr>
+              </thead>
+              <tbody>
+                {(q.recent ?? []).map((r, i) => (
+                  <tr key={`${r.created_at}-${i}`} className="border-b border-border last:border-b-0">
+                    <td className={TD}>{r.question}</td>
+                    <td className={TD} data-testid="answer-model">
+                      {r.model ?? "n/a"}
+                      {r.fallback_reason ? ` (fallback: ${r.fallback_reason})` : ""}
+                    </td>
+                    <td className={TD}>{dateOnly(r.created_at)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </TableScroll>
+        </section>
+      )}
+
       <section aria-label="Thumbs down" className="space-y-2">
         <h2 className="text-base font-semibold text-text">Answers marked as bad</h2>
         {q.thumbs_down.length === 0 ? (
@@ -54,7 +83,7 @@ function QuestionsBody({ q }: { q: AdminQuestions }) {
                   <p className="text-sm text-muted">{t.answer_snippet}</p>
                   <p className="text-sm text-text">
                     {t.reason ? (REASON_LABEL[t.reason] ?? t.reason) : "No reason given"}
-                    <span className="text-muted">{` · ${dateOnly(t.created_at)}`}</span>
+                    <span className="text-muted">{` · ${dateOnly(t.created_at)}${t.model ? ` · ${t.model}` : ""}`}</span>
                   </p>
                   {t.comment && <p className="text-sm text-text">&quot;{t.comment}&quot;</p>}
                 </Card>
@@ -72,7 +101,7 @@ export default function Questions() {
     <AdminData<AdminQuestions>
       path="questions?days=30&limit=20"
       title="Questions"
-      isEmpty={(d) => d.top.length === 0 && d.thumbs_down.length === 0}
+      isEmpty={(d) => d.top.length === 0 && d.thumbs_down.length === 0 && (d.recent ?? []).length === 0}
       emptyTitle="No questions yet"
       emptyText="Ask AI questions and thumbs down show up here."
     >

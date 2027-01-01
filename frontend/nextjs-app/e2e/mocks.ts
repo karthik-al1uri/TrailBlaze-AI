@@ -128,7 +128,7 @@ export async function mockAi(page: Page): Promise<AiMocks> {
   );
   await signInAs(page); // AI-enabled by default; specs about signed-out states call signedOut(page) afterwards
   await page.route("**/api/chat", (route) =>
-    json(route, { answer: "A mocked answer.", session_id: "mock", message_id: "msg-1", trails_referenced: [] }),
+    json(route, { answer: "A mocked answer.", session_id: "mock", message_id: "msg-1", trails_referenced: [], trail_ids: [] }),
   );
   // Open-Meteo elevation: 1,500 m plus 3 m per point, so every call gets a valid, rising answer.
   await page.route(/api\.open-meteo\.com\/v1\/elevation/, (route) => {

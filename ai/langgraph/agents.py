@@ -4,13 +4,20 @@ Each function takes a TrailBlazeState and returns a partial state update.
 """
 
 import os
+import re
+import time
 from contextvars import ContextVar
 from typing import Dict, Any, List, Optional
 
-from langchain_openai import ChatOpenAI
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
+from ai.llm_config import answering_model, get_chat_llm_with_fallback, strip_thought
+from ai.langgraph import context as ctx
+from ai.langgraph.postcheck import check_answer
+from ai.langgraph.prompt import build_synth_messages, format_context_compact
+from ai.langgraph.router_rules import rule_route, signals
 from ai.langgraph.state import TrailBlazeState
+from ai.langgraph.timing import current_timings, timed
 
 
 # Token usage of every LLM call made while a sink is set (see ai_service.run_query).
@@ -18,16 +25,44 @@ usage_sink: ContextVar[Optional[List[Dict[str, Any]]]] = ContextVar(
     "usage_sink", default=None)
 
 
-def _record_usage(messages: list, response) -> None:
-    """Append this call's token counts to the active sink (chars/4 if unknown)."""
+# Set by the streaming pipeline: called the moment a paid model request is about to be sent, so a
+# caller that leaves mid-call still knows the call is spent (the provider bills it either way).
+started_hook: ContextVar[Optional[Any]] = ContextVar("started_hook", default=None)
+
+
+def mark_llm_started() -> None:
+    hook = started_hook.get()
+    if hook is not None:
+        hook()
+
+
+def _record_usage(messages: list, response, llm=None) -> None:
+    """Append this call's token counts to the active sink (chars/4 if unknown).
+
+    `llm` is the model object that answered: the entry records its model name and, when the
+    fallback answered, why.
+    """
     sink = usage_sink.get()
     if sink is None:
         return
+    model, reason = answering_model(llm)
+    n = len(sink)
+    _append_usage(sink, messages, response)
+    if len(sink) > n:
+        sink[-1]["model"] = model
+        if reason:
+            sink[-1]["fallback_reason"] = reason
+
+
+def _append_usage(sink: list, messages: list, response) -> None:
     meta = getattr(response, "usage_metadata", None) or {}
     if meta.get("input_tokens") is not None:
-        sink.append({"input_tokens": int(meta.get("input_tokens") or 0),
-                     "output_tokens": int(meta.get("output_tokens") or 0),
-                     "estimated": False})
+        tin = int(meta.get("input_tokens") or 0)
+        tout = int(meta.get("output_tokens") or 0)
+        # Gemini/Gemma count their hidden reasoning only in the total: it is billed as output.
+        if meta.get("total_tokens") is not None:
+            tout = max(tout, int(meta["total_tokens"]) - tin)
+        sink.append({"input_tokens": tin, "output_tokens": tout, "estimated": False})
         return
     prompt = sum(len(str(getattr(m, "content", ""))) for m in messages)
     answer = len(str(getattr(response, "content", "")))
@@ -35,57 +70,26 @@ def _record_usage(messages: list, response) -> None:
                  "output_tokens": max(1, answer // 4), "estimated": True})
 
 
-def _build_history_messages(chat_history: list) -> list:
-    """Convert chat_history dicts into LangChain message objects."""
-    msgs = []
-    for msg in (chat_history or [])[-6:]:  # Last 6 messages (3 turns)
-        if msg.get("role") == "user":
-            msgs.append(HumanMessage(content=msg["content"]))
-        elif msg.get("role") == "assistant":
-            msgs.append(AIMessage(content=msg["content"]))
-    return msgs
-
-
-def _get_llm() -> ChatOpenAI:
-    """Return a ChatOpenAI instance using env config."""
-    model = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
-    return ChatOpenAI(model=model, temperature=0)
+def _get_llm():
+    """The chat model from ai.llm_config, with the fallback chain when one is configured."""
+    return get_chat_llm_with_fallback()
 
 
 # ---------------------------------------------------------------------------
-# Node 1: Router — classifies the query intent
+# Node 1: Router: classifies the query intent (rules first, the model only if unclear)
 # ---------------------------------------------------------------------------
 
-# Keywords that trigger national_park intent (case-insensitive)
-_NP_KEYWORDS = [
-    "rocky mountain national park", "rmnp", "estes park",
-    "national park", "bear lake", "trail ridge",
-    "longs peak", "hallett peak",
-]
+def rules_enabled() -> bool:
+    return os.getenv("SPEED_ROUTER_RULES", "1") != "0"
 
 
-def router_agent(state: TrailBlazeState) -> Dict[str, Any]:
-    """
-    Classify the user query to determine routing.
-    Uses conversation history for context on follow-up queries.
-    Returns route: 'trail', 'weather', 'both', or 'national_park'.
-    """
-    query_lower = state["user_query"].lower()
-
-    # Check for national park keywords BEFORE LLM call
-    for kw in _NP_KEYWORDS:
-        if kw in query_lower:
-            return {
-                "route": "national_park",
-                "source_filter": ["NPS"],
-                "region_filter": "Rocky Mountains",
-            }
-
+def llm_route(query: str, chat_history: Optional[list]) -> Dict[str, Any]:
+    """Ask the model for the route (trail, weather or both). The original router prompt."""
     llm = _get_llm()
 
     history_context = ""
-    if state.get("chat_history"):
-        recent = state["chat_history"][-4:]  # Last 2 turns
+    if chat_history:
+        recent = chat_history[-4:]  # Last 2 turns
         history_context = "\n".join(
             f"{m['role'].upper()}: {m['content'][:200]}" for m in recent
         )
@@ -102,21 +106,133 @@ def router_agent(state: TrailBlazeState) -> Dict[str, Any]:
             "For example, 'make it easier' after a trail recommendation is still a 'trail' query.\n"
             "Respond with ONLY one word: trail, weather, or both."
         )),
-        HumanMessage(content=f"{history_context}Current query: {state['user_query']}"),
+        HumanMessage(content=f"{history_context}Current query: {query}"),
     ]
+    mark_llm_started()
     response = llm.invoke(messages)
-    _record_usage(messages, response)
-    route = response.content.strip().lower()
+    _record_usage(messages, response, llm)
+    route = strip_thought(response.content).strip().lower()
 
     if route not in ("trail", "weather", "both"):
         route = "both"
 
-    return {"route": route}
+    return {"route": route, "route_method": "model"}
+
+
+def route_query(query: str, chat_history: Optional[list],
+                app_context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
+    """Route a question: national-park keywords and the rule router first, else the model."""
+    if rules_enabled():
+        hit = rule_route(query, chat_history, app_context)
+    else:  # the old behavior: only the national-park keywords skip the model
+        sig = signals(query)
+        hit = rule_route(query, chat_history) if sig["national_park"] else None
+    if hit is not None:
+        return hit
+    return llm_route(query, chat_history)
+
+
+_NAMED = re.compile(r"\b[A-Z][a-z']{2,}")
+
+
+def upgrade_weather_route(route: str, coords, query: str = "") -> str:
+    """A weather question that names no place but a capitalized name ("snow on Quandary Peak")
+    may be about a trail by name: search for it too, so the weather gets its coordinates.
+
+    With a place or a map area the weather needs no trail; a general question ("weather for
+    hiking") stays weather only.
+    """
+    named = bool(_NAMED.search(query[1:].lstrip())) if query else False
+    return "both" if route == "weather" and not coords and named else route
+
+
+def router_agent(state: TrailBlazeState) -> Dict[str, Any]:
+    """Classify the user query: 'trail', 'weather', 'both' or 'national_park'."""
+    with timed("routing"):
+        out = route_query(state["user_query"], state.get("chat_history"), state.get("app_context"))
+    if out.get("route") == "weather":  # graph path: the pipeline does this with its own place lookup
+        _, coords = resolve_place_ctx(state["user_query"], state.get("chat_history"),
+                                      state.get("app_context"))
+        out = {**out, "route": upgrade_weather_route("weather", coords, state["user_query"])}
+    tm = current_timings.get()
+    if tm is not None:
+        tm.flags["route_method"] = out.get("route_method")
+    return out
 
 
 # ---------------------------------------------------------------------------
-# Node 2: Vector retrieval agent — searches FAISS for relevant trails
+# Node 2: Vector retrieval agent: searches FAISS for relevant trails
 # ---------------------------------------------------------------------------
+
+def resolve_place(query: str):
+    """(place name, coords) for a place named in the query, else (None, None). Timed as geocode."""
+    from ai.services.geocode import extract_place, geocode
+
+    with timed("geocode"):
+        place = extract_place(query)
+        coords = geocode(place) if place else None
+    return (place, coords) if coords else (None, None)
+
+
+_NEAR_ME = re.compile(r"\b(?:near me|nearby|close to me|around me|close by|my location)\b", re.I)
+
+
+def resolve_place_ctx(query: str, history: Optional[list] = None,
+                      app_context: Optional[Dict[str, Any]] = None):
+    """(place label, coords) for the question, using the conversation and the app.
+
+    Order: a place named in the question; "near me" with a shared location; the place the
+    user searched in the app; the place of the earlier turns (follow-ups only); the map area
+    when it is zoomed in. (None, None) when nothing says where.
+    """
+    from ai.services.geocode import geocode
+
+    place, coords = resolve_place(query)
+    if coords:
+        return place, coords
+    app = app_context or {}
+    if app.get("user_location") and _NEAR_ME.search(query):
+        loc = app["user_location"]
+        return "your location", (loc["lat"], loc["lng"])
+    if app.get("place"):
+        with timed("geocode"):
+            c = geocode(app["place"])
+        if c:
+            return app["place"].lower(), c
+    kind = ctx.followup_kind(query, bool(history))
+    if kind:
+        name = ctx.place_from_history(history)
+        if name:
+            with timed("geocode"):
+                c = geocode(name)
+            if c:
+                return name, c
+    if app.get("view"):
+        cr = ctx.view_center_radius(app["view"])
+        if cr:
+            return "the map area", cr[0]
+    return None, None
+
+
+def _facts_for(docs: list) -> list:
+    """Trail facts for the documents: index metadata plus what the facts provider has."""
+    from ai.services.trail_facts import get_facts
+
+    extra = get_facts([d.metadata.get("trail_id") for d in docs if d.metadata.get("trail_id")])
+    return [ctx.trail_fact(d, extra.get(d.metadata.get("trail_id"))) for d in docs]
+
+
+def _known_trails(faiss_index, followup: Dict[str, Any], app: Dict[str, Any]) -> list:
+    """Real trails named in the conversation or the app (shown, open, saved): id and name."""
+    from ai.rag.retriever import docs_for_ids
+
+    known = [dict(t) for t in followup.get("shown") or []]
+    ids = [t for t in [app.get("open_trail")] + list(app.get("saved_trail_ids") or [])
+           if t and t not in {k["trail_id"] for k in known}]
+    for d in docs_for_ids(faiss_index, ids):
+        known.append({"trail_id": d.metadata.get("trail_id") or "", "name": d.metadata.get("name") or ""})
+    return [k for k in known if k["name"]]
+
 
 def vector_agent(state: TrailBlazeState, faiss_index) -> Dict[str, Any]:
     """
@@ -124,27 +240,44 @@ def vector_agent(state: TrailBlazeState, faiss_index) -> Dict[str, Any]:
     Uses location-aware filtering when the user mentions a specific Colorado area.
     Passes source_filter/region_filter from state when set by router.
     """
-    from ai.rag.retriever import retrieve_context, retrieve_near, format_context
+    from ai.rag.retriever import docs_for_ids, retrieve_context, retrieve_near
     from ai.services.geography import resolve_location_managers
-    from ai.services.geocode import extract_place, geocode
+
+    t_start = time.perf_counter()
+    tm = current_timings.get()
+    embed_before = tm.ms.get("embedding", 0.0) if tm else 0.0
+    geo_before = tm.ms.get("geocode", 0.0) if tm else 0.0
 
     source_filter = state.get("source_filter")
     region_filter = state.get("region_filter")
-    query = state["user_query"]
-    extra: Dict[str, Any] = {}
+    raw_query = state["user_query"]
+    history = state.get("chat_history") or []
+    app = state.get("app_context") or {}
+    followup = state.get("followup") or ctx.resolve_followup(raw_query, history, app)
+    query = followup.get("query") or raw_query  # a refinement is searched with the earlier question
+    extra: Dict[str, Any] = {"followup": followup}
     docs = None
     notice = ""
 
-    # Place-aware path: geocode the named place and restrict to nearby trails
-    place = extract_place(query)
-    coords = geocode(place) if place else None
-    if coords:
+    # A follow-up about a trail already shown or open: that trail, no search needed.
+    if followup.get("target_ids"):
+        docs = docs_for_ids(faiss_index, followup["target_ids"]) or None
+
+    # Place-aware path: geocode the named place (the pipeline may already have) and
+    # restrict to nearby trails
+    place, coords = state.get("place_name"), state.get("place_coords")
+    if docs is None and not coords:
+        place, coords = resolve_place_ctx(raw_query, history, app)
+    if docs is None and coords:
+        radius_mi = 25
+        if place == "the map area" and app.get("view"):
+            radius_mi = (ctx.view_center_radius(app["view"]) or (None, 25))[1]
         docs = retrieve_near(
-            faiss_index, query, coords, radius_mi=25, pool=50, top_k=3,
+            faiss_index, query, coords, radius_mi=radius_mi, pool=50, top_k=3,
             place_name=place.title(),
             filters={"source_filter": source_filter, "region_filter": region_filter},
         )
-        extra = {"place_name": place, "place_coords": coords}
+        extra.update({"place_name": place, "place_coords": coords})
         if docs:
             radius = docs[0].metadata.get("place_radius_mi", 25)
             extra["place_radius_mi"] = radius
@@ -173,168 +306,144 @@ def vector_agent(state: TrailBlazeState, faiss_index) -> Dict[str, Any]:
                 faiss_index, query, top_k=3,
                 location_managers=location_managers if location_managers else None,
             )
-    context = notice + format_context(docs)
+    context = notice + format_context_compact(docs)
+    facts = _facts_for(docs)
+    # A refinement or an unclear "it" keeps the trails already shown in view: their facts go
+    # in too (marked as shown earlier) so the answer can compare or restate them correctly.
+    if followup.get("kind") in ("refine", "pronoun") and not followup.get("target_ids"):
+        have = {d.metadata.get("trail_id") for d in docs}
+        earlier = [d for d in docs_for_ids(faiss_index, [t["trail_id"] for t in followup.get("shown") or []
+                                                         if t.get("trail_id")])
+                   if d.metadata.get("trail_id") not in have][:3]
+        for f in _facts_for(earlier):
+            f["earlier"] = True
+            facts.append(f)
+    extra["trail_facts"] = facts
+    extra["known_trails"] = _known_trails(faiss_index, followup, app)
+    extra["notice"] = notice
+    if tm is not None:
+        spent = time.perf_counter() - t_start
+        spent -= (tm.ms.get("embedding", 0.0) - embed_before) / 1000.0
+        spent -= (tm.ms.get("geocode", 0.0) - geo_before) / 1000.0
+        tm.add("retrieval", max(0.0, spent))
     return {"retrieved_docs": docs, "trail_context": context, **extra}
 
 
 # ---------------------------------------------------------------------------
-# Node 3: Weather agent — fetches live weather from Open-Meteo API
+# Node 3: Weather agent: live weather from Open-Meteo (one cached call)
 # ---------------------------------------------------------------------------
 
-def weather_agent(state: TrailBlazeState) -> Dict[str, Any]:
-    """
-    Fetch live weather data from Open-Meteo API with multi-day forecast.
-    Uses the trail's actual location (from retrieved docs) when available,
-    otherwise falls back to parsing the user query.
-    """
-    from ai.services.weather import fetch_weather, fetch_weather_by_coords
-    import requests
+def weather_context_for(query: str, place_name: Optional[str], place_coords,
+                        docs: Optional[list]) -> Dict[str, Any]:
+    """Weather text for the place (else the first retrieved trail's area, else the query)."""
+    from ai.services.weather import fetch_weather, fetch_weather_bundle
 
-    # Try to get location from retrieved trail docs first
-    weather_data = None
-    location_name = "Central Colorado"
-    lat, lng = None, None
-    docs = state.get("retrieved_docs", [])
-    place_coords = state.get("place_coords")
-    if place_coords:
-        lat, lng = place_coords
-        location_name = (state.get("place_name") or "trail area").title()
-        weather_data = fetch_weather_by_coords(lat, lng, location_name)
-    elif docs:
-        for doc in docs:
-            lat = doc.metadata.get("lat")
-            lng = doc.metadata.get("lng")
-            city = doc.metadata.get("nearby_city", "")
-            if lat and lng:
-                location_name = city or "trail area"
-                weather_data = fetch_weather_by_coords(lat, lng, location_name)
-                break
-
-    # Fallback: parse location from user query
-    if weather_data is None:
-        weather_data = fetch_weather(state["user_query"])
+    with timed("weather"):
+        weather_data, forecast_text, cache_hit = None, "", False
+        location_name = "Central Colorado"
+        coords = place_coords
+        if coords:
+            location_name = (place_name or "trail area").title()
+        else:
+            for doc in docs or []:
+                lat, lng = doc.metadata.get("lat"), doc.metadata.get("lng")
+                if lat and lng:
+                    coords = (lat, lng)
+                    location_name = doc.metadata.get("nearby_city", "") or "trail area"
+                    break
+        if coords:
+            weather_data, forecast_text, cache_hit = fetch_weather_bundle(
+                coords[0], coords[1], location_name)
+        if weather_data is None:  # no known place: parse a location from the question
+            weather_data = fetch_weather(query)
+    tm = current_timings.get()
+    if tm is not None:
+        tm.flags["weather_cache_hit"] = cache_hit
+        if "error" in weather_data:
+            tm.flags["weather_error"] = True
 
     summary = weather_data.get("summary", "Weather data unavailable.")
+    if "error" in weather_data:
+        return {"weather_context": summary}
+    details = [summary]
+    if weather_data.get("safety_notes"):
+        details.append("Safety alerts: " + " | ".join(weather_data["safety_notes"]))
+    if forecast_text:
+        details.append(forecast_text)
+    return {"weather_context": "\n".join(details)}
 
-    # Fetch multi-day forecast for richer context
-    forecast_text = ""
-    if lat and lng and "error" not in weather_data:
-        try:
-            resp = requests.get(
-                "https://api.open-meteo.com/v1/forecast",
-                params={
-                    "latitude": lat, "longitude": lng,
-                    "daily": "weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,snowfall_sum,wind_speed_10m_max",
-                    "temperature_unit": "fahrenheit",
-                    "wind_speed_unit": "mph",
-                    "precipitation_unit": "inch",
-                    "forecast_days": 4,
-                    "timezone": "America/Denver",
-                },
-                timeout=8,
-            )
-            if resp.ok:
-                daily = resp.json().get("daily", {})
-                dates = daily.get("time", [])
-                from ai.services.weather import WMO_CODES
-                lines = [f"\n4-Day Forecast for {location_name}:"]
-                for i, date in enumerate(dates):
-                    wc = daily.get("weather_code", [0])[i] if i < len(daily.get("weather_code", [])) else 0
-                    hi = daily.get("temperature_2m_max", [0])[i] if i < len(daily.get("temperature_2m_max", [])) else 0
-                    lo = daily.get("temperature_2m_min", [0])[i] if i < len(daily.get("temperature_2m_min", [])) else 0
-                    snow = daily.get("snowfall_sum", [0])[i] if i < len(daily.get("snowfall_sum", [])) else 0
-                    precip = daily.get("precipitation_sum", [0])[i] if i < len(daily.get("precipitation_sum", [])) else 0
-                    wind = daily.get("wind_speed_10m_max", [0])[i] if i < len(daily.get("wind_speed_10m_max", [])) else 0
-                    desc = WMO_CODES.get(wc, "Unknown")
-                    line = f"  {date}: {desc}, High {hi:.0f}°F / Low {lo:.0f}°F, Wind {wind:.0f}mph"
-                    if snow > 0:
-                        line += f", Snow {snow:.1f}\""
-                    if precip > 0:
-                        line += f", Precip {precip:.2f}\""
-                    lines.append(line)
-                forecast_text = "\n".join(lines)
-        except Exception:
-            pass
 
-    # Build rich weather context for the synthesizer
-    if "error" not in weather_data:
-        details = [summary]
-        if weather_data.get("safety_notes"):
-            details.append("Safety alerts: " + " | ".join(weather_data["safety_notes"]))
-        if forecast_text:
-            details.append(forecast_text)
-        return {"weather_context": "\n".join(details)}
-
-    return {"weather_context": summary}
+def weather_agent(state: TrailBlazeState) -> Dict[str, Any]:
+    """Fetch live weather; uses the named place, else the retrieved trails' area."""
+    name, coords = state.get("place_name"), state.get("place_coords")
+    if not coords and not state.get("retrieved_docs"):
+        name, coords = resolve_place_ctx(
+            state["user_query"], state.get("chat_history"), state.get("app_context"))
+    return weather_context_for(state["user_query"], name, coords, state.get("retrieved_docs"))
 
 
 # ---------------------------------------------------------------------------
-# Node 4: Synthesizer — combines all context into a final answer
+# Node 4: Synthesizer: combines all context into a final answer
 # ---------------------------------------------------------------------------
+
+def _context_block(state: TrailBlazeState) -> str:
+    history = state.get("chat_history") or []
+    app = state.get("app_context") or {}
+    route = state.get("route") or "trail"
+    query = state["user_query"]
+    followup = state.get("followup")
+    if followup is None:
+        followup = ctx.resolve_followup(query, history, app)
+    facts = state.get("trail_facts")
+    if facts is None:  # a caller that did not go through vector_agent: build from the documents
+        facts = _facts_for(state.get("retrieved_docs") or [])
+    day = ctx.day_asked(query)
+    names = {k["trail_id"]: k["name"] for k in state.get("known_trails") or [] if k.get("trail_id")}
+    names.update({f["trail_id"]: f["name"] for f in facts if f.get("trail_id")})
+    have_place = bool(state.get("place_coords") or app.get("place") or
+                      (app.get("view") and ctx.view_center_radius(app["view"])))
+    have_ref = bool(followup.get("target_ids") or followup.get("shown") or app.get("open_trail")
+                    or ctx.names_a_trail(query, facts))
+    diff_known = bool(app.get("filters", {}).get("difficulty")) or bool(
+        re.search(r"\b(?:easy|easier|moderate|hard|harder|difficult|beginner|strenuous|challenging|kids)\b",
+                  query.lower()))
+    missing = ctx.missing_details(query, route, have_place, have_ref, diff_known, day)
+    return ctx.build_context_block(
+        query=query, history=history, followup=followup, app=app, facts=facts, names=names,
+        weather_context=state.get("weather_context", ""), day=day, missing=missing,
+        notice=state.get("notice", ""), route=route)
+
+
+def synth_messages(state: TrailBlazeState) -> list:
+    return build_synth_messages(
+        state["user_query"], state.get("trail_context", ""), state.get("weather_context", ""),
+        state.get("chat_history", []), state.get("language", "en"),
+        context_block=_context_block(state))
+
+
+def finalize_answer(state: TrailBlazeState, raw: str) -> Dict[str, Any]:
+    """Strip a <thought> block, run the post-check, and return the state update.
+
+    The checked text is the answer: it is what the user finally sees and what is saved.
+    `trail_refs` are the context trails the checked answer names, for the trail cards.
+    """
+    text = strip_thought(raw)
+    checked, report = check_answer(text, state.get("trail_facts") or [], state.get("known_trails"))
+    mentioned = report.pop("mentioned", [])
+    refs = [{"trail_id": f.get("trail_id") or None, "source": f.get("source"), "name": f["name"],
+             "difficulty": f.get("difficulty"), "length_miles": f.get("miles"),
+             "location": f.get("location") or "", "nearby_city": f.get("nearby_city") or "",
+             "distance_from_place_mi": f.get("distance_from_place_mi")} for f in mentioned]
+    report["raw_answer"] = text
+    return {"answer": checked, "trail_refs": refs, "postcheck": report,
+            "trail_ids": [r["trail_id"] for r in refs if r["trail_id"]]}
+
 
 def synthesizer_agent(state: TrailBlazeState) -> Dict[str, Any]:
-    """
-    Synthesize a final grounded answer from trail and weather context.
-    Includes conversation history for multi-turn coherence.
-    """
+    """Synthesize a final grounded answer from trail and weather context (not streamed)."""
     llm = _get_llm()
-
-    context_parts = []
-    if state.get("trail_context"):
-        context_parts.append(f"TRAIL INFORMATION:\n{state['trail_context']}")
-    if state.get("weather_context"):
-        context_parts.append(f"WEATHER CONTEXT:\n{state['weather_context']}")
-
-    combined_context = "\n\n".join(context_parts) if context_parts else "No context available."
-
-    messages = [
-        SystemMessage(content=(
-            "You are TrailBlaze AI, an intelligent Colorado trail planning assistant.\n\n"
-            "STRICT RULES:\n"
-            "1. ONLY recommend trails that appear in the 'Retrieved Context' below. "
-            "Never invent trail names, locations, or details.\n"
-            "2. Use the EXACT trail name, distance, difficulty, elevation, and location "
-            "from the context. Do not change or embellish these facts.\n"
-            "3. The 'Location' field in the context tells you WHERE the trail actually is. "
-            "Use that — do NOT assume a trail is in a different area.\n"
-            "4. If the retrieved trails don't match what the user asked for (e.g. they asked "
-            "for Rocky Mountain National Park but the trails are elsewhere), be honest: "
-            "'I found these trails in [actual location] — our database may not have trails "
-            "in [requested area] yet.' "
-            "Exception: when a trail's Location line says 'N mi from <place>', it IS near that place; "
-            "never claim the database lacks trails there.\n"
-            "5. WEATHER-AWARE RECOMMENDATIONS (CRITICAL):\n"
-            "   - If weather context shows snow, freezing temperatures (<32°F), "
-            "active thunderstorms, or dangerous conditions in an area, you MUST:\n"
-            "     a) WARN the user about the hazardous conditions prominently at the top.\n"
-            "     b) Explicitly advise AGAINST hiking trails in that area if conditions are severe "
-            "(heavy snow, ice, extreme cold below 15°F, active storms).\n"
-            "     c) Suggest alternative trails in areas with better weather if possible.\n"
-            "     d) If conditions are moderate (light snow, cold but above 25°F), still recommend "
-            "but include gear advice (traction devices, layers, etc.).\n"
-            "   - Always include a '### Weather Conditions' section when weather data is available.\n"
-            "   - Mention specific numbers: temperature, snowfall amounts, wind speeds.\n"
-            "6. If the user references a previous message ('make it easier', 'tell me more'), "
-            "use conversation history to understand what they mean.\n"
-            "7. Format your response with markdown: use **bold** for trail names, bullet lists "
-            "for details, and ### headings for sections.\n"
-            "8. Keep responses concise and actionable.\n"
-            "9. LANGUAGE: You MUST respond in the language specified below. "
-            "If Spanish ('es'), write your ENTIRE response in Spanish. "
-            "If English ('en'), respond in English.\n"
-            f"   → Respond in: {'Spanish (español)' if state.get('language') == 'es' else 'English'}"
-        )),
-    ]
-
-    # Add conversation history as messages for natural multi-turn flow
-    messages.extend(_build_history_messages(state.get("chat_history", [])))
-
-    # Add current query with context
-    messages.append(HumanMessage(content=(
-        f"{state['user_query']}\n\n"
-        f"Retrieved Context:\n{combined_context}"
-    )))
-
-    response = llm.invoke(messages)
-    _record_usage(messages, response)
-    return {"answer": response.content.strip()}
+    messages = synth_messages(state)
+    with timed("synthesis"):
+        response = llm.invoke(messages)
+    _record_usage(messages, response, llm)
+    return finalize_answer(state, response.content)

@@ -106,6 +106,9 @@ async def test_itinerary_generate_logs_usage(client, monkeypatch):
     import httpx
 
     monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    # Pin the model: a local .env may still set OPENAI_CHAT_MODEL.
+    monkeypatch.setenv("CHAT_PROVIDER", "openai")
+    monkeypatch.setenv("CHAT_MODEL", "gpt-6-luna")
     ai_service.reset_ai_state()
 
     def handler(request):
@@ -121,7 +124,8 @@ async def test_itinerary_generate_logs_usage(client, monkeypatch):
     assert r.status_code == 200, r.text
     u = await get_db().ai_usage.find_one({"route": "itinerary"})
     assert (u["input_tokens"], u["output_tokens"], u["estimated"]) == (1000, 500, False)
-    assert u["cost_usd"] == pytest.approx(0.00045)
+    assert u["model"] == "gpt-6-luna"
+    assert u["cost_usd"] == pytest.approx(0.00035)  # 1000 x $0.10/M + 500 x $0.50/M
     # itineraries are per user
     await client.post("/api/itineraries", json={"title": "mine"}, headers=h)
     assert (await client.get("/api/itineraries", headers=login("bob"))).json()["total"] == 0

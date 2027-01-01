@@ -8,6 +8,7 @@ import asyncio
 import contextvars
 import os
 import logging
+import threading
 import time
 from pathlib import Path
 from typing import Dict, Any, Optional, List
@@ -18,6 +19,21 @@ from typing import Dict, Any, Optional, List
 # cheap and uvicorn can start serving immediately.
 
 logger = logging.getLogger(__name__)
+
+# Identical questions (no conversation history) are answered from memory for an hour.
+# Bounded; keyed by the normalized question and language only, never by user. The answer
+# holds only public trail and weather facts, so it can be shared. SPEED_ANSWER_CACHE=0 turns
+# it off (used to measure the real pipeline).
+ANSWER_TTL_S = float(os.getenv("SPEED_ANSWER_TTL_S", "3600"))
+ANSWER_CACHE_MAX = 200
+
+
+def _make_answer_cache():
+    from ai.services.cache import TTLCache
+    return TTLCache(maxsize=ANSWER_CACHE_MAX, ttl=ANSWER_TTL_S)
+
+
+_answer_cache = _make_answer_cache()
 
 # Module-level singletons (initialized at startup)
 # Repository root (backend/app/services/ai_service.py -> repo root), independent of CWD
@@ -131,7 +147,8 @@ def _initialize_ai_sync() -> None:
         # Load pre-built FAISS index from disk — never rebuild automatically
         faiss_dir = str(_INDEX_DIR)
         if os.path.exists(os.path.join(faiss_dir, "index.faiss")):
-            embeddings = _get_embeddings()
+            from ai.services.embedding_cache import CachedEmbeddings
+            embeddings = CachedEmbeddings(_get_embeddings())  # LRU of query embeddings
             t_embed = time.perf_counter()
             _faiss_index = FAISS.load_local(
                 faiss_dir, embeddings, allow_dangerous_deserialization=True
@@ -186,6 +203,16 @@ def start_ai_warmup() -> "asyncio.Task":
     return _ai_task
 
 
+def ai_ready_now() -> bool:
+    """True when the assistant can answer right now (no waiting)."""
+    return _ai_state == "ready" and _compiled_graph is not None
+
+
+def ai_failed() -> bool:
+    """True when the warm-up already failed (no point in waiting)."""
+    return _ai_state == "failed"
+
+
 async def ensure_ai_ready(timeout: float = 45) -> bool:
     """Wait (up to timeout seconds) for the AI init; True if the graph is ready."""
     if _ai_state == "ready" and _compiled_graph is not None:
@@ -220,25 +247,74 @@ def reset_ai_state() -> None:
     _ai_state = "idle"
     _ai_error = None
     _ai_task = None
+    _answer_cache.clear()
+
+
+def answer_cache_key(query: str, chat_history, language: str, app_context=None):
+    """Cache key for a question with no conversation or app context, else None (never cached)."""
+    if chat_history or app_context or os.getenv("SPEED_ANSWER_CACHE", "1") == "0":
+        return None
+    from ai.langgraph.router_rules import norm
+    n = norm(query)
+    return (n, language or "en") if n else None
+
+
+def _cached_result(key, started: float) -> Optional[Dict[str, Any]]:
+    hit = _answer_cache.get(key) if key else None
+    if hit is None:
+        return None
+    ms = round((time.perf_counter() - started) * 1000, 1)
+    return {**hit, "llm_usage": [], "timings": {"total": ms}, "cached": True}
+
+
+def _store_result(key, result: Dict[str, Any]) -> None:
+    if key and result.get("cacheable", True) and result.get("answer"):
+        keep = {k: v for k, v in result.items()
+                if k not in ("llm_usage", "timings", "chat_history", "cached")}
+        _answer_cache.set(key, keep)
+
+
+def log_timing(result: Optional[Dict[str, Any]], outcome: str, timings: Optional[Dict[str, float]] = None) -> None:
+    """One WARNING line per request (Cloud Run shows WARNING): step names and ms only."""
+    from ai.langgraph.timing import log_line
+    r = result or {}
+    ms = dict(timings if timings is not None else r.get("timings") or {})
+    logger.warning(log_line(r.get("route") or "unknown", r.get("route_method") or "n/a",
+                            bool(r.get("cached")), outcome, ms))
 
 
 async def run_query(
     user_query: str,
     chat_history: Optional[List[Dict[str, str]]] = None,
     language: str = "en",
+    app_context: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
-    Run a user query through the full LangGraph pipeline.
+    Run a user query through the full LangGraph pipeline (not streamed).
     Returns the result state dict with answer, route, retrieved_docs, etc.
     Runs the synchronous LangGraph invoke in a thread to avoid blocking the event loop.
+    On failure the exception carries `llm_usage` (the model calls that finished).
     """
     if _compiled_graph is None:
         raise RuntimeError("AI service not initialized. Call initialize_ai() first.")
 
+    from ai.langgraph.context import clean_app_context, resolve_followup
+
+    started = time.perf_counter()
+    app = clean_app_context(app_context)
+    key = answer_cache_key(user_query, chat_history, language, app)
+    cached = _cached_result(key, started)
+    if cached is not None:
+        log_timing(cached, "ok")
+        return cached
+
     initial_state = {
+        "app_context": app,
+        "followup": resolve_followup(user_query, chat_history or [], app),
         "user_query": user_query,
         "chat_history": chat_history or [],
         "route": None,
+        "route_method": None,
         "retrieved_docs": [],
         "trail_context": "",
         "weather_context": "",
@@ -253,21 +329,106 @@ async def run_query(
     }
 
     from ai.langgraph.agents import usage_sink
+    from ai.langgraph.timing import Timings, current_timings
 
     # run_in_executor does not carry contextvars; run the graph in a copied
-    # context that holds the usage sink, then attach what it collected.
+    # context that holds the usage sink and timings, then attach what they collected.
     sink: List[Dict[str, Any]] = []
+    tm = Timings()
     ctx = contextvars.copy_context()
     ctx.run(usage_sink.set, sink)
+    ctx.run(current_timings.set, tm)
     loop = asyncio.get_event_loop()
-    result = await loop.run_in_executor(
-        None, ctx.run, _compiled_graph.invoke, initial_state)
+    try:
+        result = await loop.run_in_executor(
+            None, ctx.run, _compiled_graph.invoke, initial_state)
+    except Exception as exc:
+        exc.llm_usage = list(sink)  # type: ignore[attr-defined]
+        exc.timings = tm.as_dict()  # type: ignore[attr-defined]
+        log_timing(None, "error", tm.as_dict())
+        raise
+    tm.set_ms("total", (time.perf_counter() - started) * 1000)
     result["llm_usage"] = sink
+    result["timings"] = tm.as_dict()
+    result["cacheable"] = not tm.flags.get("weather_error")
+    _store_result(key, result)
+    log_timing(result, "ok")
     return result
+
+
+async def run_query_stream(
+    user_query: str,
+    chat_history: Optional[List[Dict[str, str]]] = None,
+    language: str = "en",
+    progress: Optional[Dict[str, Any]] = None,
+    app_context: Optional[Dict[str, Any]] = None,
+):
+    """
+    Async generator of pipeline events: status, delta (text as it is written) and a final
+    event holding the full result. Raises if the pipeline fails; the exception carries
+    `llm_usage` and `llm_output` (True once the answer model produced text). `progress`, if
+    given, is a dict the worker keeps current (llm_calls finished, llm_output) so a caller can
+    tell what was spent when the stream is cut off. Closing the
+    generator (client went away) stops the worker thread and produces no final event.
+    """
+    if _compiled_graph is None:
+        raise RuntimeError("AI service not initialized. Call initialize_ai() first.")
+    from ai.langgraph.pipeline import StreamCancelled, stream_pipeline
+
+    from ai.langgraph.context import clean_app_context
+
+    started = time.perf_counter()
+    app = clean_app_context(app_context)
+    key = answer_cache_key(user_query, chat_history, language, app)
+    cached = _cached_result(key, started)
+    if cached is not None:
+        yield {"type": "delta", "text": cached["answer"]}
+        log_timing(cached, "ok")
+        yield {"type": "final", "result": cached}
+        return
+
+    loop = asyncio.get_running_loop()
+    queue: "asyncio.Queue[Any]" = asyncio.Queue()
+    cancel = threading.Event()
+    index = _faiss_index
+
+    def worker() -> None:
+        try:
+            for ev in stream_pipeline(index, user_query, chat_history or [], language, cancel, progress, app):
+                loop.call_soon_threadsafe(queue.put_nowait, ev)
+        except StreamCancelled:
+            pass
+        except BaseException as exc:  # handed to the consumer
+            loop.call_soon_threadsafe(queue.put_nowait, exc)
+        finally:
+            loop.call_soon_threadsafe(queue.put_nowait, None)
+
+    threading.Thread(target=worker, daemon=True, name="ai-stream").start()
+    finished = False
+    try:
+        while True:
+            ev = await queue.get()
+            if ev is None:
+                break
+            if isinstance(ev, BaseException):
+                log_timing(None, "error", getattr(ev, "timings", None))
+                finished = True
+                raise ev
+            if ev["type"] == "final":
+                finished = True
+                _store_result(key, ev["result"])
+                log_timing(ev["result"], "ok")
+            yield ev
+    finally:
+        cancel.set()
+        if not finished:
+            log_timing(None, "cancelled", {"total": (time.perf_counter() - started) * 1000})
 
 
 def extract_trail_references(result: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Extract trail references from LangGraph result for the API response."""
+    if "trail_refs" in result:  # the trails the checked answer names, in order
+        return list(result["trail_refs"])
     refs = []
     for doc in result.get("retrieved_docs", []):
         meta = doc.metadata
