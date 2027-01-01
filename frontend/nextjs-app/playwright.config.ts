@@ -16,6 +16,8 @@ export default defineConfig({
     channel: "chrome",
     // The service worker (production builds) stays out of the way of route mocks; launch.spec.ts turns it on.
     serviceWorkers: "block",
+    // Headless by default (no windows); HEADED=1 to watch a run.
+    headless: !process.env.HEADED,
     trace: "retain-on-failure",
   },
   projects: [
