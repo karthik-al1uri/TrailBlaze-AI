@@ -1,5 +1,5 @@
 """
-AI Trail Narrator: a 2-3 sentence "Trail summary" from GPT-4o-mini.
+AI Trail Narrator: a 2-3 sentence "Trail summary" from the configured chat model.
 
 The prompt gets the trail's difficulty, length (the mapped length when the data-quality batch has one),
 elevation gain and the live weather, and must not contradict them (an Easy 0.2 mi trail is never
@@ -11,7 +11,6 @@ Each summary is cached per trail_id for 3 hours (the weather window) in the
 """
 
 import asyncio
-import os
 import logging
 from pathlib import Path
 import re
@@ -22,6 +21,8 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
+from ai.llm_config import (acall_with_fallback, api_key as chat_api_key, chat_completions_url,
+                           chat_model, completion_params)
 from backend.app.database import get_db
 from backend.app.services import ai_service
 from backend.app.services.auth import optional_user
@@ -225,24 +226,22 @@ async def _count_view(req: NarrateRequest) -> None:
         logger.warning("trail_views update failed: %s", type(exc).__name__)
 
 
-async def _complete(prompt: str, api_key: str, model: str, uid: Optional[str]) -> Optional[str]:
-    """One LLM call (openai SDK, then httpx); None when both fail. Logs usage."""
+async def _complete(prompt: str, api_key: str, uid: Optional[str]) -> Optional[str]:
+    """One LLM call through ai.llm_config (openai SDK with fallback, then httpx); None when both fail.
+    Logs usage with the model that answered and the fallback reason."""
     try:
-        from openai import AsyncOpenAI
-        client = AsyncOpenAI(api_key=api_key)
-        completion = await client.chat.completions.create(
-            model=model,
-            messages=[{"role": "user", "content": prompt}],
-            max_tokens=120,
-            temperature=0.4,
-        )
+        import openai  # noqa: F401  (ImportError falls through to httpx)
+        completion, used_model, reason = await acall_with_fallback(
+            lambda t: t.client().chat.completions.create(
+                messages=[{"role": "user", "content": prompt}],
+                **t.params(max_tokens=120, temperature=0.4)))
         narrative = completion.choices[0].message.content.strip()
         u = getattr(completion, "usage", None)
         tin, tout, est = usage_from_openai(
             {"prompt_tokens": getattr(u, "prompt_tokens", None),
              "completion_tokens": getattr(u, "completion_tokens", None)}
             if u is not None else None, prompt, narrative)
-        await log_usage(uid, "narrate", model, tin, tout, est)
+        await log_usage(uid, "narrate", used_model, tin, tout, est, fallback_reason=reason)
         return narrative
     except ImportError:
         pass  # openai SDK not installed, try httpx
@@ -253,23 +252,21 @@ async def _complete(prompt: str, api_key: str, model: str, uid: Optional[str]) -
         import httpx
         async with httpx.AsyncClient(timeout=15.0) as client:
             resp = await client.post(
-                "https://api.openai.com/v1/chat/completions",
+                chat_completions_url(),
                 headers={
                     "Authorization": f"Bearer {api_key}",
                     "Content-Type": "application/json",
                 },
                 json={
-                    "model": model,
                     "messages": [{"role": "user", "content": prompt}],
-                    "max_tokens": 120,
-                    "temperature": 0.4,
+                    **completion_params(max_tokens=120, temperature=0.4),
                 },
             )
             resp.raise_for_status()
             data = resp.json()
             narrative = data["choices"][0]["message"]["content"].strip()
             tin, tout, est = usage_from_openai(data.get("usage"), prompt, narrative)
-            await log_usage(uid, "narrate", model, tin, tout, est)
+            await log_usage(uid, "narrate", chat_model(), tin, tout, est)
             return narrative
     except Exception as e:
         logger.warning(f"Narrate (httpx) error: {e}")
@@ -293,7 +290,7 @@ async def narrate_trail(req: NarrateRequest, request: Request,
     if hit:
         return NarrateResponse(narrative=hit["narrative"], summary=hit["narrative"], cached=True,
                                cached_at=_iso(hit["created_at"]))
-    api_key = os.getenv("OPENAI_API_KEY")
+    api_key = chat_api_key()
     if ai_service._ai_state == "failed" or not api_key:
         if not api_key:
             logger.warning("OPENAI_API_KEY not configured")
@@ -301,10 +298,9 @@ async def narrate_trail(req: NarrateRequest, request: Request,
 
     facts["weather"] = await server_weather(db, facts["trail_id"])
     facts["season"] = _season(datetime.now(timezone.utc))
-    model = os.getenv("OPENAI_CHAT_MODEL", "gpt-4o-mini")
-    narrative = await _complete(build_prompt(req, facts), api_key, model, uid)
+    narrative = await _complete(build_prompt(req, facts), api_key, uid)
     if narrative is not None and contradicts(narrative, facts):
-        retry = await _complete(build_prompt(req, facts, strict=True), api_key, model, uid)
+        retry = await _complete(build_prompt(req, facts, strict=True), api_key, uid)
         narrative = retry if retry is not None else narrative
         if contradicts(narrative, facts):
             narrative = drop_contradictions(narrative, facts)

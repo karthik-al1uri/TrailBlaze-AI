@@ -148,6 +148,20 @@ class FakeChatModel:
         ))
 
 
+    def stream(self, messages):
+        """Stream the same text as `invoke`, word by word, then a usage-only chunk."""
+        from langchain_core.messages import AIMessageChunk
+
+        text = self.invoke(messages).content
+        words = text.split(" ")
+        for i, word in enumerate(words):
+            yield AIMessageChunk(content=word + (" " if i < len(words) - 1 else ""))
+        prompt = sum(len(str(m.content)) for m in messages)
+        yield AIMessageChunk(content="", usage_metadata={
+            "input_tokens": max(1, prompt // 4), "output_tokens": max(1, len(text) // 4),
+            "total_tokens": max(2, prompt // 4 + len(text) // 4)})
+
+
 class _FakeResponse:
     def __init__(self, payload):
         self._payload = payload
@@ -191,6 +205,21 @@ def _fake_requests_get(url, *args, **kwargs):
 
 
 @pytest.fixture(autouse=True)
+def _steady_minute_window(monkeypatch):
+    """Pin the per-minute rate-limit clock to the middle of a minute.
+
+    The limiter uses a fixed 60 s window; a test that sends N requests and expects the
+    (N+1)th to be 429 flaked when the requests straddled a minute boundary (CI, Jan 1).
+    Tests that need their own clock (test_rate_limit.py) monkeypatch `_now` again.
+    """
+    from backend.app.services import rate_limit as rl
+
+    fixed = 1_700_000_000.0 - (1_700_000_000 % 60) + 30  # 30 s into a minute
+    monkeypatch.setattr(rl, "_now", lambda: fixed)
+    rl.reset_state()
+
+
+@pytest.fixture(autouse=True)
 def _offline(request, monkeypatch):
     """Fake OpenAI and public APIs unless the test is marked `live`."""
     from backend.app.services import ai_service
@@ -198,6 +227,10 @@ def _offline(request, monkeypatch):
     # A graph/index built by an earlier test may hold fakes (or real clients);
     # always start from an uninitialized AI service.
     ai_service.reset_ai_state()
+    # Per-process caches (weather, places) must not leak between tests.
+    from ai.services import geocode, weather
+    weather._weather_cache.clear()
+    geocode._cache.clear()
 
     if request.node.get_closest_marker("live") is None:
         import ai.langgraph.agents as agents

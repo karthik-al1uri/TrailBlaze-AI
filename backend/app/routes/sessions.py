@@ -1,6 +1,7 @@
 """Session and Chat History API routes."""
 
 import uuid
+from typing import Optional
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException
 
@@ -75,8 +76,12 @@ async def get_chat_history(session_id: str, user: dict = Depends(require_user)):
     )
 
 
-async def save_message(session_id: str, role: str, content: str) -> str:
-    """Helper: persist a chat message and update session; returns its id."""
+async def save_message(session_id: str, role: str, content: str,
+                       extra: Optional[dict] = None) -> str:
+    """Helper: persist a chat message and update session; returns its id.
+
+    `extra` adds fields to the message document (an answer's `trails`: id and name, in order).
+    """
     db = get_db()
     now = datetime.now(timezone.utc)
 
@@ -85,6 +90,7 @@ async def save_message(session_id: str, role: str, content: str) -> str:
         "role": role,
         "content": content,
         "timestamp": now,
+        **(extra or {}),
     })
 
     await db.sessions.update_one(

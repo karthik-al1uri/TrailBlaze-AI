@@ -53,6 +53,19 @@ function OverviewBody({ o }: { o: AdminOverview }) {
         <Tile label="New feedback" value={count(o.feedback_new)} />
         <Tile label="Access requests waiting" value={count(o.access_requests_pending ?? 0)} testId="kpi-requests" />
       </dl>
+      {(o.ai_models_today ?? []).length > 0 && (
+        <Card data-testid="models-today">
+          <h2 className="text-base font-semibold text-text">Answers today by model</h2>
+          <ul className="mt-2 space-y-1 text-sm text-text">
+            {(o.ai_models_today ?? []).map((m) => (
+              <li key={m.model}>
+                {m.model}: {count(m.calls)}
+                {m.fallbacks > 0 ? ` (${count(m.fallbacks)} by fallback)` : ""}
+              </li>
+            ))}
+          </ul>
+        </Card>
+      )}
       {days.length === 0 ? (
         <Card>
           <p className="text-sm text-muted">No AI calls in this period yet.</p>

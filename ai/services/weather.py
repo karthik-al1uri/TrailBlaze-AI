@@ -234,13 +234,19 @@ def fetch_weather_by_coords(lat: float, lng: float, location_name: str = "trail 
         resp.raise_for_status()
         data = resp.json()
     except Exception as e:
-        logger.error(f"Open-Meteo API error for coords ({lat}, {lng}): {e}")
+        logger.error("Open-Meteo API error: %s status=%s", type(e).__name__,
+                     getattr(getattr(e, "response", None), "status_code", None))
         return {
             "location": location_name,
-            "error": str(e),
+            "error": type(e).__name__,  # str(e) carries the request URL, and so the coordinates
             "summary": f"Unable to fetch weather for {location_name}.",
         }
 
+    return summarize_weather(data, location_name)
+
+
+def summarize_weather(data: Dict[str, Any], location_name: str) -> Dict[str, Any]:
+    """Turn an Open-Meteo response (current + hourly) into the summary dict."""
     current = data.get("current", {})
     hourly = data.get("hourly", {})
 
@@ -304,3 +310,76 @@ def fetch_weather_by_coords(lat: float, lng: float, location_name: str = "trail 
         "safety_notes": safety_notes,
         "summary": " ".join(summary_parts),
     }
+
+
+
+# ---------------------------------------------------------------------------
+# One combined Open-Meteo call (current + hourly + 4-day daily) with a 30 minute
+# per-area cache. Replaces two sequential calls per question.
+# ---------------------------------------------------------------------------
+
+import os  # noqa: E402
+
+from ai.services.cache import TTLCache  # noqa: E402
+
+WEATHER_TTL_S = float(os.getenv("SPEED_WEATHER_TTL_S", "1800"))
+_weather_cache = TTLCache(maxsize=256, ttl=WEATHER_TTL_S)
+
+_DAILY = ("weather_code,temperature_2m_max,temperature_2m_min,precipitation_sum,"
+          "snowfall_sum,wind_speed_10m_max")
+
+
+def _at(daily: Dict[str, Any], key: str, i: int):
+    vals = daily.get(key) or []
+    return vals[i] if i < len(vals) else 0
+
+
+def format_forecast(daily: Dict[str, Any], location_name: str) -> str:
+    lines = [f"\n4-Day Forecast for {location_name}:"]
+    for i, date in enumerate(daily.get("time", [])):
+        desc = WMO_CODES.get(_at(daily, "weather_code", i), "Unknown")
+        hi, lo = _at(daily, "temperature_2m_max", i), _at(daily, "temperature_2m_min", i)
+        snow, precip = _at(daily, "snowfall_sum", i), _at(daily, "precipitation_sum", i)
+        wind = _at(daily, "wind_speed_10m_max", i)
+        line = f"  {date}: {desc}, High {hi:.0f}\u00b0F / Low {lo:.0f}\u00b0F, Wind {wind:.0f}mph"
+        if snow > 0:
+            line += f", Snow {snow:.1f}\""
+        if precip > 0:
+            line += f", Precip {precip:.2f}\""
+        lines.append(line)
+    return "\n".join(lines)
+
+
+def weather_cache_key(lat: float, lng: float) -> tuple:
+    """Area key: about 1 km (two decimals)."""
+    return (round(float(lat), 2), round(float(lng), 2))
+
+
+def fetch_weather_bundle(lat: float, lng: float, location_name: str = "trail area"):
+    """(weather summary dict, forecast text, cache_hit) from one API call, cached per area."""
+    key = weather_cache_key(lat, lng)
+    data = _weather_cache.get(key)
+    hit = data is not None
+    if data is None:
+        params = {
+            "latitude": lat, "longitude": lng,
+            "current": ["temperature_2m", "relative_humidity_2m", "apparent_temperature",
+                        "weather_code", "wind_speed_10m", "wind_gusts_10m", "uv_index"],
+            "hourly": ["temperature_2m", "precipitation_probability", "weather_code", "uv_index"],
+            "daily": _DAILY,
+            "temperature_unit": "fahrenheit", "wind_speed_unit": "mph",
+            "precipitation_unit": "inch", "forecast_days": 4, "timezone": "America/Denver",
+        }
+        try:
+            resp = requests.get(OPEN_METEO_URL, params=params, timeout=8)
+            resp.raise_for_status()
+            data = resp.json()
+        except Exception as e:
+            logger.error("Open-Meteo API error: %s status=%s", type(e).__name__,
+                         getattr(getattr(e, "response", None), "status_code", None))
+            return ({"location": location_name, "error": type(e).__name__,
+                     "summary": f"Unable to fetch weather for {location_name}."}, "", False)
+        _weather_cache.set(key, data)
+    weather = summarize_weather(data, location_name)
+    forecast = format_forecast(data.get("daily") or {}, location_name) if data.get("daily") else ""
+    return weather, forecast, hit

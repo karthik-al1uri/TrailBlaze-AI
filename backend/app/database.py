@@ -32,6 +32,7 @@ def get_db():
 
 CLIENT_ERRORS_TTL_SECONDS = 30 * 24 * 3600
 USER_QUOTA_TTL_SECONDS = 3 * 24 * 3600
+HEALTH_HOURLY_TTL_SECONDS = 30 * 24 * 3600
 
 
 async def ensure_indexes():
@@ -55,3 +56,5 @@ async def ensure_indexes():
     await db.reviews.create_index("uid", name="reviews_uid")
     await db.trail_views.create_index("day", name="trail_views_day")
     await db.sessions.create_index("uid", name="sessions_uid")
+    await db.health_hourly.create_index(
+        "hour", expireAfterSeconds=HEALTH_HOURLY_TTL_SECONDS, name="health_hourly_ttl")

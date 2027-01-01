@@ -16,6 +16,8 @@ export interface AdminOverview {
   active_users_7d: number;
   ai_by_day: AiDay[];
   ai_cost_total_usd: number;
+  /** Calls today per answering model (model name and counts only). */
+  ai_models_today?: { model: string; calls: number; fallbacks: number }[];
   thumbs: { up: number; down: number; up_rate: number | null };
   reviews_total: number;
   reviews_reported: number;
@@ -40,7 +42,10 @@ export interface AdminUser {
 
 export interface AdminQuestions {
   top: { question: string; count: number }[];
+  /** Latest answered questions with the model that answered (model name only). */
+  recent?: { question: string; model: string | null; fallback_reason?: string | null; created_at: string }[];
   thumbs_down: {
+    model?: string | null;
     question: string;
     answer_snippet: string;
     reason: FeedbackReason | null;

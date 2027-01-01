@@ -393,7 +393,7 @@ async function mockAdmin(page: Page): Promise<AdminMock> {
       return st.failPatch ? route.fulfill(json({ detail: "x" }, 500)) : route.fulfill(json({ ...USERS[0], ai_enabled: true }));
     }
     if (p === "questions")
-      return route.fulfill(json({ top: [{ question: "best easy hike", count: 4 }], thumbs_down: [{ question: "q", answer_snippet: "snippet", reason: "wrong_facts", comment: "c", created_at: "2026-12-20T00:00:00Z" }] }));
+      return route.fulfill(json({ top: [{ question: "best easy hike", count: 4 }], recent: [{ question: "recent one", model: "gemma-4-31b-it", fallback_reason: null, created_at: "2026-12-20T00:00:00Z" }], thumbs_down: [{ question: "q", answer_snippet: "snippet", reason: "wrong_facts", comment: "c", created_at: "2026-12-20T00:00:00Z" }] }));
     if (p === "reviews")
       return route.fulfill(json({ accuracy: SUMMARY.accuracy, reviews: [{ id: "r9", trail_id: MESA, trail_name: "Mesa Trail", rating: 2, body: "Bad", condition_tags: ["muddy"], report_count: 2, hidden: false, created_at: "2026-12-10T00:00:00Z" }] }));
     if (p.startsWith("reviews/")) {
@@ -474,6 +474,7 @@ test.describe("/admin @ci", () => {
     await page.getByTestId("admin-tab-questions").click();
     await expect(page.getByText("best easy hike")).toBeVisible();
     await expect(page.getByText("Wrong facts")).toBeVisible();
+    await expect(page.getByTestId("answer-model")).toHaveText("gemma-4-31b-it");
 
     await page.getByTestId("admin-tab-reviews").click();
     await page.getByTestId("review-hide").click();

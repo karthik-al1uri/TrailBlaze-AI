@@ -73,6 +73,12 @@ async def test_warmup_failed_init(client, monkeypatch):
 @pytest.mark.asyncio
 async def test_warmup_not_rate_limited_and_no_db_write(client, monkeypatch):
     monkeypatch.setattr(ai_service, "_initialize_ai_sync", _fake_ready_init)
+
+    async def answered(*args, **kwargs):  # a pipeline that works: its quota is spent, not refunded
+        return {"answer": "ok", "route": "trail", "retrieved_docs": [], "trail_context": "",
+                "llm_usage": [{"input_tokens": 1, "output_tokens": 1, "estimated": False}]}
+
+    monkeypatch.setattr(ai_service, "run_query", answered)
     await get_db()["rate_limits"].drop()
     headers = {"x-real-ip": "9.9.9.9"}
     codes = []

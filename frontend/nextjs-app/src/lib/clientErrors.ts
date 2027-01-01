@@ -9,6 +9,10 @@
  * - `page` keeps the path and only the `trail` / `tab` query params. Nothing the user typed
  *   (chat, reviews, search) is ever read here: only error messages and stacks from our own code.
  * - Errors in the reporter itself are swallowed; it can never throw or loop.
+ * - Each report also carries the build id, the current tab, the browser (family and major version
+ *   only) and the last BREADCRUMB_MAX actions as short labels: "tab:map", "trail:<id>", "search" (the
+ *   word only, never the typed text) and "api:<path> <status>". The server groups repeats by
+ *   message + first stack frame.
  */
 
 export type ClientErrorKind = "js_error" | "unhandled_rejection" | "render_error" | "api_error";
@@ -23,12 +27,18 @@ export interface ClientErrorReport {
   app_version: string;
   api_path?: string;
   status?: number;
+  build_id: string;
+  tab?: string;
+  browser?: string;
+  breadcrumbs: string[];
 }
 
 export const MAX_REPORTS = 10;
 const ENDPOINT = "/api/client-errors";
 export const APP_VERSION = process.env.NEXT_PUBLIC_APP_VERSION || "dev";
 
+export const BREADCRUMB_MAX = 10;
+const crumbs: string[] = [];
 const sent = new Set<string>();
 let count = 0;
 let installed = false;
@@ -52,6 +62,28 @@ export function pageInfo(): { page: string; trail_id?: string } {
     page: clip(`${url.pathname}${qs ? `?${qs}` : ""}`, 300),
     ...(trail ? { trail_id: clip(trail, 100) } : {}),
   };
+}
+
+/** Remember a short label for what the user just did (kept in memory only, sent with an error). */
+export function addBreadcrumb(label: string): void {
+  crumbs.push(clip(label, 100));
+  if (crumbs.length > BREADCRUMB_MAX) crumbs.shift();
+}
+
+/** "Chrome 131", "Safari 17", "Firefox 120", "Edge 131": family and major version, nothing else. */
+export function browserLabel(ua: string): string | undefined {
+  const pick: [RegExp, string][] = [
+    [/Edg(?:e|A|iOS)?\/(\d+)/, "Edge"],
+    [/OPR\/(\d+)/, "Opera"],
+    [/(?:Firefox|FxiOS)\/(\d+)/, "Firefox"],
+    [/(?:Chrome|CriOS)\/(\d+)/, "Chrome"],
+    [/Version\/(\d+)[^]*Safari/, "Safari"],
+  ];
+  for (const [re, name] of pick) {
+    const m = re.exec(ua);
+    if (m) return `${name} ${m[1]}`;
+  }
+  return undefined;
 }
 
 function send(report: ClientErrorReport): void {
@@ -91,7 +123,13 @@ export function report(
       ...pageInfo(),
       viewport: `${window.innerWidth}x${window.innerHeight}`,
       app_version: clip(APP_VERSION, 40),
+      build_id: clip(APP_VERSION, 40),
+      breadcrumbs: [...crumbs],
     };
+    const tab = new URL(window.location.href).searchParams.get("tab");
+    if (tab) out.tab = clip(tab, 30);
+    const browser = browserLabel(navigator.userAgent);
+    if (browser) out.browser = browser;
     if (extra.stack) out.stack = clip(extra.stack, 4000);
     if (extra.api_path) out.api_path = clip(extra.api_path.split("?")[0], 200);
     if (typeof extra.status === "number") out.status = extra.status;
@@ -118,13 +156,67 @@ export function reportApiError(apiPath: string, status: number): void {
   // Same-origin paths only, query dropped; absolute URLs are third parties, not ours.
   if (!apiPath.startsWith("/")) return;
   const path = apiPath.split("?")[0];
+  addBreadcrumb(`api:${path} ${status}`);
   report("api_error", `API ${path} failed with status ${status}`, { api_path: path, status });
+}
+
+/** Tab and trail changes are URL changes (?tab=, ?trail=): note them whoever makes them. */
+function watchNavigation(): void {
+  let tab: string | null = null;
+  let trail: string | null = null;
+  const look = () => {
+    const q = new URL(window.location.href).searchParams;
+    if (q.get("tab") !== tab) {
+      tab = q.get("tab");
+      if (tab) addBreadcrumb(`tab:${clip(tab, 30)}`);
+    }
+    if (q.get("trail") !== trail) {
+      trail = q.get("trail");
+      if (trail) addBreadcrumb(`trail:${clip(trail, 100)}`);
+    }
+  };
+  for (const fn of ["pushState", "replaceState"] as const) {
+    const orig = history[fn];
+    history[fn] = function (this: History, ...args: Parameters<History["pushState"]>) {
+      const ret = orig.apply(this, args);
+      try {
+        look();
+      } catch {
+        // never break navigation
+      }
+      return ret;
+    };
+  }
+  window.addEventListener("popstate", look);
+  look();
+  // A search is noted as the word only: the form is read for its role, never for its text.
+  document.addEventListener(
+    "submit",
+    (e) => {
+      if ((e.target as HTMLElement | null)?.getAttribute?.("role") === "search") addBreadcrumb("search");
+    },
+    true,
+  );
+}
+
+/** Admin fire drill: one clearly marked report, sent even if an identical one went out before. */
+export function reportTestError(): void {
+  sent.clear();
+  count = 0;
+  report("js_error", "FIRE DRILL test frontend error (sent from admin Health)", {
+    stack: "Error: FIRE DRILL\n    at reportTestError (clientErrors.ts)",
+  });
 }
 
 /** Install the window-level handlers once. */
 export function installClientErrorHandlers(): void {
   if (typeof window === "undefined" || installed) return;
   installed = true;
+  try {
+    watchNavigation();
+  } catch {
+    // breadcrumbs are optional
+  }
   window.addEventListener("error", (e) => {
     const err = e.error as unknown;
     const d = err ? describe(err) : { message: e.message };

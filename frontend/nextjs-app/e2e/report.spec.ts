@@ -87,8 +87,9 @@ test.describe("report a problem @ci", () => {
     const header = page.getByTestId("trail-detail").locator("header");
     for (const id of ["detail-back", "save-trail", "share-trail", "compare-trail", "detail-report-problem"]) {
       const box = await header.getByTestId(id).boundingBox();
-      expect(box?.width, id).toBeGreaterThanOrEqual(44);
-      expect(box?.height, id).toBeGreaterThanOrEqual(44);
+      // Round to 0.01 px: layout can report 43.999996 for a 44 px box.
+      expect(Math.round((box?.width ?? 0) * 100) / 100, id).toBeGreaterThanOrEqual(44);
+      expect(Math.round((box?.height ?? 0) * 100) / 100, id).toBeGreaterThanOrEqual(44);
     }
     const tops = await Promise.all(
       ["save-trail", "share-trail", "compare-trail", "detail-report-problem"].map(async (id) => (await header.getByTestId(id).boundingBox())?.y),
