@@ -31,8 +31,8 @@ jobs:
       MONGO_URI: mongodb://127.0.0.1:27017
       TEST_MONGO_URI: mongodb://127.0.0.1:27017
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -59,8 +59,8 @@ jobs:
       run:
         working-directory: frontend/nextjs-app
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-node@v4
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -103,8 +103,8 @@ jobs:
       # production has, so launch.spec.ts can test it. Sign-in itself stays on the e2e bypass.
       NEXT_PUBLIC_FIREBASE_PROJECT_ID: trailblaze-ai-518501-6a297
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.11"
           cache: pip
@@ -125,7 +125,7 @@ jobs:
           echo "backend did not become healthy" >&2
           cat backend.log >&2
           exit 1
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 22
           cache: npm
@@ -154,7 +154,7 @@ jobs:
         run: npm run e2e:ci
       - name: Upload Playwright report
         if: failure()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: playwright-report
           path: |
