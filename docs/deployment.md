@@ -2,7 +2,11 @@
 
 Target: backend on Google Cloud Run, database on MongoDB Atlas (M0), frontend on Vercel. The commands below were run for the deployment on 2026-12-22, with the deviations noted in each section. Items marked **TODO: verify** could not be confirmed.
 
-**Which code is live.** The production backend is Cloud Run revision `trailblaze-api-00004-tl6` (Stage 2.6). It predates the Stage 3 redesign: until the post-merge backend deploy (an owner step), production still has the canned chat fallback instead of the 503 `assistant_unavailable` response, no `POST /api/feedback` or `POST /api/client-errors` (the new frontend's error log and "Report a problem" fail quietly against it), and `/api/trails/featured` omits unrated trails (TODO: verify against the live service after the deploy). Preview deployments of the new frontend against revision 00004 therefore show those parts in their old form. Everything in this file below describes revision 00004 unless it says Stage 3.
+**Which code is live.** Production is Cloud Run revision `trailblaze-api-00006-4dd`, serving `main` at `d8a1fb9` (Stage 3 and Stage 4: the 503 `assistant_unavailable` response, `POST /api/feedback` and `POST /api/client-errors`, accounts and admin routes). Revision 00004 (Stage 2.6) is history: where this file says "revision 00004" it describes the state before Stage 3 (TODO: verify each such note against the live service). The Stage 3.5 search-first Explore is frontend-only and is live only once its branch is merged and deployed. To see which revision is live now, run this instead of trusting this paragraph:
+
+```bash
+gcloud run services describe trailblaze-api --region us-central1 --project trailblaze-ai-518501 --format='value(status.latestReadyRevisionName,status.traffic)'
+```
 
 **State on 2026-12-22:** the app is live. Frontend: https://trailblaze-ai-theta.vercel.app (new Vercel project `trailblaze-ai`). Backend: https://trailblaze-api-901026873073.us-central1.run.app (Cloud Run service `trailblaze-api`). The old AWS ECS backend is gone (its files are in git history: `git show 26a7b29^:.github/workflows/deploy-ecs.yml`). The `AWS_*` GitHub secrets were deleted on 2026-12-22; shutting down any remaining AWS resources is a manual step (TODO: verify their state). The old Vercel project behind https://trail-blaze-ai.vercel.app is in another Vercel team; its GitHub access to this repo was removed on 2026-12-23, so it no longer builds from this repo, but it still serves an old frontend build until it is deleted (owner step).
 
@@ -13,7 +17,7 @@ Target: backend on Google Cloud Run, database on MongoDB Atlas (M0), frontend on
 | Frontend URL | https://trailblaze-ai-theta.vercel.app (alias: https://trailblaze-ai-karthiks-projects-01d89a9d.vercel.app) |
 | Backend URL | https://trailblaze-api-901026873073.us-central1.run.app |
 | GCP project / region | `trailblaze-ai-518501` / `us-central1` |
-| Revision / image | `trailblaze-api-00004-tl6` (deployed 2026-12-22 22:36:33 UTC, Stage 2.6), image `us-central1-docker.pkg.dev/trailblaze-ai-518501/trailblaze/trailblaze-api:80fdcc5`, built with Cloud Build in 1 min 35 s. Earlier: revision 00003 (`dbd469a`, 1 min 16 s), revision 00002 (`ce86b3a`, 2 min 16 s) |
+| Revision / image | As of 2026-12-22: `trailblaze-api-00004-tl6` (since replaced by 00006-4dd; see the top of this file) (deployed 2026-12-22 22:36:33 UTC, Stage 2.6), image `us-central1-docker.pkg.dev/trailblaze-ai-518501/trailblaze/trailblaze-api:80fdcc5`, built with Cloud Build in 1 min 35 s. Earlier: revision 00003 (`dbd469a`, 1 min 16 s), revision 00002 (`ce86b3a`, 2 min 16 s) |
 | Image size | `ce86b3a`: 186,153,380 bytes in Artifact Registry (about 178 MiB compressed). `dbd469a`: 186,483,398 bytes (about 178 MiB). `80fdcc5`: 186,475,846 bytes. The cleanup policy keeps the 2 newest, so `ce86b3a` is deleted on its next run |
 | Runtime service account | `trailblaze-run` (secretAccessor on the 4 secrets) |
 | Cloud Run settings | 1 vCPU, 1Gi, concurrency 20, timeout 60 s, min instances 0, max 2 (revision and service level), request-based billing (`--cpu-throttling`), startup CPU boost on (default), unauthenticated, ingress all |
