@@ -1,6 +1,6 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "./fixtures";
-import { MESA, detailTab, findCard, isMobile, openTrail, raiseSheet, waitForList } from "./helpers";
+import { MESA, detailTab, isMobile, openTrail, searchAndWait, waitForList } from "./helpers";
 import { mockAll } from "./mocks";
 
 // Phase 8 FIX round 1: one honest distance (N5), the route clear of the sheet (N6), heading order (N9),
@@ -43,10 +43,16 @@ test.describe("distance labels @ci", () => {
   });
 });
 
-/** Union of the route lines' boxes, in viewport pixels. */
+/**
+ * Union of the selected trail's route lines' boxes, in viewport pixels. A trail drawn in two pieces
+ * far apart frames its main piece, so a piece entirely off screen is not counted.
+ */
 async function routeBox(page: Page) {
   return page.evaluate(() => {
-    const els = [...document.querySelectorAll("path.route-line")];
+    const els = [...document.querySelectorAll("path.route-selected")].filter((e) => {
+      const x = e.getBoundingClientRect();
+      return x.right > 0 && x.left < innerWidth && x.bottom > 0 && x.top < innerHeight;
+    });
     if (!els.length) return null;
     let l = Infinity, t = Infinity, r = -Infinity, b = -Infinity;
     for (const e of els) {
@@ -87,9 +93,8 @@ test.describe("the route is clear of the panel after opening a trail @ci", () =>
   test("opened from a card", async ({ page }, testInfo) => {
     await page.goto("/");
     await waitForList(page);
-    await raiseSheet(page);
-    await page.getByTestId("explore-search").fill("Mesa");
-    const card = await findCard(page, "Mesa Trail");
+    await searchAndWait(page, "Mesa Trail");
+    const card = page.getByTestId("result-trail").getByTestId("trail-card");
     await card.getByRole("button").first().click();
     await expect(page.getByTestId("trail-detail")).toBeVisible();
     await expectRouteClear(page, testInfo);

@@ -9,32 +9,39 @@ const DIFFICULTY_STYLES: Record<string, { label: string; className: string }> = 
   hard: { label: "Hard", className: "bg-danger-subtle text-danger" },
 };
 
+/**
+ * Difficulty as a text label (always) on a colored chip. With "Ski-style difficulty" on (html[data-ski])
+ * a small circle, square or diamond sits before the label; the switch is CSS only, so there is no flash.
+ */
 export function DifficultyBadge({ difficulty }: { difficulty?: string }) {
-  const style = DIFFICULTY_STYLES[(difficulty ?? "").trim().toLowerCase()] ?? {
-    label: "Unrated",
-    className: "bg-surface-2 text-muted",
-  };
+  const key = (difficulty ?? "").trim().toLowerCase();
+  const known = key in DIFFICULTY_STYLES;
+  const style = DIFFICULTY_STYLES[key] ?? { label: "Unrated", className: "bg-surface-2 text-muted" };
   return (
     <span
       data-testid="difficulty-badge"
+      data-difficulty={known ? key : "unrated"}
       className={cn(
-        "inline-flex items-center rounded-sm px-2 py-0.5 text-xs font-semibold",
+        "diff-badge inline-flex items-center gap-1 rounded-sm px-2 py-0.5 text-xs font-semibold",
+        known ? `d-${key}` : "d-unrated",
         style.className,
       )}
     >
+      <span aria-hidden="true" className="dshape" />
       {style.label}
     </span>
   );
 }
 
-export function formatTrailMeta(trail: MapTrail): string {
+/** "0.7 mi · 357 ft gain · Boulder". `place` replaces the town the record carries (which is often a whole region). */
+export function formatTrailMeta(trail: MapTrail, place?: string): string {
   const parts: string[] = [];
   if (typeof trail.length_miles === "number") parts.push(`${trail.length_miles.toFixed(1)} mi`);
   if (typeof trail.elevation_gain_ft === "number") {
     parts.push(`${Math.round(trail.elevation_gain_ft).toLocaleString("en-US")} ft gain`);
   }
-  const place = trail.nearby_city || trail.location;
-  if (place) parts.push(place);
+  const where = place || trail.nearby_city || trail.location;
+  if (where) parts.push(where);
   return parts.join(" · ");
 }
 
@@ -46,8 +53,14 @@ export interface TrailCardProps {
   onToggleSave?: (trail: MapTrail) => void;
   /** Short label under the meta line (for example "Above your fitness level"). */
   flag?: string;
+  /** Replaces the meta line (length, elevation, town). */
+  meta?: string;
   /** Quieter surface (surface-2). Text keeps full contrast: no opacity. */
   subdued?: boolean;
+  /** The pointer is over this trail's pin on the map. */
+  highlighted?: boolean;
+  /** The pointer or keyboard focus entered (true) or left (false) the card: the map marks the pin. */
+  onHoverChange?: (hover: boolean) => void;
   className?: string;
 }
 
@@ -59,17 +72,26 @@ export function TrailCard({
   onSelect,
   onToggleSave,
   flag,
+  meta: metaOverride,
   subdued = false,
+  highlighted = false,
+  onHoverChange,
   className,
 }: TrailCardProps) {
-  const meta = formatTrailMeta(trail);
+  const meta = metaOverride ?? formatTrailMeta(trail);
   return (
     <article
       data-testid="trail-card"
+      data-highlighted={highlighted || undefined}
+      onPointerEnter={onHoverChange ? () => onHoverChange(true) : undefined}
+      onPointerLeave={onHoverChange ? () => onHoverChange(false) : undefined}
+      onFocus={onHoverChange ? () => onHoverChange(true) : undefined}
+      onBlur={onHoverChange ? () => onHoverChange(false) : undefined}
       className={cn(
         "relative flex min-h-18 items-center gap-2 rounded-lg border border-border py-2 pl-3 pr-1 text-text transition-shadow duration-200 ease-out hover:shadow-1",
         subdued ? "bg-surface-2" : "bg-surface",
         selected && "border-l-4 border-l-accent",
+        highlighted && "border-accent shadow-1 ring-2 ring-accent",
         className,
       )}
     >

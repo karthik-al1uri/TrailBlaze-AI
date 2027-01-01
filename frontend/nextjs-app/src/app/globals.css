@@ -19,6 +19,13 @@
   --color-warning-subtle: #fcf1d8;
   --color-danger: #b42318;
   --color-danger-subtle: #fdeceb;
+  /* Text on a difficulty-colored pill (white on the light tokens, dark on the dark ones): 4.5:1 or better. */
+  --color-on-difficulty: #ffffff;
+  /* Ski-style difficulty (opt-in): green circle, blue square, black diamond. The edge keeps a shape visible on any map. */
+  --color-ski-green: #1c6b40;
+  --color-ski-blue: #1d4ed8;
+  --color-ski-black: #0b0f0d;
+  --color-ski-edge: #ffffff;
   /* Dim layer behind modals and the Layers sheet */
   --color-scrim: rgb(0 0 0 / 0.5);
 
@@ -79,6 +86,11 @@
     --color-warning-subtle: #3a2c10;
     --color-danger: #f4877d;
     --color-danger-subtle: #3d1a17;
+    --color-on-difficulty: #08160f;
+    --color-ski-green: #5fcb8c;
+    --color-ski-blue: #7ba5ff;
+    --color-ski-black: #000000;
+    --color-ski-edge: #e7ece8;
     --color-scrim: rgb(0 0 0 / 0.65);
     --shadow-1: 0 1px 3px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.4);
     --shadow-2: 0 8px 24px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.4);
@@ -105,6 +117,11 @@
   --color-warning-subtle: #3a2c10;
   --color-danger: #f4877d;
   --color-danger-subtle: #3d1a17;
+  --color-on-difficulty: #08160f;
+  --color-ski-green: #5fcb8c;
+  --color-ski-blue: #7ba5ff;
+  --color-ski-black: #000000;
+  --color-ski-edge: #e7ece8;
   --color-scrim: rgb(0 0 0 / 0.65);
   --shadow-1: 0 1px 3px rgb(0 0 0 / 0.5), 0 1px 2px rgb(0 0 0 / 0.4);
   --shadow-2: 0 8px 24px rgb(0 0 0 / 0.55), 0 2px 6px rgb(0 0 0 / 0.4);
@@ -286,21 +303,6 @@ html, body {
   border-top-color: var(--color-surface) !important;
 }
 
-/* Marker cluster overrides */
-.marker-cluster {
-  background: transparent !important;
-}
-.marker-cluster div {
-  background: transparent !important;
-}
-
-/* Pin bounce animation */
-@keyframes bounce {
-  0% { transform: translateY(-8px); }
-  50% { transform: translateY(2px); }
-  100% { transform: translateY(0); }
-}
-
 /* Leaflet tooltip transitions */
 .leaflet-tooltip {
   transition: opacity 0.15s ease;
@@ -315,6 +317,12 @@ html, body {
 .leaflet-top.leaflet-right .leaflet-control {
   margin-top: 4px;
   margin-right: 8px;
+}
+/* On a phone the credit strip has the top row to itself (one line, full width); the controls sit under it. */
+@media (max-width: 767px) {
+  .leaflet-top.leaflet-right {
+    margin-top: 32px;
+  }
 }
 @media (min-width: 768px) {
   .leaflet-top.leaflet-right .leaflet-control {
@@ -371,26 +379,6 @@ html, body {
 .leaflet-container {
   overflow: clip !important;
 }
-.custom-cluster-icon:focus-visible {
-  border-radius: 50%;
-}
-
-/* Custom cluster + trail pin icons */
-.leaflet-cluster-spiderfy-line {
-  stroke: var(--color-border-strong) !important;
-  stroke-width: 1.5px !important;
-}
-
-.custom-cluster-icon,
-.custom-trail-icon {
-  background: transparent !important;
-  border: none !important;
-}
-
-.custom-trail-icon div:hover {
-  transform: rotate(-45deg) scale(1.2);
-  transition: transform 0.15s ease;
-}
 
 .scrollbar-hide::-webkit-scrollbar { display: none; }
 .scrollbar-hide { -ms-overflow-style: none; scrollbar-width: none; }
@@ -413,7 +401,7 @@ html, body {
   animation: slide-over-in 200ms ease-out;
 }
 
-/* Motion (design system: subtle, 150-250 ms, ease-out). Every rule here is covered by the
+/* Motion (WORKFLOW rule: 150-700 ms, eased; replaces the design system's 150-250 ms). Every rule here is covered by the
    prefers-reduced-motion block above, which sets durations to ~0. */
 @keyframes fade-in {
   from { opacity: 0; }
@@ -445,3 +433,154 @@ html, body {
 .sheet-up { animation: sheet-up 220ms ease-out; }
 .toast-in { animation: toast-in 200ms ease-out; }
 .toast-out { animation: toast-out 200ms ease-out forwards; }
+
+/* ---- Difficulty shapes (pins, badges, legend) ---------------------------------------------------
+   Default style: the app's difficulty colors. Ski style (html[data-ski]): green circle, blue square,
+   black diamond. One class per difficulty sets the color; the shape element follows the style. */
+.d-easy { --pin-color: var(--color-success); }
+.d-moderate { --pin-color: var(--color-warning); }
+.d-hard { --pin-color: var(--color-danger); }
+.d-unrated { --pin-color: var(--color-muted); }
+[data-ski] .d-easy { --pin-color: var(--color-ski-green); }
+[data-ski] .d-moderate { --pin-color: var(--color-ski-blue); }
+[data-ski] .d-hard { --pin-color: var(--color-ski-black); }
+
+.dshape {
+  display: inline-block;
+  flex: none;
+  width: 10px;
+  height: 10px;
+  border-radius: 9999px;
+  background: var(--pin-color);
+  box-shadow: 0 0 0 1.5px var(--color-ski-edge);
+}
+[data-ski] .d-moderate .dshape { border-radius: 2px; }
+[data-ski] .d-hard .dshape { border-radius: 1px; transform: rotate(45deg) scale(0.85); }
+[data-ski] .d-unrated .dshape { background: transparent; box-shadow: inset 0 0 0 2px var(--color-muted); }
+
+/* Badges: the shape shows only in ski style, next to the text label. */
+.diff-badge .dshape { display: none; }
+[data-ski] .diff-badge .dshape { display: inline-block; }
+[data-ski] .diff-badge { background: var(--color-surface-2); color: var(--color-text); }
+
+/* ---- Map pins ---------------------------------------------------------------------------------
+   The Leaflet icon is a 44px box (the tap area). The visible dot or pill is .pin-body inside it. */
+.pin {
+  background: transparent !important;
+  border: none !important;
+  cursor: pointer;
+}
+.pin-body {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  transform: translate(-50%, -50%);
+  white-space: nowrap;
+  font: 600 0.75rem/1 -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  transition: transform 200ms ease-out, opacity 400ms ease-out;
+  animation: pin-in 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation-delay: var(--pin-delay, 0ms);
+}
+.pin-dot .pin-body { padding: 2px; }
+.pin-dot .pin-len { display: none; }
+.pin-pill .pin-body {
+  padding: 5px 9px;
+  border-radius: 9999px;
+  background: var(--pin-color);
+  color: var(--color-on-difficulty);
+  box-shadow: 0 0 0 1.5px var(--color-ski-edge), var(--shadow-1);
+}
+.pin-pill .dshape { display: none; }
+[data-ski] .pin-pill .pin-body {
+  background: var(--color-surface);
+  color: var(--color-text);
+  box-shadow: 0 0 0 1.5px var(--color-border-strong), var(--shadow-1);
+}
+[data-ski] .pin-pill .dshape { display: inline-block; }
+.pin:hover .pin-body,
+.pin.is-hot .pin-body { transform: translate(-50%, -50%) scale(1.25); }
+.pin.is-hot .pin-body { box-shadow: 0 0 0 3px var(--color-accent), var(--shadow-2); }
+.pin.is-active { visibility: hidden; }
+/* A trail is selected: the other pins step back. */
+.pins-dim .pin:not(.pin-selected) .pin-body { opacity: 0.3; }
+
+@keyframes pin-in {
+  from { opacity: 0; transform: translate(calc(-50% + var(--from-x, 0px)), calc(-50% + var(--from-y, 0px))) scale(0.6); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* Numberless clusters: the size hints at density. */
+.pin-cluster .pin-body {
+  padding: 0;
+  width: var(--cluster-size, 36px);
+  height: var(--cluster-size, 36px);
+  justify-content: center;
+  border-radius: 9999px;
+  background: color-mix(in srgb, var(--color-accent) 82%, transparent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--color-accent) 28%, transparent), var(--shadow-1);
+}
+.pin-cluster .pin-core {
+  width: 36%;
+  height: 36%;
+  border-radius: 9999px;
+  background: var(--color-on-accent);
+  opacity: 0.9;
+}
+.pin-cluster:hover .pin-body { transform: translate(-50%, -50%) scale(1.1); }
+
+/* The selected trail: a larger pin that grows into place. */
+.pin-selected .pin-body {
+  padding: 0;
+  animation: pin-grow 420ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.pin-selected .pin-pointer {
+  width: 30px;
+  height: 30px;
+  border-radius: 9999px;
+  background: var(--color-accent);
+  box-shadow: 0 0 0 4px var(--color-surface), 0 0 0 7px color-mix(in srgb, var(--color-accent) 40%, transparent), var(--shadow-2);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.pin-selected .pin-pointer .dshape { width: 12px; height: 12px; background: var(--color-on-accent); box-shadow: none; border-radius: 9999px; transform: none; }
+@keyframes pin-grow {
+  from { opacity: 0; transform: translate(-50%, -50%) scale(0.4); }
+  to { opacity: 1; transform: translate(-50%, -50%) scale(1); }
+}
+
+/* Trail lines at close zoom. */
+.trail-line.fade-in { animation: line-in 400ms ease-out both; }
+@keyframes line-in { from { opacity: 0; } to { opacity: 0.9; } }
+
+/* Difficulty chip and its list on the map */
+.legend-in { animation: fade-in 200ms ease-out; }
+
+/* Cards over the map: from the bottom on phones, from the pin on desktop. */
+@keyframes card-up {
+  from { opacity: 0; transform: translateY(32px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+@keyframes card-from-pin {
+  from { opacity: 0; transform: scale(0.9); }
+  to { opacity: 1; transform: scale(1); }
+}
+.card-in { animation: card-up 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+@media (min-width: 768px) {
+  .card-in { animation: card-from-pin 320ms cubic-bezier(0.2, 0.8, 0.2, 1) both; transform-origin: var(--origin, 0 100%); }
+}
+
+/* Route lines follow the difficulty style too. */
+[data-ski] .route-line.route-easy { stroke: var(--color-ski-green); }
+[data-ski] .route-line.route-moderate { stroke: var(--color-ski-blue); }
+[data-ski] .route-line.route-hard { stroke: var(--color-ski-black); }
+[data-ski] .route-halo { stroke: var(--color-ski-edge); }
+[data-ski] .route-start.route-easy, [data-ski] .route-end.route-easy { stroke: var(--color-ski-green); }
+[data-ski] .route-end.route-easy { fill: var(--color-ski-green); stroke: var(--color-surface); }
+[data-ski] .route-start.route-moderate { stroke: var(--color-ski-blue); }
+[data-ski] .route-end.route-moderate { fill: var(--color-ski-blue); stroke: var(--color-surface); }
+[data-ski] .route-start.route-hard { stroke: var(--color-ski-black); }
+[data-ski] .route-end.route-hard { fill: var(--color-ski-black); stroke: var(--color-surface); }

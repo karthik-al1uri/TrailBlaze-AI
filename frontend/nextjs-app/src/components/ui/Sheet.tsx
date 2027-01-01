@@ -6,7 +6,7 @@ import { cn } from "./cn";
 export type SheetSnap = "peek" | "half" | "full";
 
 const ORDER: SheetSnap[] = ["peek", "half", "full"];
-const PEEK_PX = 120;
+const PEEK_PX = 136;
 const FULL_MARGIN_PX = 48;
 const TAP_SLOP_PX = 4;
 const CONTENT_DRAG_SLOP_PX = 8;
@@ -14,7 +14,7 @@ const CONTENT_DRAG_SLOP_PX = 8;
 const DRAG_CLICK_WINDOW_MS = 400;
 
 const SNAP_HEIGHT: Record<SheetSnap, string> = {
-  peek: "120px",
+  peek: "136px",
   half: "50dvh",
   // Leaves a 48px strip of map above the sheet. --sheet-bottom is the height of the nav under it.
   full: "calc(100dvh - 48px - var(--sheet-bottom, 0px))",
@@ -130,7 +130,7 @@ export function Sheet({ snap, onSnapChange, label, children, className, "data-te
       style={style}
       className={cn(
         "fixed inset-x-0 bottom-[var(--sheet-bottom,0px)] z-sheet flex h-(--sheet-h) flex-col rounded-t-lg border border-border bg-surface text-text shadow-2",
-        dragHeight === null && "transition-[height] duration-200 ease-out",
+        dragHeight === null && "transition-[height] duration-300 ease-[cubic-bezier(0.2,0.8,0.2,1)]",
         "md:inset-x-auto md:bottom-3 md:left-3 md:top-3 md:h-auto md:w-100 md:rounded-lg md:transition-none",
         className,
       )}

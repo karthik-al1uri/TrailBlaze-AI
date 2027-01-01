@@ -348,7 +348,7 @@ function WildlifeSection({ trail }: { trail: MapTrail }) {
 export default function ConditionsTab({ trail }: { trail: MapTrail }) {
   const ref = trailRef(trail);
   return (
-    <div className="space-y-6 p-4">
+    <div className="space-y-6 px-4 pb-2 pt-4">
       <ReportsSection trail={trail} />
       <BestDaySection ref_={ref} />
       <CrowdSection ref_={ref} />

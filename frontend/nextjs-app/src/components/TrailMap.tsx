@@ -3,8 +3,7 @@
 import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import L from "leaflet";
-import "leaflet.markercluster";
-import { Loader2 } from "lucide-react";
+import { List, Loader2 } from "lucide-react";
 import {
   fetchGeometry,
   geometryPaths,
@@ -14,9 +13,12 @@ import {
 } from "@/lib/api";
 import { COPY } from "@/lib/copy";
 import { difficultyKey } from "@/features/explore/filters";
+import type { Bounds } from "@/lib/search/geo";
 import { loadGeometry } from "@/features/trail/geometry";
 import { BASE_LAYERS, BASE_ORDER, ROUTES_TILE_URL, type MapBase, type MapLayers } from "@/features/map/layers";
+import DifficultyLegend from "@/features/map/DifficultyLegend";
 import MapAttribution from "@/features/map/MapAttribution";
+import { PinLayer } from "@/features/map/pinLayer";
 import MapControls from "@/features/map/MapControls";
 import { useIsDesktop } from "@/features/shell/useMediaQuery";
 
@@ -32,8 +34,6 @@ function difficultyVar(d?: string): string {
     default: return "--color-muted";
   }
 }
-
-const DIFFICULTY_LABEL: Record<string, string> = { easy: "Easy", moderate: "Moderate", hard: "Hard", unrated: "Unrated" };
 
 /** Current value of a token, for Leaflet options that cannot take var(). Falls back to the light value. */
 function token(name: string, fallback: string): string {
@@ -54,95 +54,83 @@ function esc(value: string | undefined | null): string {
   return (value ?? "").replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 }
 
-/** Marker icons, one per difficulty. The fill is a CSS variable so it follows the theme. */
-const TRAIL_ICONS: Record<string, L.DivIcon> = Object.fromEntries(
-  (["easy", "moderate", "hard", "unrated"] as const).map((k) => [
-    k,
-    L.divIcon({
-      html: `
-      <svg width="24" height="32" viewBox="0 0 24 32" aria-hidden="true" focusable="false" style="filter:drop-shadow(0 2px 3px rgba(0,0,0,0.3))">
-        <path d="M12 0C5.4 0 0 5.4 0 12c0 9 12 20 12 20s12-11 12-20C24 5.4 18.6 0 12 0z"
-              style="fill:var(${difficultyVar(k)});stroke:var(--color-surface)" stroke-width="1.5"/>
-        <circle cx="12" cy="11" r="4.5" style="fill:var(--color-surface)"/>
-      </svg>`,
-      className: "custom-trail-icon",
-      iconSize: [24, 32],
-      iconAnchor: [12, 32],
-      popupAnchor: [0, -32],
-    }),
-  ]),
-);
-
-function makeSelectedIcon() {
-  // Larger than the difficulty pins, accent fill, a thick surface ring and a halo: never mistaken for a Hard/Moderate pin.
+function makeSelectedIcon(diff: string) {
+  // The selected trail: a larger accent pin that grows into place. The others step back (CSS: .pins-dim).
   return L.divIcon({
-    className: "",
-    iconSize: [44, 58],
-    iconAnchor: [22, 58],
-    popupAnchor: [0, -58],
-    html: `<div style="filter:drop-shadow(0 3px 6px rgba(0,0,0,0.45));cursor:pointer;animation:bounce 0.3s ease-out;">
-      <svg width="44" height="58" viewBox="0 0 44 58" aria-hidden="true" focusable="false">
-        <ellipse cx="22" cy="54" rx="12" ry="3.5" style="fill:var(--color-accent);opacity:0.35"/>
-        <path d="M22 1C10.4 1 1 10.4 1 22c0 16 21 32 21 32s21-16 21-32C43 10.4 33.6 1 22 1z"
-              style="fill:var(--color-accent);stroke:var(--color-surface)" stroke-width="3.5"/>
-        <circle cx="22" cy="21" r="8.5" style="fill:var(--color-on-accent)"/>
-        <circle cx="22" cy="21" r="3.5" style="fill:var(--color-accent)"/>
-      </svg>
-    </div>`,
+    className: `pin pin-selected d-${diff}`,
+    iconSize: [44, 44],
+    iconAnchor: [22, 22],
+    html: `<span class="pin-body"><span class="pin-pointer"><span class="dshape"></span></span></span>`,
   });
 }
 
-type NamedDivIconCtor = new (options: L.DivIconOptions & { label: string }) => L.DivIcon;
+/** Where the bottom-right column sits on a phone: just above the sheet, whatever height the sheet has. */
+const ABOVE_SHEET: Record<string, string> = {
+  peek: "calc(var(--sheet-bottom, 0px) + 136px)",
+  half: "calc(var(--sheet-bottom, 0px) + 50dvh)",
+};
 
-/** A DivIcon whose element carries an accessible name ("12 trails"), so the cluster button is not unnamed. */
-const NamedDivIcon = (L.DivIcon as unknown as { extend(props: object): NamedDivIconCtor }).extend({
-  createIcon(this: L.DivIcon & { options: { label?: string } }, oldIcon?: HTMLElement) {
-    const el = L.DivIcon.prototype.createIcon.call(this, oldIcon);
-    if (this.options.label) {
-      el.setAttribute("aria-label", this.options.label);
-      el.title = this.options.label;
+const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+/** Fly (about 700 ms, eased) so that `bounds` fills the part of the map the panel leaves free; no animation under reduced motion. */
+function flyToFit(m: L.Map, bounds: L.LatLngBounds, tl: [number, number], br: [number, number], maxZoom: number, duration = 0.7, snap = 1) {
+  // Leaflet rounds a zoom to options.zoomSnap, in getBoundsZoom and again in flyTo/setView: a finer
+  // snap for this one move lets a route fill a small free area instead of stopping up to a zoom level short.
+  const keep = m.options.zoomSnap;
+  m.options.zoomSnap = snap;
+  try {
+    flyToFitSnapped(m, bounds, tl, br, maxZoom, duration);
+  } finally {
+    m.options.zoomSnap = keep;
+  }
+}
+
+function flyToFitSnapped(m: L.Map, bounds: L.LatLngBounds, tl: [number, number], br: [number, number], maxZoom: number, duration: number) {
+  const zoom = fitZoom(m, bounds, tl, br, maxZoom);
+  const sw = m.project(bounds.getSouthWest(), zoom);
+  const ne = m.project(bounds.getNorthEast(), zoom);
+  const offset = L.point((br[0] - tl[0]) / 2, (br[1] - tl[1]) / 2);
+  const center = m.unproject(sw.add(ne).divideBy(2).add(offset), zoom);
+  if (reducedMotion()) m.setView(center, zoom, { animate: false });
+  else m.flyTo(center, zoom, { duration, easeLinearity: 0.25 });
+}
+
+/** The zoom at which `bounds` fills the free part of the map (padding tl and br), at most `maxZoom`. */
+function fitZoom(m: L.Map, bounds: L.LatLngBounds, tl: [number, number], br: [number, number], maxZoom: number) {
+  return Math.min(maxZoom, Math.max(m.getMinZoom(), m.getBoundsZoom(bounds, false, L.point(tl[0] + br[0], tl[1] + br[1]))));
+}
+
+/** A route that is smaller than this (px, longer side) on screen is not readable. */
+const MIN_ROUTE_PX = 120;
+
+/**
+ * Group the pieces of a route whose bounds are within about 400 m of each other: a trail drawn as
+ * many short segments is one cluster, while two stretches kilometres apart are two.
+ */
+function clusterPaths(paths: [number, number][][]): L.LatLngBounds[] {
+  const gap = 0.004; // degrees, about 400 m
+  const grow = (b: L.LatLngBounds) =>
+    L.latLngBounds([b.getSouth() - gap, b.getWest() - gap], [b.getNorth() + gap, b.getEast() + gap]);
+  const out = paths.map((p) => L.latLngBounds(p));
+  for (let merged = true; merged; ) {
+    merged = false;
+    for (let i = 0; i < out.length && !merged; i++) {
+      for (let j = i + 1; j < out.length && !merged; j++) {
+        if (grow(out[i]).intersects(out[j])) {
+          out[i] = L.latLngBounds(out[i].getSouthWest(), out[i].getNorthEast()).extend(out[j]);
+          out.splice(j, 1);
+          merged = true;
+        }
+      }
     }
-    return el;
-  },
-});
-
-function makeClusterIcon(cluster: L.MarkerCluster) {
-  const total = cluster.getChildCount();
-  const size = total < 10 ? 36 : total < 100 ? 42 : total < 1000 ? 48 : 56;
-  const half = size / 2;
-  const label = `${total.toLocaleString()} ${total === 1 ? "trail" : "trails"}`;
-
-  return new NamedDivIcon({
-    label,
-    html: `
-      <div style="cursor:pointer;">
-        <svg width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true" focusable="false"
-             style="filter:drop-shadow(0 1px 3px rgba(0,0,0,0.25))">
-          <circle cx="${half}" cy="${half}" r="${half - 1}" style="fill:var(--color-accent)"/>
-          <circle cx="${half}" cy="${half}" r="${half - 3}" fill="none" style="stroke:var(--color-on-accent)" stroke-width="1.5" opacity="0.6"/>
-          <text x="${half}" y="${half}" text-anchor="middle" dominant-baseline="central"
-            style="fill:var(--color-on-accent)" font-weight="600" font-size="12"
-            font-family="-apple-system,BlinkMacSystemFont,sans-serif">${total}</text>
-        </svg>
-      </div>
-    `,
-    className: "custom-cluster-icon",
-    iconSize: [size, size],
-    iconAnchor: [half, half],
-  });
+  }
+  return out;
 }
 
-function tooltipHtml(trail: MapTrail): string {
-  const key = difficultyKey(trail.difficulty);
-  return `<div style="font-family:-apple-system,BlinkMacSystemFont,sans-serif;min-width:120px;">
-      <div style="font-size:14px;font-weight:600;margin-bottom:2px;">${esc(trail.name)}</div>
-      <div style="font-size:12px;display:flex;gap:6px;flex-wrap:wrap;">
-        ${trail.nearby_city ? `<span style="color:var(--color-muted)">${esc(trail.nearby_city)}</span>` : ""}
-        <span style="color:var(${difficultyVar(trail.difficulty)});font-weight:600;">${DIFFICULTY_LABEL[key]}</span>
-        ${trail.length_miles ? `<span style="color:var(--color-muted)">${esc(String(trail.length_miles))} mi</span>` : ""}
-      </div>
-      ${trail.wildlife_alert ? `<div style="font-size:12px;color:var(--color-danger);margin-top:4px;font-weight:600;">Recent wildlife alert${trail.wildlife_alert_species?.length ? `: ${esc(trail.wildlife_alert_species.join(", "))}` : ""}</div>` : ""}
-    </div>`;
+/** Bigger of the two sides of `bounds` on screen at `zoom`. */
+function screenExtent(m: L.Map, bounds: L.LatLngBounds, zoom: number) {
+  const d = m.project(bounds.getNorthEast(), zoom).subtract(m.project(bounds.getSouthWest(), zoom));
+  return Math.max(Math.abs(d.x), Math.abs(d.y));
 }
 
 /**
@@ -165,9 +153,16 @@ function panelInsets(m: L.Map): { left: number; bottom: number } {
       const snap = panel.getAttribute("data-snap");
       const gap = Math.max(0, window.innerHeight - r.bottom); // the bottom nav under the sheet
       const target =
-        snap === "peek" ? 120 : snap === "half" ? window.innerHeight / 2 : snap === "full" ? window.innerHeight - 48 - gap : r.height;
+        snap === "peek" ? 136 : snap === "half" ? window.innerHeight / 2 : snap === "full" ? window.innerHeight - 48 - gap : r.height;
       bottom = Math.max(0, mapEl.bottom - (window.innerHeight - gap - target));
     }
+  }
+  // The pin card sits over the bottom of the map (on a phone just above the sheet): keep clear of it too.
+  // Layout offsets, not the bounding box: the card scales and slides in, which would skew a measured top.
+  const card = document.querySelector<HTMLElement>('[data-testid="pin-card"]');
+  if (card) {
+    const parent = card.offsetParent?.getBoundingClientRect();
+    if (parent) bottom = Math.max(bottom, mapEl.bottom - (parent.top + card.offsetTop) + 16);
   }
   return { left, bottom };
 }
@@ -188,7 +183,7 @@ function keepFocusVisible(m: L.Map, icon: HTMLElement) {
   const pad = 8;
   const minX = mapEl.left + left + pad;
   const maxX = mapEl.right - 64; // zoom and layer controls on the right
-  const minY = mapEl.top + 64; // layer bar / Layers button on top
+  const minY = mapEl.top + (window.innerWidth < 768 ? 80 : 64); // credit strip, layer bar / Layers button on top
   const maxY = mapEl.bottom - bottom - 64; // count pill and attribution
   let dx = 0;
   let dy = 0;
@@ -202,14 +197,24 @@ function keepFocusVisible(m: L.Map, icon: HTMLElement) {
 // Leaflet's own focus pan ignores the panel and the controls; keepFocusVisible replaces it.
 (L.Marker.prototype as unknown as { _panOnFocus: () => void })._panOnFocus = () => {};
 
-function fitClearOfPanel(m: L.Map, bounds: L.LatLngBounds) {
+function fitClearOfPanel(m: L.Map, bounds: L.LatLngBounds, pieces: L.LatLngBounds[] = []) {
   const { left, bottom } = panelInsets(m);
-  m.fitBounds(bounds, {
-    paddingTopLeft: [left + 32, 48],
-    paddingBottomRight: [32, bottom + 32],
-    maxZoom: 15,
-    animate: true,
-  });
+  // On a phone the credit strip and the layers button sit across the top of the map: leave room for them.
+  const phone = window.innerWidth < 768;
+  const top = phone ? 80 : 48; // the credit strip and the Layers button (moved down under it) fill the top 80px; the route is centred in what is left, so it still clears the button
+  const tl: [number, number] = [left + 32, top];
+  // The card clearance in panelInsets already has a 16 px margin; on a phone every pixel counts (the credit strip took 32 px at the top).
+  const br: [number, number] = [32, bottom + (phone ? 4 : 32)];
+  // A trail made of pieces far apart (the Mesa Trail has two) fits only at a low zoom, where every
+  // piece is a speck. When even the biggest piece would be under half of MIN_ROUTE_PX on screen, frame
+  // that piece instead of the whole trail.
+  let target = bounds;
+  if (pieces.length > 1) {
+    const zoom = Math.floor(fitZoom(m, bounds, tl, br, 15));
+    const main = pieces.reduce((a, c) => (screenExtent(m, c, zoom) > screenExtent(m, a, zoom) ? c : a));
+    if (screenExtent(m, main, zoom) < MIN_ROUTE_PX / 2) target = main;
+  }
+  flyToFit(m, target, tl, br, 15, 0.7, phone ? 0.25 : 1);
 }
 
 interface TrailMapProps {
@@ -223,7 +228,24 @@ interface TrailMapProps {
   onTrailClick?: (trail: MapTrail) => void;
   /** A cluster was clicked at the map's max zoom (it cannot split further). */
   onAreaSelect?: (trails: MapTrail[]) => void;
-  mapBounds?: [[number, number], [number, number]] | null;
+  /** Fit the map to these bounds (a new nonce means "again", even for the same box). */
+  fly?: { bounds: Bounds; nonce: number } | null;
+  /** The trail whose pin card is open: its route is drawn and its pin is marked. */
+  pinTrail?: MapTrail | null;
+  /** trailRef of the row or pin under the pointer. */
+  hoveredRef?: string | null;
+  onHover?: (ref: string | null) => void;
+  /** The map stopped moving. `byUser` is true for a drag, wheel, pinch, key or zoom button. */
+  onViewChange?: (bounds: Bounds, byUser: boolean) => void;
+  /** Show the "Search this area" button. */
+  showSearchArea?: boolean;
+  onSearchArea?: () => void;
+  /** Phone, map view: a "List" button over the map that brings the results list back. */
+  onShowList?: () => void;
+  /** The mobile sheet height (a change refits the last fly, since the free map area changed). */
+  sheetSnap?: string;
+  /** A short note over the map (for example "Search to see trails on the map"). Never a count. */
+  countText?: string;
   /** Changes when the user asks to see the whole route ("Show on map"). */
   routeFitNonce?: number;
   isochronePolygon?: { type: string; coordinates: number[][][] } | null;
@@ -241,7 +263,16 @@ export default function TrailMap({
   highlightedTrails = [],
   onTrailClick,
   onAreaSelect,
-  mapBounds = null,
+  fly = null,
+  pinTrail = null,
+  hoveredRef = null,
+  onHover,
+  onViewChange,
+  showSearchArea = false,
+  onSearchArea,
+  onShowList,
+  sheetSnap,
+  countText,
   routeFitNonce = 0,
   isochronePolygon = null,
   approximateArea = false,
@@ -249,14 +280,14 @@ export default function TrailMap({
 }: TrailMapProps) {
   const mapContainer = useRef<HTMLDivElement>(null);
   const mapRef = useRef<L.Map | null>(null);
-  const clusterRef = useRef<L.MarkerClusterGroup | null>(null);
+  const pinsRef = useRef<PinLayer | null>(null);
   const routeLayersRef = useRef<L.Layer[]>([]);
   const selectedPinRef = useRef<L.Marker | null>(null);
-  const trailByMarkerRef = useRef<Map<L.Marker, MapTrail>>(new Map());
-  /** One marker per trail object, reused across filter changes. */
-  const markerCacheRef = useRef<WeakMap<MapTrail, L.Marker>>(new WeakMap());
   const heatRef = useRef<L.LayerGroup | null>(null);
-  const handlersRef = useRef({ onTrailClick, onAreaSelect });
+  const handlersRef = useRef({ onTrailClick, onAreaSelect, onHover, onViewChange });
+  const lastFlyRef = useRef<Bounds | null>(null);
+  /** Time of the last move the user started (drag, wheel, pinch, key, zoom button). */
+  const userMoveAtRef = useRef(0);
   const tileRefs = useRef<Partial<Record<MapBase, L.TileLayer>>>({});
   const routesRef = useRef<L.TileLayer | null>(null);
   const layersRef = useRef(layers);
@@ -268,21 +299,25 @@ export default function TrailMap({
   const [controlsHost, setControlsHost] = useState<HTMLElement | null>(null);
   const isoLayerRef = useRef<L.GeoJSON | null>(null);
   useEffect(() => {
-    handlersRef.current = { onTrailClick, onAreaSelect };
+    handlersRef.current = { onTrailClick, onAreaSelect, onHover, onViewChange };
   });
   /** Bounds of the route currently drawn (all segments), for refits. */
   const routeBoundsRef = useRef<L.LatLngBounds | null>(null);
+  /** Bounds of each separate piece of the route (to frame the main piece when the pieces are far apart). */
+  const routePiecesRef = useRef<L.LatLngBounds[]>([]);
   /** The user dragged, zoomed or tapped the map since the route was drawn: no automatic refit then. */
   const userMovedRef = useRef(false);
   const refitTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const pinKeyRef = useRef<string | null>(null);
-  const selectedRef = useRef<MapTrail | null>(selectedTrail);
+  /** The trail whose route is drawn: the open detail, else the one with a pin card. */
+  const activeTrail = selectedTrail ?? pinTrail;
+  const selectedRef = useRef<MapTrail | null>(activeTrail);
   useEffect(() => {
-    selectedRef.current = selectedTrail;
+    selectedRef.current = activeTrail;
   });
-  const selectedKey = selectedTrail ? trailRef(selectedTrail) : null;
-  const selectedLat = selectedTrail?.lat;
-  const selectedLng = selectedTrail?.lng;
+  const selectedKey = activeTrail ? trailRef(activeTrail) : null;
+  const selectedLat = activeTrail?.lat;
+  const selectedLng = activeTrail?.lng;
   const [loading, setLoading] = useState(false);
   const [routeNotice, setRouteNotice] = useState<string | null>(null);
 
@@ -295,8 +330,9 @@ export default function TrailMap({
       zoomControl: false, // added below, after the layer bar
       attributionControl: false, // credits are our own readable strip (MapAttribution)
       scrollWheelZoom: true,
-      zoomAnimation: true,
-      markerZoomAnimation: true,
+      zoomAnimation: !reducedMotion(),
+      markerZoomAnimation: !reducedMotion(),
+      fadeAnimation: !reducedMotion(),
     });
 
     // Top-right corner: our layer bar first, then Leaflet's zoom buttons (restyled to 44px in globals.css).
@@ -330,6 +366,44 @@ export default function TrailMap({
     };
     const userEvents = ["pointerdown", "wheel", "keydown", "touchstart"] as const;
     userEvents.forEach((ev) => container.addEventListener(ev, onUser, { passive: true }));
+    // Only a gesture that moves the map counts as "the user moved it": a drag, the wheel, a pinch,
+    // the arrow, + and - keys, or the zoom buttons. A tap on a pin or a result is not one.
+    const markUserMove = () => {
+      userMoveAtRef.current = Date.now();
+    };
+    m.on("dragstart", markUserMove);
+    container.addEventListener("wheel", markUserMove, { passive: true });
+    const onTouch = (e: TouchEvent) => {
+      if (e.touches.length > 1) markUserMove();
+    };
+    container.addEventListener("touchstart", onTouch, { passive: true });
+    const onKey = (e: KeyboardEvent) => {
+      if (["ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight", "+", "-", "="].includes(e.key)) markUserMove();
+    };
+    container.addEventListener("keydown", onKey);
+    const onZoomButton = (e: Event) => {
+      if ((e.target as HTMLElement).closest(".leaflet-control-zoom")) markUserMove();
+    };
+    container.addEventListener("click", onZoomButton);
+    const reportView = () => {
+      const b = m.getBounds();
+      const byUser = Date.now() - userMoveAtRef.current < 1500;
+      handlersRef.current.onViewChange?.(
+        [[b.getSouth(), b.getWest()], [b.getNorth(), b.getEast()]],
+        byUser,
+      );
+    };
+    m.on("moveend", reportView);
+    // A hook for tests (and nothing else): set while the map is moving, e.g. flying to a result.
+    const markMoving = () => {
+      container.dataset.moving = "1";
+    };
+    const clearMoving = () => {
+      delete container.dataset.moving;
+    };
+    m.on("movestart", markMoving);
+    m.on("moveend", clearMoving);
+    reportView();
 
     mapRef.current = m;
     const tiles = tileRefs.current;
@@ -337,6 +411,14 @@ export default function TrailMap({
       container.removeEventListener("scroll", unscroll);
       container.removeEventListener("focusin", onFocusIn);
       userEvents.forEach((ev) => container.removeEventListener(ev, onUser));
+      m.off("dragstart", markUserMove);
+      m.off("moveend", reportView);
+      m.off("movestart", markMoving);
+      m.off("moveend", clearMoving);
+      container.removeEventListener("wheel", markUserMove);
+      container.removeEventListener("touchstart", onTouch);
+      container.removeEventListener("keydown", onKey);
+      container.removeEventListener("click", onZoomButton);
       if (refitTimerRef.current) clearTimeout(refitTimerRef.current);
       m.remove();
       mapRef.current = null;
@@ -382,12 +464,43 @@ export default function TrailMap({
     }
   }, [layers.routes]);
 
-  // Respond to mapBounds prop changes (region zoom)
+  // A search asked the map to show an area. Fit it clear of the panel; once the sheet has settled,
+  // fit again unless the user has moved the map in the meantime.
   useEffect(() => {
     const m = mapRef.current;
-    if (!m || !mapBounds) return;
-    m.fitBounds(mapBounds, { padding: [40, 40], maxZoom: 12, animate: true });
-  }, [mapBounds]);
+    if (!m) return;
+    lastFlyRef.current = fly ? fly.bounds : null; // no area to show: nothing for a sheet move to refit
+    if (!fly) return;
+    userMovedRef.current = false;
+    userMoveAtRef.current = 0;
+    let used = { left: -1, bottom: -1 };
+    const go = () => {
+      const insets = panelInsets(m);
+      used = insets;
+      flyToFit(m, L.latLngBounds(fly.bounds), [insets.left + 24, 64], [24, insets.bottom + 24], 13);
+    };
+    go();
+    // Once the sheet has settled, fit again, but only when the free part of the map really changed.
+    const t = setTimeout(() => {
+      if (userMovedRef.current || lastFlyRef.current !== fly.bounds) return;
+      const now = panelInsets(m);
+      if (Math.abs(now.left - used.left) > 1 || Math.abs(now.bottom - used.bottom) > 1) go();
+    }, 300);
+    return () => clearTimeout(t);
+  }, [fly]);
+
+  // The mobile sheet moved (List / Map): the free part of the map changed, so fit the last area again.
+  useEffect(() => {
+    const m = mapRef.current;
+    const b = lastFlyRef.current;
+    if (!m || !b || !sheetSnap) return;
+    const t = setTimeout(() => {
+      if (userMovedRef.current || routeBoundsRef.current) return;
+      const { left, bottom } = panelInsets(m);
+      flyToFit(m, L.latLngBounds(b), [left + 24, 64], [24, bottom + 24], 13, 0.5);
+    }, 320);
+    return () => clearTimeout(t);
+  }, [sheetSnap]);
 
   // Draw isochrone polygon
   useEffect(() => {
@@ -422,47 +535,27 @@ export default function TrailMap({
     m.fitBounds(layer.getBounds(), { padding: [40, 40], maxZoom: 11 });
   }, [isochronePolygon]);
 
-  // The one clustered layer. Created once; filter changes swap its markers.
+  // The pin layer: clusters at the state view, two-tier pins in a region, trail lines up close.
   useEffect(() => {
     const m = mapRef.current;
-    if (!m || clusterRef.current) return;
-    const cluster = L.markerClusterGroup({
-      maxClusterRadius: 60,
-      // Clusters persist to the map's max zoom; clicking one there filters Explore to those trails.
-      spiderfyOnMaxZoom: false,
-      showCoverageOnHover: false,
-      zoomToBoundsOnClick: true,
-      animate: true,
-      animateAddingMarkers: false,
-      chunkedLoading: true,
-      iconCreateFunction: (c) => makeClusterIcon(c),
+    if (!m || pinsRef.current) return;
+    const layer = new PinLayer(m, {
+      onTrail: (t) => handlersRef.current.onTrailClick?.(t),
+      onArea: (ts) => handlersRef.current.onAreaSelect?.(ts),
+      onHover: (r) => handlersRef.current.onHover?.(r),
     });
-    const onCluster = (e: L.LeafletEvent & { layer: L.MarkerCluster; originalEvent?: KeyboardEvent }) => {
-      if (e.type === "clusterkeypress" && e.originalEvent?.keyCode !== 13) return;
-      if (m.getZoom() < m.getMaxZoom()) return; // the default zooms in
-      const seen = new Set<MapTrail>();
-      e.layer.getAllChildMarkers().forEach((marker: L.Marker) => {
-        const t = trailByMarkerRef.current.get(marker);
-        if (t) seen.add(t);
-      });
-      if (seen.size > 0) handlersRef.current.onAreaSelect?.([...seen]);
-    };
-    cluster.on("clusterclick clusterkeypress", onCluster as L.LeafletEventHandlerFn);
-    clusterRef.current = cluster;
+    pinsRef.current = layer;
     return () => {
-      // The map itself is removed by its own cleanup; just forget the layers (strict mode re-runs effects).
-      clusterRef.current = null;
+      // The map itself is removed by its own cleanup; just forget the layer (strict mode re-runs effects).
+      layer.destroy();
+      pinsRef.current = null;
       heatRef.current = null;
     };
   }, []);
 
-  // Trails overlay: the cluster layer is on the map or not.
+  // Trails overlay: the pins are on the map or not.
   useEffect(() => {
-    const m = mapRef.current;
-    const cluster = clusterRef.current;
-    if (!m || !cluster) return;
-    if (layers.trails && !m.hasLayer(cluster)) m.addLayer(cluster);
-    if (!layers.trails && m.hasLayer(cluster)) m.removeLayer(cluster);
+    pinsRef.current?.setEnabled(layers.trails);
   }, [layers.trails]);
 
   // Crowds overlay: shown or hidden without rebuilding it.
@@ -477,42 +570,9 @@ export default function TrailMap({
   // Fill it from the filtered list.
   useEffect(() => {
     const m = mapRef.current;
-    const cluster = clusterRef.current;
-    if (!m || !cluster) return;
-
-    cluster.clearLayers();
-    trailByMarkerRef.current.clear();
-    const markers: L.Marker[] = [];
-    for (const trail of trails) {
-      if (!trail.lat || !trail.lng) continue;
-      let marker = markerCacheRef.current.get(trail);
-      if (!marker) {
-        const key = difficultyKey(trail.difficulty);
-        const name = `${trail.name}, ${DIFFICULTY_LABEL[key]}`;
-        marker = L.marker([trail.lat, trail.lng], {
-          icon: TRAIL_ICONS[key],
-          title: name,
-          alt: name,
-          keyboard: true,
-        });
-        const mk = marker;
-        // divIcons have no alt text, so the name goes on the element as well.
-        mk.on("add", () => mk.getElement()?.setAttribute("aria-label", name));
-        mk.bindTooltip(() => tooltipHtml(trail), { direction: "top", offset: [0, -34], className: "trail-tooltip", sticky: false });
-        mk.on("click", () => handlersRef.current.onTrailClick?.(trail));
-        // Leaflet turns Enter on a marker into a "keypress" event only, never a click: open the trail ourselves.
-        mk.on("keypress", (e) => {
-          const key = (e as L.LeafletKeyboardEvent).originalEvent;
-          if (key.key !== "Enter" && key.key !== " ") return;
-          key.preventDefault();
-          handlersRef.current.onTrailClick?.(trail);
-        });
-        markerCacheRef.current.set(trail, mk);
-      }
-      trailByMarkerRef.current.set(marker, trail);
-      markers.push(marker);
-    }
-    cluster.addLayers(markers);
+    const pins = pinsRef.current;
+    if (!m || !pins) return;
+    pins.setTrails(trails);
 
     // Estimated crowds overlay (canvas circles sized by review_count)
     if (heatRef.current) {
@@ -551,6 +611,11 @@ export default function TrailMap({
     }
   }, [trails]);
 
+  // A row (or another pin) is hovered: its pin grows.
+  useEffect(() => {
+    pinsRef.current?.setHot(hoveredRef);
+  }, [hoveredRef, trails]);
+
   // Highlight selected trail with special pin
   useEffect(() => {
     const m = mapRef.current;
@@ -568,7 +633,7 @@ export default function TrailMap({
     if (selectedKey && selectedLat && selectedLng) {
       const pinName = `${selectedRef.current?.name ?? "Trail"}, selected`;
       const pin = L.marker([selectedLat, selectedLng], {
-        icon: makeSelectedIcon(),
+        icon: makeSelectedIcon(difficultyKey(selectedRef.current?.difficulty)),
         zIndexOffset: 2000,
         title: pinName,
         alt: pinName,
@@ -580,10 +645,15 @@ export default function TrailMap({
 
       // Pan to the selected trail, unless its route is already framed.
       if (!routeBoundsRef.current) {
-        m.setView([selectedLat, selectedLng], Math.max(m.getZoom(), 10), { animate: true, duration: 0.5 });
+        m.setView([selectedLat, selectedLng], Math.max(m.getZoom(), 10), { animate: !reducedMotion(), duration: 0.6 });
       }
     }
   }, [selectedKey, selectedLat, selectedLng]);
+
+  // The other pins step back and the trail's own pin (drawn above) hides.
+  useEffect(() => {
+    pinsRef.current?.setActive(selectedKey);
+  }, [selectedKey, trails]);
 
   // Draw route polyline for selected trail
   useEffect(() => {
@@ -628,11 +698,31 @@ export default function TrailMap({
         pathLatLngs.forEach((latlngs) => {
           const outline = L.polyline(latlngs, { color: token("--color-surface", "#ffffff"), weight: 8, opacity: 0.6, className: "route-halo" }).addTo(m);
           const line = L.polyline(latlngs, {
-            color, weight: 4, opacity: 0.95, className: routeClass("line", routeTrail.difficulty),
+            color, weight: 4, opacity: 0.95, className: `${routeClass("line", routeTrail.difficulty)} route-selected`,
             lineCap: "round", lineJoin: "round",
           }).addTo(m);
           routeLayersRef.current.push(outline, line);
         });
+
+        // The route draws itself in (about 500 ms); nothing animates under reduced motion.
+        if (!reducedMotion()) {
+          for (const l of routeLayersRef.current) {
+            const el = (l as L.Polyline).getElement?.() as SVGGeometryElement | undefined;
+            if (!el || !(l as L.Polyline).options.className?.includes("route-line")) continue;
+            if (typeof el.getTotalLength !== "function") continue;
+            const len = Math.ceil(el.getTotalLength());
+            el.style.strokeDasharray = `${len}`;
+            el.style.strokeDashoffset = `${len}`;
+            void el.getBoundingClientRect();
+            el.style.transition = "stroke-dashoffset 500ms cubic-bezier(0.4, 0, 0.2, 1)";
+            el.style.strokeDashoffset = "0";
+            setTimeout(() => {
+              el.style.strokeDasharray = "";
+              el.style.strokeDashoffset = "";
+              el.style.transition = "";
+            }, 560);
+          }
+        }
 
         // Start dot (hollow) on the longest path
         const s = L.circleMarker(longest[0], {
@@ -652,12 +742,13 @@ export default function TrailMap({
         // Fit bounds to all paths, clear of the panel or sheet
         const bounds = L.latLngBounds(pathLatLngs.flat());
         routeBoundsRef.current = bounds;
-        fitClearOfPanel(m, bounds);
+        routePiecesRef.current = clusterPaths(pathLatLngs);
+        fitClearOfPanel(m, bounds, routePiecesRef.current);
         // Safety net: once the sheet has finished moving, fit again unless the user has moved the map.
         userMovedRef.current = false;
         if (refitTimerRef.current) clearTimeout(refitTimerRef.current);
         refitTimerRef.current = setTimeout(() => {
-          if (!userMovedRef.current && routeBoundsRef.current === bounds) fitClearOfPanel(m, bounds);
+          if (!userMovedRef.current && routeBoundsRef.current === bounds) fitClearOfPanel(m, bounds, routePiecesRef.current);
         }, 260);
 
         // Trailheads
@@ -687,7 +778,7 @@ export default function TrailMap({
     const t = setTimeout(() => {
       const m = mapRef.current;
       const b = routeBoundsRef.current;
-      if (m && b) fitClearOfPanel(m, b);
+      if (m && b) fitClearOfPanel(m, b, routePiecesRef.current);
     }, 300);
     return () => clearTimeout(t);
   }, [routeFitNonce]);
@@ -695,7 +786,7 @@ export default function TrailMap({
   // Draw AI highlighted trails
   useEffect(() => {
     const m = mapRef.current;
-    if (!m || selectedTrail || highlightedTrails.length === 0) return;
+    if (!m || activeTrail || highlightedTrails.length === 0) return;
 
     routeLayersRef.current.forEach((l) => l.remove());
     routeLayersRef.current = [];
@@ -733,7 +824,19 @@ export default function TrailMap({
         if (hasBounds) m.fitBounds(bounds, { padding: [50, 50], maxZoom: 14 });
       })
       .finally(() => setLoading(false));
-  }, [highlightedTrails, selectedTrail]);
+  }, [highlightedTrails, activeTrail]);
+
+  const status = !layers.trails
+    ? "Trail pins hidden"
+    : countText !== undefined
+      ? countText
+      : trailsError && trails.length === 0
+        ? trailsError === "offline"
+          ? COPY.offlineTitle
+          : COPY.trailListLoadFailedTitle
+        : loadingTrails && trails.length === 0
+          ? COPY.trailListLoading
+          : null;
 
   return (
     <div className="relative w-full h-full flex flex-col">
@@ -747,15 +850,44 @@ export default function TrailMap({
         className="w-full flex-1 isolate"
       />
       {controlsHost && createPortal(<MapControls />, controlsHost)}
-      {/* Mobile: top-left, clear of the top-right controls and of the sheet and nav at the bottom. */}
+      {/* Mobile: the top row, above the controls (which are moved down 32px in globals.css) and of the sheet and nav at the bottom. */}
       {!isDesktop && (
         <MapAttribution
           layers={layers}
-          className="absolute left-2 top-1 z-map-controls max-w-[calc(100%-4.5rem)] rounded-sm bg-surface px-2 py-0.5 text-xs text-muted shadow-1"
+          placement="down"
+          className="absolute left-2 top-2 z-map-controls max-w-[calc(100%-1rem)]"
         />
       )}
+      {(showSearchArea || onShowList) && (
+        <div className="pointer-events-none absolute inset-x-0 top-16 z-map-controls flex flex-wrap justify-center gap-2 px-3 md:top-3 md:pl-[26.5rem]">
+          {onShowList && (
+            <button
+              type="button"
+              data-testid="map-show-list"
+              onClick={onShowList}
+              className="pointer-events-auto inline-flex min-h-11 items-center gap-2 rounded-full bg-surface px-4 text-sm font-semibold text-text shadow-2"
+            >
+              <List className="size-4" aria-hidden="true" />
+              List
+            </button>
+          )}
+          {showSearchArea && (
+            <button
+              type="button"
+              data-testid="search-this-area"
+              onClick={onSearchArea}
+              className="pointer-events-auto min-h-11 rounded-full bg-accent px-5 text-sm font-semibold text-on-accent shadow-2 hover:bg-accent-hover"
+            >
+              Search this area
+            </button>
+          )}
+        </div>
+      )}
       {/* Bottom-right column, clear of the 400px panel on desktop and of the top-right controls. */}
-      <div className="absolute bottom-0 right-0 z-map-controls flex max-w-full flex-col items-end gap-2 p-2 md:max-w-[min(36rem,calc(100%-26.5rem))] max-md:bottom-48 max-md:pr-3">
+      <div
+        style={isDesktop ? undefined : { bottom: ABOVE_SHEET[sheetSnap ?? "half"] ?? ABOVE_SHEET.half }}
+        className={`absolute right-0 z-map-controls flex max-w-full flex-col items-end gap-2 p-2 md:bottom-0 md:max-w-[min(36rem,calc(100%-26.5rem))] max-md:pr-3 ${!isDesktop && sheetSnap === "full" ? "max-md:hidden" : ""}`}
+      >
         {loading && (
           <div role="status" className="flex items-center gap-2 rounded-sm bg-surface px-3 py-2 shadow-1">
             <Loader2 className="size-4 animate-spin text-accent motion-essential" aria-hidden="true" />
@@ -782,21 +914,16 @@ export default function TrailMap({
             Approximate area
           </div>
         )}
-        <div className="rounded-sm bg-surface px-3 py-1.5 shadow-1">
-          <span role="status" data-testid="map-count" className="text-xs text-muted">
-            {!layers.trails
-              ? "Trail pins hidden"
-              : trailsError && trails.length === 0
-              ? trailsError === "offline"
-                ? COPY.offlineTitle
-                : COPY.trailListLoadFailedTitle
-              : loadingTrails && trails.length === 0
-                ? COPY.trailListLoading
-                : `${trails.length.toLocaleString()} trails on map`}
-          </span>
-        </div>
+        {layers.trails && trails.length > 0 && !(!isDesktop && pinTrail) && <DifficultyLegend />}
+        {status && (
+          <div className="rounded-sm bg-surface px-3 py-1.5 shadow-1">
+            <span role="status" data-testid="map-count" className="text-xs text-muted">
+              {status}
+            </span>
+          </div>
+        )}
         {isDesktop && (
-          <MapAttribution layers={layers} className="rounded-sm bg-surface px-2 py-0.5 text-right text-xs text-muted shadow-1" />
+          <MapAttribution layers={layers} />
         )}
       </div>
     </div>

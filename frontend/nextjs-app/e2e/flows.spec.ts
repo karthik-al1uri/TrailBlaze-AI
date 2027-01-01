@@ -5,11 +5,12 @@ import {
   detailTab,
   expectNoSeriousA11y,
   expectSameCount,
-  findCard,
+  mapCount,
   fullSheet,
-  listCount,
   openTrail,
-  raiseSheet,
+  realTrails,
+  searchAndWait,
+  settle,
   waitForList,
 } from "./helpers";
 import { mockAll } from "./mocks";
@@ -28,40 +29,38 @@ test.beforeEach(async ({ page }) => {
 async function openExplore(page: Page) {
   await page.goto("/");
   await waitForList(page);
-  await raiseSheet(page);
+  await expect(page.getByTestId("explore-home")).toBeVisible();
 }
 
 test.describe("flows @ci", () => {
-  test("1 search: 'Mesa' narrows the list, finds Mesa Trail, and the map count equals the list count", async ({ page }) => {
+  test("1 search: 'Mesa Trail' finds that trail, opens its card, and puts only it on the map", async ({ page }) => {
     await openExplore(page);
-    const total = await expectSameCount(page);
-    await page.getByTestId("explore-search").fill("Mesa");
-    await expect.poll(() => listCount(page)).toBeLessThan(total);
-    const narrowed = await expectSameCount(page);
-    expect(narrowed).toBeGreaterThan(0);
-    await expect(await findCard(page, "Mesa Trail")).toBeVisible();
+    await searchAndWait(page, "Mesa Trail");
+    await expect(page.getByTestId("result-trail").getByRole("heading", { name: "Mesa Trail", exact: true })).toBeVisible();
+    await expect(page.getByTestId("pin-card-title")).toHaveText("Mesa Trail");
+    expect(await mapCount(page)).toBe(1); // the pin layer holds only this trail (the app shows no number)
     await expectNoSeriousA11y(page);
 
-    // Clearing the box brings everything back, on both counts.
-    await page.getByTestId("explore-search").fill("");
-    await expectSameCount(page, total);
+    // Clearing the box goes back to the home, and the map is empty again.
+    await page.getByTestId("explore-clear").click();
+    await expect(page.getByTestId("explore-home")).toBeVisible();
+    await expect(page.getByTestId("map-count")).toHaveText("Search to see trails on the map");
   });
 
-  test("2 filter: the Hard chip leaves only Hard trails and updates the count", async ({ page, request }) => {
+  test("2 filter: 'hard' lists only Hard trails and the map count equals the list count", async ({ page }, testInfo) => {
     await openExplore(page);
-    const total = await expectSameCount(page);
-    const hard = page.getByTestId("filter-chip-hard");
-    await hard.click();
-    await expect(hard).toHaveAttribute("aria-pressed", "true");
-    await expect.poll(() => listCount(page)).toBeLessThan(total);
+    await searchAndWait(page, "hard");
     const filtered = await expectSameCount(page);
     expect(filtered).toBeGreaterThan(0);
 
-    // The count is exactly the number of Hard trails the API holds.
-    const featured = (await (await request.get("/api/trails/featured")).json()) as { trails: { difficulty?: string }[] };
-    expect(filtered).toBe(featured.trails.filter((t) => (t.difficulty ?? "").toLowerCase() === "hard").length);
+    if (testInfo.project.name === "desktop") {
+      // The desktop map shows all of Colorado: the count is the Hard trails with a real point.
+      const trails = await realTrails(page);
+      expect(filtered).toBe(trails.filter((t) => (t.difficulty ?? "").toLowerCase() === "hard").length);
+    }
 
-    // Every card that is on screen says Hard.
+    // Every card that is on screen says Hard (after the phone sheet has finished gliding open).
+    await settle(page);
     const cards = page.getByTestId("trail-card");
     expect(await cards.count()).toBeGreaterThan(0);
     const badges = await cards.getByTestId("difficulty-badge").allTextContents();
@@ -69,17 +68,15 @@ test.describe("flows @ci", () => {
     expect(badges.every((b) => b === "Hard")).toBe(true);
     await expectNoSeriousA11y(page);
 
-    // Toggling the chip off restores the list.
-    await hard.click();
-    await expectSameCount(page, total);
+    // Removing the tag goes back to the home.
+    await page.getByRole("button", { name: "Remove filter: Hard" }).click();
+    await expect(page.getByTestId("explore-home")).toBeVisible();
   });
 
-  test("3 open trail: a card opens the detail on the Overview tab and puts ?trail= in the URL", async ({ page }) => {
+  test("3 open trail: a result opens the detail on the Overview tab and puts ?trail= in the URL", async ({ page }) => {
     await openExplore(page);
-    const total = await expectSameCount(page);
-    await page.getByTestId("explore-search").fill("Mesa");
-    await expect.poll(() => listCount(page)).toBeLessThan(total); // the debounced search has been applied
-    const card = await findCard(page, "Mesa Trail");
+    await searchAndWait(page, "Mesa Trail");
+    const card = page.getByTestId("result-trail").getByTestId("trail-card");
     await card.getByRole("button", { name: "Mesa Trail", exact: true }).click();
     await expect(page.getByTestId("trail-detail")).toBeVisible();
     await expect(page.getByTestId("detail-title")).toHaveText("Mesa Trail");
@@ -210,5 +207,126 @@ test.describe("flows @ci", () => {
     await expect(other.getByTestId("route-thumbnail")).toBeVisible({ timeout: 20_000 });
     await expectNoSeriousA11y(other);
     await other.close();
+  });
+
+  test("9 search -> results -> pin card -> trail: a place, a pin, its card, View trail", async ({ page }, testInfo) => {
+    await openExplore(page);
+    const trails = await realTrails(page);
+    await searchAndWait(page, "Estes Park");
+    await expect(page.getByTestId("trail-card").first()).toBeVisible();
+    await expect(page.getByTestId("results-title")).toContainText("Estes Park");
+    await expectNoSeriousA11y(page);
+    // A card that has a spot of its own; zoom the map to it and tap its pin.
+    const names = (await page.getByTestId("trail-card").evaluateAll((els) => els.slice(0, 15).map((el) => el.querySelector("h3")?.textContent?.trim() ?? "")));
+    const pick = names
+      .map((name) => ({ name, same: trails.filter((x) => x.name === name) }))
+      .find(({ same }) => same.length === 1 && !trails.some((o) => o !== same[0] && Math.abs(o.lat - same[0].lat) < 0.002 && Math.abs(o.lng - same[0].lng) < 0.002));
+    test.skip(!pick, "no trail with a spot of its own among the first results");
+    const { name, same } = pick!;
+    await page.evaluate(() => {
+      const w = window as unknown as { L: { Map: { prototype: { getZoom(): number } } }; __map?: unknown };
+      const orig = w.L.Map.prototype.getZoom;
+      w.L.Map.prototype.getZoom = function (this: unknown) {
+        w.__map = this;
+        return orig.call(this as never);
+      };
+    });
+    await page.locator(".leaflet-control-zoom-in").dispatchEvent("click");
+    await page.waitForFunction(() => !!(window as unknown as { __map?: { _animatingZoom?: boolean } }).__map && !(window as unknown as { __map: { _animatingZoom?: boolean } }).__map._animatingZoom);
+    // The search flies the map; let that animation end before moving it ourselves.
+    await page.waitForFunction(() => {
+      const m = (window as unknown as { __map: { _animatingZoom?: boolean; _panAnim?: { _inProgress?: boolean } } }).__map;
+      return !m._animatingZoom && !m._panAnim?._inProgress && !document.querySelector('[data-testid="trail-map"][data-moving]');
+    });
+    await page.waitForTimeout(500);
+    await page.evaluate(
+      ([la, ln]) => {
+        const m = (window as unknown as { __map: { setView(c: number[], z: number, o: object): void; getMaxZoom(): number } }).__map;
+        m.setView([la, ln], m.getMaxZoom(), { animate: false });
+      },
+      [same[0].lat, same[0].lng],
+    );
+    const pin = page.locator(`.leaflet-marker-icon.custom-trail-icon[aria-label^="${name.replace(/"/g, '\\"')},"]`).first();
+    await expect(pin).toBeAttached({ timeout: 15_000 });
+    await pin.dispatchEvent("click");
+    if (testInfo.project.name === "mobile") await page.getByTestId("view-map").click();
+    await expect(page.getByTestId("pin-card-title")).toHaveText(name);
+    await expectNoSeriousA11y(page);
+    await page.getByTestId("pin-card-view").click();
+    await expect(page.getByTestId("trail-detail")).toBeVisible();
+    await expect(page.getByTestId("detail-title")).toHaveText(name);
+    await expectNoSeriousA11y(page);
+  });
+
+  test("10 duplicate name: Which one? lists each with area and length; picking one opens its card", async ({ page }) => {
+    await openExplore(page);
+    await searchAndWait(page, "Cottonwood Trail");
+    const which = page.getByTestId("which-one");
+    await expect(which.getByRole("heading", { name: "Which one?" })).toBeVisible();
+    expect(await which.getByTestId("trail-card").count()).toBeGreaterThanOrEqual(2);
+    await expectNoSeriousA11y(page);
+    await which.getByTestId("trail-card").first().getByRole("button").first().click();
+    await expect(page.getByTestId("pin-card")).toBeVisible();
+    await expect(page.getByTestId("result-trail")).toBeVisible();
+    await expectNoSeriousA11y(page);
+  });
+
+  test("11 filters only and place: tags show what was understood; the list is the map", async ({ page }) => {
+    await openExplore(page);
+    await searchAndWait(page, "easy dog-friendly under 5 mi");
+    await expect(page.getByRole("button", { name: "Remove filter: Dogs allowed" })).toBeVisible();
+    await expectSameCount(page);
+    await expectNoSeriousA11y(page);
+    await searchAndWait(page, "easy near Boulder");
+    await expect(page.getByRole("button", { name: "Remove filter: Near Boulder" })).toBeVisible();
+    await expectSameCount(page);
+    await expectNoSeriousA11y(page);
+  });
+
+  test("12 no match: plain message, close spellings, suggestions apart from the result", async ({ page }) => {
+    await openExplore(page);
+    await searchAndWait(page, "Mesa Trailx Qqq");
+    await expect(page.getByTestId("no-match")).toBeVisible();
+    await expect(page.getByTestId("trail-list")).toHaveCount(0);
+    await expect(page.getByRole("heading", { name: "Popular trails" })).toBeVisible({ timeout: 20_000 });
+    await expectNoSeriousA11y(page);
+  });
+
+  test("13 Near me denied: says so honestly", async ({ page, context }) => {
+    await context.clearPermissions();
+    await context.addInitScript(() => {
+      Object.defineProperty(navigator, "geolocation", {
+        configurable: true,
+        value: {
+          getCurrentPosition: (_ok: unknown, err: (e: { code: number; PERMISSION_DENIED: number }) => void) =>
+            err({ code: 1, PERMISSION_DENIED: 1 }),
+        },
+      });
+    });
+    await openExplore(page);
+    await page.getByTestId("quick-near-me").click();
+    await expect(page.getByTestId("no-match-message")).toContainText("Location is turned off");
+    await expect(page.getByTestId("trail-list")).toHaveCount(0);
+    await expectNoSeriousA11y(page);
+  });
+
+  test("14 phone: the Map / List toggle moves the sheet between the list and the map", async ({ page }, testInfo) => {
+    test.skip(testInfo.project.name !== "mobile", "phone layout");
+    await openExplore(page);
+    await searchAndWait(page, "easy");
+    await expectNoSeriousA11y(page);
+    await page.getByTestId("view-map").click();
+    await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "peek");
+    await expectNoSeriousA11y(page);
+    await page.getByTestId("map-show-list").click();
+    await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "full");
+  });
+
+  test("15 shared link: opens the trail, not the search home", async ({ page }) => {
+    await page.goto(`/?trail=${encodeURIComponent(MESA)}`);
+    await expect(page.getByTestId("trail-detail")).toBeVisible({ timeout: 20_000 });
+    await expect(page.getByTestId("detail-title")).toHaveText("Mesa Trail");
+    expect(await page.getByTestId("explore-home").evaluate((el) => !!el.closest("[inert]"))).toBe(true);
+    await expectNoSeriousA11y(page);
   });
 });

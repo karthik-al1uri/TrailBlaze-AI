@@ -1,6 +1,6 @@
 import { test, expect, type Page } from "./fixtures";
 import fs from "node:fs";
-import { mockAi, stubTiles } from "./mocks";
+import { mockAi, mockExternal, stubTiles } from "./mocks";
 import { estimateHikingTime } from "../src/features/trail/format";
 import { timeAgo } from "../src/lib/time";
 
@@ -12,6 +12,9 @@ const MESA = "cotrex:28996873";
 
 test.beforeEach(async ({ page }) => {
   await stubTiles(page);
+  // Weather, best-day, crowd and seasonal call Open-Meteo, which answers 429 under load: never live.
+  // Tests that need their own answer register a route after this one (the later route wins).
+  await mockExternal(page);
 });
 
 /** Calls to this app's own /api/* made after `since`, excluding the warm-up ping. */
@@ -189,7 +192,7 @@ test.describe("trail detail: Overview", () => {
     await expect(page.getByTestId("save-trail").last()).toBeVisible();
     await expect(page.getByTestId("share-trail")).toBeVisible();
     await expect(d.getByText("Easy", { exact: true }).first()).toBeVisible();
-    await expect(d.getByText("COTREX")).toBeVisible();
+    await expect(d.getByText("COTREX")).toHaveCount(0); // sources are never shown per trail
     for (const t of ["overview", "route", "conditions", "reviews"] as const) await expect(tab(page, t)).toBeVisible();
     await expect(tab(page, "overview")).toHaveAttribute("aria-selected", "true");
     await expect(d.getByRole("heading", { level: 3, name: "AI summary" })).toBeVisible();
@@ -480,6 +483,59 @@ test.describe("trail detail: shared links", () => {
   test("/gpx-preview is gone", async ({ page }) => {
     const res = await page.goto("/gpx-preview");
     expect(res?.status()).toBe(404);
+  });
+});
+
+test.describe("trail detail: no empty trailing space", () => {
+  test("@ci the last thing in every tab sits at the bottom edge: no empty strip, no empty last container", async ({ page }, testInfo) => {
+    const mobile = testInfo.project.name === "mobile";
+    await mockAi(page);
+    await openDeepLink(page, MESA);
+    if (mobile) await fullSheet(page);
+    const measure = () =>
+      detail(page).evaluate((root) => {
+        const scroller = root.querySelector<HTMLElement>(".overflow-y-auto")!;
+        scroller.scrollTop = scroller.scrollHeight;
+        const panelEl = scroller.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!;
+        const sb = scroller.getBoundingClientRect();
+        let lowest = 0;
+        panelEl.querySelectorAll<HTMLElement>("*").forEach((el) => {
+          const r = el.getBoundingClientRect();
+          if (r.height > 0 && r.width > 0 && getComputedStyle(el).visibility !== "hidden") lowest = Math.max(lowest, r.bottom);
+        });
+        // Walk the last-child chain: every container on it has content height.
+        const emptyLast: string[] = [];
+        let el: HTMLElement | null = panelEl.firstElementChild as HTMLElement | null;
+        while (el) {
+          if (el.getBoundingClientRect().height < 1) emptyLast.push(el.tagName + "." + el.className);
+          el = el.lastElementChild as HTMLElement | null;
+        }
+        const nav = document.querySelector('nav[aria-label="Main"].fixed');
+        const panel = document.querySelector('[data-testid="app-panel"]')!.getBoundingClientRect();
+        return {
+          gap: Math.round((sb.bottom - lowest) * 10) / 10,
+          scrolls: scroller.scrollHeight > scroller.clientHeight,
+          emptyLast,
+          navGap: nav && nav.getBoundingClientRect().height > 0 ? Math.round((nav.getBoundingClientRect().top - panel.bottom) * 10) / 10 : 0,
+        };
+      });
+    for (const t of ["overview", "route", "conditions", "reviews"] as const) {
+      await tab(page, t).click();
+      await page.waitForTimeout(1500);
+      const m = await measure();
+      expect(m.emptyLast, `${t}: an empty container ends the tab`).toEqual([]);
+      // At most the 8px bottom padding below the last control (the tab is shorter than the view: it ends at its content).
+      if (m.scrolls) expect(m.gap, `${t}: empty space below the last element`).toBeLessThanOrEqual(10);
+      expect(m.navGap, "the sheet sits on the nav").toBeLessThanOrEqual(1);
+    }
+    // Overview with the lists open.
+    await tab(page, "overview").click();
+    await page.getByTestId("show-more-trails").click();
+    await expect(page.getByTestId("similar")).toBeVisible();
+    await page.waitForTimeout(1500);
+    const m = await measure();
+    expect(m.emptyLast).toEqual([]);
+    expect(m.gap).toBeLessThanOrEqual(10);
   });
 });
 

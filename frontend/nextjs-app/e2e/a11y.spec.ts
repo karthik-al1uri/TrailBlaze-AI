@@ -1,5 +1,5 @@
 import { test, expect, type Page } from "./fixtures";
-import { MESA, detailTab, expectNoSeriousA11y, isMobile, openTrail, raiseSheet, waitForList } from "./helpers";
+import { MESA, detailTab, expectNoSeriousA11y, isMobile, openTrail, raiseSheet, searchAndWait, waitForList } from "./helpers";
 import { mockAll, signedOut } from "./mocks";
 import AxeBuilder from "@axe-core/playwright";
 
@@ -28,6 +28,29 @@ test.describe("a11y sweep @ci", () => {
     await waitForList(page);
     await raiseSheet(page);
     await expectNoSeriousA11y(page);
+  });
+
+  test("Explore results: a place, a specific trail with its card and suggestions, a duplicate name, no match", async ({ page }, testInfo) => {
+    await page.goto("/");
+    await waitForList(page);
+    await searchAndWait(page, "easy dog-friendly near Boulder");
+    await expectNoSeriousA11y(page);
+    await searchAndWait(page, "Mesa Trail");
+    await expect(page.getByTestId("pin-card")).toBeVisible();
+    await expect(page.getByTestId("suggestions")).toBeVisible({ timeout: 20_000 });
+    await expectNoSeriousA11y(page);
+    await searchAndWait(page, "Cottonwood Trail");
+    await expect(page.getByTestId("which-one")).toBeVisible();
+    await expectNoSeriousA11y(page);
+    await searchAndWait(page, "Mesa Trailx Qqq");
+    await expect(page.getByTestId("no-match")).toBeVisible();
+    await expectNoSeriousA11y(page);
+    if (isMobile(testInfo)) {
+      await searchAndWait(page, "Mesa Trail");
+      await page.getByTestId("view-map").click();
+      await expect(page.getByTestId("pin-card")).toBeVisible();
+      await expectNoSeriousA11y(page);
+    }
   });
 
   test("Explore while the list is loading", async ({ page }) => {

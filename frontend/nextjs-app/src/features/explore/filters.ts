@@ -1,21 +1,7 @@
-import { trailRef, type MapTrail } from "@/lib/api";
+import type { MapTrail } from "@/lib/api";
 
 export type DifficultyKey = "easy" | "moderate" | "hard" | "unrated";
-export type LengthBucket = "short" | "medium" | "long";
 export type SortKey = "score" | "name" | "length";
-
-export const DIFFICULTY_OPTIONS: Array<{ value: DifficultyKey; label: string }> = [
-  { value: "easy", label: "Easy" },
-  { value: "moderate", label: "Moderate" },
-  { value: "hard", label: "Hard" },
-  { value: "unrated", label: "Unrated" },
-];
-
-export const LENGTH_OPTIONS: Array<{ value: LengthBucket; label: string }> = [
-  { value: "short", label: "< 3 mi" },
-  { value: "medium", label: "3–8 mi" },
-  { value: "long", label: "> 8 mi" },
-];
 
 export const SORT_OPTIONS: Array<{ value: SortKey; label: string }> = [
   { value: "score", label: "Top score" },
@@ -29,11 +15,12 @@ export function difficultyKey(d?: string | null): DifficultyKey {
   return v === "easy" || v === "moderate" || v === "hard" ? v : "unrated";
 }
 
-export function lengthBucket(miles?: number | null): LengthBucket | null {
-  if (typeof miles !== "number" || Number.isNaN(miles)) return null;
-  if (miles < 3) return "short";
-  return miles <= 8 ? "medium" : "long";
-}
+export const DIFFICULTY_LABEL: Record<DifficultyKey, string> = {
+  easy: "Easy",
+  moderate: "Moderate",
+  hard: "Hard",
+  unrated: "Unrated",
+};
 
 /** Ray casting; polygon points are [lng, lat], the point is [lat, lng]. */
 export function pointInPolygon(point: [number, number], polygon: number[][]): boolean {
@@ -48,70 +35,22 @@ export function pointInPolygon(point: [number, number], polygon: number[][]): bo
   return inside;
 }
 
-export interface TrailFilters {
-  /** Already debounced. */
-  search: string;
-  difficulties: DifficultyKey[];
-  lengths: LengthBucket[];
-  region: string | null;
-  /** trailRefs of the trails in a clicked map cluster. */
-  area: string[] | null;
-  polygon: { coordinates: number[][][] } | null;
-}
-
-const haystacks = new WeakMap<MapTrail, string>();
-function haystack(t: MapTrail): string {
-  let h = haystacks.get(t);
-  if (h === undefined) {
-    h = [t.name, t.region, t.nearby_city, t.location].filter(Boolean).join("\n").toLowerCase();
-    haystacks.set(t, h);
-  }
-  return h;
-}
-
-/**
- * The one filter pipeline. The Explore list and the map both draw its result, so
- * they can never disagree. (The fitness toggle is applied after this, in useExploreTrails.)
- */
-export function filterTrails(trails: MapTrail[], f: TrailFilters): MapTrail[] {
-  const q = f.search.trim().toLowerCase();
-  const diff = f.difficulties.length ? new Set<string>(f.difficulties) : null;
-  const len = f.lengths.length ? new Set<string>(f.lengths) : null;
-  const area = f.area ? new Set(f.area) : null;
-  const ring = f.polygon?.coordinates?.[0] ?? null;
-  let bbox: [number, number, number, number] | null = null; // minLng, minLat, maxLng, maxLat
-  if (ring) {
-    bbox = [Infinity, Infinity, -Infinity, -Infinity];
-    for (const [x, y] of ring) {
-      if (x < bbox[0]) bbox[0] = x;
-      if (y < bbox[1]) bbox[1] = y;
-      if (x > bbox[2]) bbox[2] = x;
-      if (y > bbox[3]) bbox[3] = y;
-    }
-  }
-
-  return trails.filter((t) => {
-    if (diff && !diff.has(difficultyKey(t.difficulty))) return false;
-    if (len) {
-      const b = lengthBucket(t.length_miles);
-      if (!b || !len.has(b)) return false;
-    }
-    if (f.region && t.region !== f.region) return false;
-    if (area && !area.has(trailRef(t))) return false;
-    if (q && !haystack(t).includes(q)) return false;
-    if (ring && bbox) {
-      if (typeof t.lat !== "number" || typeof t.lng !== "number") return false;
-      if (t.lng < bbox[0] || t.lng > bbox[2] || t.lat < bbox[1] || t.lat > bbox[3]) return false;
-      if (!pointInPolygon([t.lat, t.lng], ring)) return false;
-    }
-    return true;
-  });
-}
-
-/** Trails inside a drive-time polygon (used by tests and callers that only need that step). */
+/** Trails inside a drive-time polygon (a bounding box test first, then the exact ring test). */
 export function filterByDrive(trails: MapTrail[], polygon: { coordinates: number[][][] } | null): MapTrail[] | null {
-  if (!polygon || !polygon.coordinates) return null;
-  return filterTrails(trails, { search: "", difficulties: [], lengths: [], region: null, area: null, polygon });
+  const ring = polygon?.coordinates?.[0];
+  if (!ring) return null;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const [x, y] of ring) {
+    if (x < minX) minX = x;
+    if (y < minY) minY = y;
+    if (x > maxX) maxX = x;
+    if (y > maxY) maxY = y;
+  }
+  return trails.filter((t) => {
+    if (typeof t.lat !== "number" || typeof t.lng !== "number") return false;
+    if (t.lng < minX || t.lng > maxX || t.lat < minY || t.lat > maxY) return false;
+    return pointInPolygon([t.lat, t.lng], ring);
+  });
 }
 
 export function sortTrails(trails: MapTrail[], sort: SortKey): MapTrail[] {

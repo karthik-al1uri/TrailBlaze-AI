@@ -76,11 +76,12 @@ test.describe("backend unreachable @ci", () => {
       await expect(page.getByRole("heading", { name: "Can't reach TrailBlaze" })).toBeVisible({ timeout: 20_000 });
       await expect(page.getByText("Check your connection and try again.").first()).toBeVisible();
       await expect(page.getByTestId("map-count")).toHaveText("Can't reach TrailBlaze");
-      // Retry is fully inside the visible results area (not clipped by "Explore more"), and no stray count or Sort.
+      // Retry is fully inside the visible results area, and there is no stray count or Sort.
       await page.waitForTimeout(600); // the sheet finishes moving
       const retryBox = (await page.getByTestId("error-retry").first().boundingBox())!;
-      const moreBox = (await page.getByTestId("explore-more").boundingBox())!;
-      expect(retryBox.y + retryBox.height).toBeLessThanOrEqual(moreBox.y + 1);
+      const areaBox = (await page.locator("#results").boundingBox())!;
+      expect(retryBox.y + retryBox.height).toBeLessThanOrEqual(areaBox.y + areaBox.height + 1);
+      await expect(page.getByTestId("results-count")).toHaveCount(0);
       await expect(page.getByText("Trails unavailable")).toHaveCount(0);
       await expect(page.getByTestId("explore-sort")).toHaveCount(0);
       await expect(page.getByText(/Something went wrong on our end/)).toHaveCount(0);
@@ -89,7 +90,8 @@ test.describe("backend unreachable @ci", () => {
       be.set("up");
       await page.getByTestId("error-retry").first().click();
       await expect(page.getByTestId("trail-card").first()).toBeAttached({ timeout: 30_000 });
-      await expect(page.getByTestId("map-count")).toHaveText(/^[\d,]+ trails on map$/);
+      await expect(page.getByTestId("explore-home")).toBeVisible();
+      await expect(page.getByTestId("map-count")).toHaveText("Search to see trails on the map");
       await expect(page.getByRole("heading", { name: "Can't reach TrailBlaze" })).toHaveCount(0);
     });
   }

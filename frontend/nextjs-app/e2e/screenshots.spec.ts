@@ -44,20 +44,17 @@ test.describe("@shots screenshots", () => {
     await mockAi(page);
     await page.goto("/");
 
-    // Explore opens at peek on mobile: the list is behind the handle until the sheet is raised.
-    const card = page.getByTestId("trail-card").first();
-    const retry = page.getByTestId("error-retry");
-    await expect(page.getByTestId("results-count")).toBeVisible();
+    // The home first, then a result list to save from.
+    await expect(page.getByTestId("explore-home")).toBeVisible();
     await page.waitForTimeout(1500);
     await shot("01", "explore");
-
-    if (isMobile) {
-      await page.getByTestId("sheet-handle").click();
-      await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "half");
-    }
+    const card = page.getByTestId("trail-card").first();
+    const retry = page.getByTestId("error-retry");
+    await page.getByTestId("explore-search").fill("easy");
+    await page.getByTestId("explore-search").press("Enter");
     await expect(card.or(retry)).toBeVisible({ timeout: 30_000 });
     await page.waitForTimeout(500);
-    if (isMobile) await shot("06", "explore-half");
+    if (isMobile) await shot("06", "explore-results");
 
     // Save the first trail so the Saved tab has content.
     if (await card.isVisible()) {
@@ -96,32 +93,24 @@ test.describe("@shots screenshots", () => {
       await page.goto("/");
       await expect(card).toBeAttached({ timeout: 30_000 });
       await page.getByTestId("tab-explore").click();
-      if (isMobile) {
-        await page.getByTestId("sheet-handle").click();
-        await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "half");
-      }
       await card.getByRole("button").first().click();
       await expect(page.getByTestId("detail-panel")).toBeVisible();
       await page.getByTestId("detail-back").first().click();
       await expect(page.getByTestId("detail-panel")).toHaveCount(0);
     }
 
-    // Explore states: raised sheet, Unrated filter, scrolled (virtualized) list, the collapsed extras opened.
-    if (isMobile) {
-      await page.getByTestId("sheet-handle").click();
-      await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "full");
-    }
+    // Explore states: a result list, scrolled (virtualized), then the home with the extras opened.
+    await page.getByTestId("explore-search").fill("easy");
+    await page.getByTestId("explore-search").press("Enter");
+    await expect(page.getByTestId("trail-list")).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(500);
     await shot("07", "explore-full");
-    await page.getByTestId("filter-chip-unrated").click();
-    await page.waitForTimeout(600);
-    await shot("08", "explore-unrated");
-    await page.getByTestId("filter-chip-unrated").click();
     await page.locator("#results").evaluate((el) => {
       el.scrollTop = 8000;
     });
     await page.waitForTimeout(600);
     await shot("09", "explore-scrolled");
+    await page.getByTestId("explore-clear").click();
     await page.getByTestId("explore-more").locator("summary").click();
     await page.waitForTimeout(1500);
     await shot("10", "explore-more");
@@ -229,11 +218,14 @@ test.describe("@shots screenshots", () => {
     await page.goto("/");
     await expect(page.locator("html")).toHaveAttribute("data-theme", "dark");
     await expect(page.getByTestId("trail-card").first()).toBeAttached({ timeout: 30_000 });
-    await expect(page.locator(".leaflet-marker-icon").first()).toBeAttached({ timeout: 30_000 });
+    await page.getByTestId("explore-search").fill("easy");
+    await page.getByTestId("explore-search").press("Enter");
+    await expect(page.getByTestId("trail-list")).toBeVisible({ timeout: 20_000 });
     if (isMobile) {
-      await page.getByTestId("sheet-handle").click();
-      await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "half");
+      await page.getByTestId("view-map").click();
+      await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "peek");
     }
+    await expect(page.locator(".leaflet-marker-icon").first()).toBeAttached({ timeout: 30_000 });
     await page.waitForTimeout(800);
     await shot("01", "explore");
 
@@ -271,4 +263,46 @@ test.describe("@shots screenshots", () => {
       await shot("06", "layers-sheet");
     }
   });
+
+  // Stage 3.5: the search-first Explore, in light and dark, at both sizes.
+  for (const theme of ["light", "dark"] as const) {
+    test(`stage 3.5 search screens (${theme})`, async ({ page }, testInfo) => {
+      const project = testInfo.project.name;
+      const isMobile = project === "mobile";
+      const dir = shotsDir as string;
+      fs.mkdirSync(dir, { recursive: true });
+      const shot = (name: string) => page.screenshot({ path: path.join(dir, `${project}-${theme}-${name}.png`) });
+      const search = async (text: string) => {
+        await page.getByTestId("explore-search").fill(text);
+        await page.getByTestId("explore-search").press("Enter");
+        await expect(page.getByTestId("results-count")).not.toHaveText("Searching…", { timeout: 20_000 });
+        await page.waitForTimeout(1800);
+      };
+
+      await page.addInitScript((t) => localStorage.setItem("trailblaze_theme", t), theme);
+      await stubTiles(page);
+      await mockAi(page);
+      await page.goto("/");
+      await expect(page.getByTestId("explore-home")).toBeVisible({ timeout: 30_000 });
+      await expect(page.getByTestId("featured").getByTestId("trail-card").first()).toBeVisible({ timeout: 20_000 });
+      await page.waitForTimeout(1500);
+      await shot("1-home");
+
+      await search("Mesa Trail");
+      await expect(page.getByTestId("suggestions")).toBeVisible({ timeout: 20_000 });
+      await shot("2-specific-trail");
+      if (isMobile) {
+        await page.getByTestId("view-map").click();
+        await page.waitForTimeout(900);
+        await shot("5-pin-card-map");
+      }
+
+      await search("easy dog-friendly near Boulder");
+      await shot("3-place");
+
+      await search("Mesa Trailx Qqq");
+      await expect(page.getByTestId("no-match")).toBeVisible();
+      await shot("4-no-match");
+    });
+  }
 });

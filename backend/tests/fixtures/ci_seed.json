@@ -454,28 +454,28 @@
    "paths": [
     [
      [
-      -104.781,
-      38.884
+      -104.7815,
+      38.8838
      ],
      [
-      -104.7802,
-      38.8844
+      -104.7798,
+      38.8841
      ],
      [
-      -104.7794,
-      38.8848
+      -104.7781,
+      38.8846
      ],
      [
-      -104.7786,
-      38.8853
+      -104.7764,
+      38.8851
      ],
      [
-      -104.7778,
-      38.8857
+      -104.7748,
+      38.8854
      ],
      [
-      -104.777,
-      38.8861
+      -104.7732,
+      38.8856
      ]
     ]
    ],
@@ -789,6 +789,369 @@
    "name": "Unrated Ridge Path",
    "source": "osm",
    "trail_id": "osm:ci-unrated-1",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9993,
+   "lng": -105.2812,
+   "method": "name_centroid",
+   "name": "Chautauqua Meadow Loop",
+   "source": "osm",
+   "trail_id": "osm:ci-b01",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.0246,
+   "lng": -105.2994,
+   "method": "name_centroid",
+   "name": "Sanitas Valley Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b02",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9771,
+   "lng": -105.2823,
+   "method": "name_centroid",
+   "name": "Bear Canyon Creek Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b03",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9885,
+   "lng": -105.302,
+   "method": "name_centroid",
+   "name": "Green Mountain Lodge Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b04",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9453,
+   "lng": -105.3409,
+   "method": "name_centroid",
+   "name": "Walker Ranch Loop",
+   "source": "osm",
+   "trail_id": "osm:ci-b05",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.0149,
+   "lng": -105.2705,
+   "method": "name_centroid",
+   "name": "Boulder Creek Path",
+   "source": "osm",
+   "trail_id": "osm:ci-b06",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9419,
+   "lng": -105.2724,
+   "method": "name_centroid",
+   "name": "Doudy Draw Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b07",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.204,
+   "lng": -105.313,
+   "method": "name_centroid",
+   "name": "Hall Ranch Loop",
+   "source": "osm",
+   "trail_id": "osm:ci-b08",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.1169,
+   "lng": -105.2928,
+   "method": "name_centroid",
+   "name": "Heil Valley Ranch Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b09",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9605,
+   "lng": -105.2519,
+   "method": "name_centroid",
+   "name": "Flatirons Vista Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b10",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9857,
+   "lng": -105.2738,
+   "method": "name_centroid",
+   "name": "Shanahan Ridge Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b11",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9528,
+   "lng": -105.2358,
+   "method": "name_centroid",
+   "name": "South Boulder Creek Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b12",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9988,
+   "lng": -105.2983,
+   "method": "name_centroid",
+   "name": "Gregory Canyon Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b13",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.0274,
+   "lng": -105.3036,
+   "method": "name_centroid",
+   "name": "Mount Sanitas Summit Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b14",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.0112,
+   "lng": -105.3241,
+   "method": "name_centroid",
+   "name": "Lost Gulch Overlook Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b15",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.0182,
+   "lng": -105.3125,
+   "method": "name_centroid",
+   "name": "Four Mile Canyon Creek Path",
+   "source": "osm",
+   "trail_id": "osm:ci-b16",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9542,
+   "lng": -105.18,
+   "method": "name_centroid",
+   "name": "Coal Creek Greenway",
+   "source": "osm",
+   "trail_id": "osm:ci-b17",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.0452,
+   "lng": -105.2879,
+   "method": "name_centroid",
+   "name": "Wonderland Lake Loop",
+   "source": "osm",
+   "trail_id": "osm:ci-b18",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.0355,
+   "lng": -105.2815,
+   "method": "name_centroid",
+   "name": "Foothills Connector Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b19",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9921,
+   "lng": -105.279,
+   "method": "name_centroid",
+   "name": "Enchanted Mesa Loop",
+   "source": "osm",
+   "trail_id": "osm:ci-b20",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.0279,
+   "lng": -105.2949,
+   "method": "name_centroid",
+   "name": "Anemone Hill Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b21",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.0708,
+   "lng": -105.2691,
+   "method": "name_centroid",
+   "name": "Dakota Ridge Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b22",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.1033,
+   "lng": -105.3411,
+   "method": "name_centroid",
+   "name": "Lefthand Canyon Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b23",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.0331,
+   "lng": -105.3268,
+   "method": "name_centroid",
+   "name": "Sunshine Canyon Creek Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b24",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9547,
+   "lng": -105.2269,
+   "method": "name_centroid",
+   "name": "Marshall Valley Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b25",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9686,
+   "lng": -105.2897,
+   "method": "name_centroid",
+   "name": "Davidson Ditch Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b26",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 39.9763,
+   "lng": -105.2563,
+   "method": "name_centroid",
+   "name": "Skunk Creek Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-b27",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.0716,
+   "lng": -105.2502,
+   "method": "name_centroid",
+   "name": "Boulder Valley Ranch Loop",
+   "source": "osm",
+   "trail_id": "osm:ci-b28",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.4866,
+   "lng": -106.8143,
+   "method": "name_centroid",
+   "name": "Spring Creek Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-s01",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.4677,
+   "lng": -106.8442,
+   "method": "name_centroid",
+   "name": "Emerald Mountain Loop",
+   "source": "osm",
+   "trail_id": "osm:ci-s02",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.4811,
+   "lng": -106.8338,
+   "method": "name_centroid",
+   "name": "Yampa River Core Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-s03",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.4943,
+   "lng": -106.7813,
+   "method": "name_centroid",
+   "name": "Fish Creek Canyon Trail",
+   "source": "osm",
+   "trail_id": "osm:ci-s04",
+   "updated_at": {
+    "$date": "2026-12-22T17:12:35.220Z"
+   }
+  },
+  {
+   "lat": 40.561,
+   "lng": -105.165,
+   "method": "name_centroid",
+   "name": "Cottonwood Trail",
+   "source": "osm",
+   "trail_id": "osm:376273144",
    "updated_at": {
     "$date": "2026-12-22T17:12:35.220Z"
    }
@@ -1854,6 +2217,678 @@
    "source": "osm",
    "surface": "dirt",
    "trail_id": "osm:ci-unrated-1"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 1.6,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Chautauqua Meadow Loop",
+   "osm_id": "ci-b01",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b01"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b01",
+   "url": "https://www.openstreetmap.org/way/ci-b01"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 1.3,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Sanitas Valley Trail",
+   "osm_id": "ci-b02",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b02"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b02",
+   "url": "https://www.openstreetmap.org/way/ci-b02"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "moderate",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 3.4,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Bear Canyon Creek Trail",
+   "osm_id": "ci-b03",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b03"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b03",
+   "url": "https://www.openstreetmap.org/way/ci-b03"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "hard",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 5.2,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Green Mountain Lodge Trail",
+   "osm_id": "ci-b04",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b04"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b04",
+   "url": "https://www.openstreetmap.org/way/ci-b04"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "moderate",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 7.6,
+   "manager": "Boulder County Parks and Open Space",
+   "motorcycle": false,
+   "name": "Walker Ranch Loop",
+   "osm_id": "ci-b05",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b05"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b05",
+   "url": "https://www.openstreetmap.org/way/ci-b05"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 5.4,
+   "manager": "City of Boulder Parks and Recreation",
+   "motorcycle": false,
+   "name": "Boulder Creek Path",
+   "osm_id": "ci-b06",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b06"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b06",
+   "url": "https://www.openstreetmap.org/way/ci-b06"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 2.2,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Doudy Draw Trail",
+   "osm_id": "ci-b07",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b07"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b07",
+   "url": "https://www.openstreetmap.org/way/ci-b07"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "moderate",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 6.1,
+   "manager": "Boulder County Parks and Open Space",
+   "motorcycle": false,
+   "name": "Hall Ranch Loop",
+   "osm_id": "ci-b08",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b08"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b08",
+   "url": "https://www.openstreetmap.org/way/ci-b08"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "moderate",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 4.8,
+   "manager": "Boulder County Parks and Open Space",
+   "motorcycle": false,
+   "name": "Heil Valley Ranch Trail",
+   "osm_id": "ci-b09",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b09"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b09",
+   "url": "https://www.openstreetmap.org/way/ci-b09"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 2.4,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Flatirons Vista Trail",
+   "osm_id": "ci-b10",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b10"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b10",
+   "url": "https://www.openstreetmap.org/way/ci-b10"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 2.0,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Shanahan Ridge Trail",
+   "osm_id": "ci-b11",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b11"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b11",
+   "url": "https://www.openstreetmap.org/way/ci-b11"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 3.7,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "South Boulder Creek Trail",
+   "osm_id": "ci-b12",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b12"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b12",
+   "url": "https://www.openstreetmap.org/way/ci-b12"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "hard",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 3.1,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Gregory Canyon Trail",
+   "osm_id": "ci-b13",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b13"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b13",
+   "url": "https://www.openstreetmap.org/way/ci-b13"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "hard",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 3.2,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Mount Sanitas Summit Trail",
+   "osm_id": "ci-b14",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b14"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b14",
+   "url": "https://www.openstreetmap.org/way/ci-b14"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "moderate",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 2.9,
+   "manager": "Boulder County Parks and Open Space",
+   "motorcycle": false,
+   "name": "Lost Gulch Overlook Trail",
+   "osm_id": "ci-b15",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b15"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b15",
+   "url": "https://www.openstreetmap.org/way/ci-b15"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 2.6,
+   "manager": "Boulder County Parks and Open Space",
+   "motorcycle": false,
+   "name": "Four Mile Canyon Creek Path",
+   "osm_id": "ci-b16",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b16"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b16",
+   "url": "https://www.openstreetmap.org/way/ci-b16"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 4.1,
+   "manager": "City of Louisville",
+   "motorcycle": false,
+   "name": "Coal Creek Greenway",
+   "osm_id": "ci-b17",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b17"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b17",
+   "url": "https://www.openstreetmap.org/way/ci-b17"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 1.4,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Wonderland Lake Loop",
+   "osm_id": "ci-b18",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b18"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b18",
+   "url": "https://www.openstreetmap.org/way/ci-b18"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 1.1,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Foothills Connector Trail",
+   "osm_id": "ci-b19",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b19"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b19",
+   "url": "https://www.openstreetmap.org/way/ci-b19"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "moderate",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 1.9,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Enchanted Mesa Loop",
+   "osm_id": "ci-b20",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b20"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b20",
+   "url": "https://www.openstreetmap.org/way/ci-b20"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "moderate",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 1.7,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Anemone Hill Trail",
+   "osm_id": "ci-b21",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b21"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b21",
+   "url": "https://www.openstreetmap.org/way/ci-b21"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 2.3,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Dakota Ridge Trail",
+   "osm_id": "ci-b22",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b22"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b22",
+   "url": "https://www.openstreetmap.org/way/ci-b22"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "hard",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 8.3,
+   "manager": "Boulder County Parks and Open Space",
+   "motorcycle": false,
+   "name": "Lefthand Canyon Trail",
+   "osm_id": "ci-b23",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b23"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b23",
+   "url": "https://www.openstreetmap.org/way/ci-b23"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "moderate",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 3.8,
+   "manager": "Boulder County Parks and Open Space",
+   "motorcycle": false,
+   "name": "Sunshine Canyon Creek Trail",
+   "osm_id": "ci-b24",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b24"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b24",
+   "url": "https://www.openstreetmap.org/way/ci-b24"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 3.3,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Marshall Valley Trail",
+   "osm_id": "ci-b25",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b25"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b25",
+   "url": "https://www.openstreetmap.org/way/ci-b25"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 2.1,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Davidson Ditch Trail",
+   "osm_id": "ci-b26",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b26"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b26",
+   "url": "https://www.openstreetmap.org/way/ci-b26"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 1.8,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Skunk Creek Trail",
+   "osm_id": "ci-b27",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b27"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b27",
+   "url": "https://www.openstreetmap.org/way/ci-b27"
+  },
+  {
+   "atv": false,
+   "bike": true,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 3.6,
+   "manager": "City of Boulder Open Space and Mountain Parks",
+   "motorcycle": false,
+   "name": "Boulder Valley Ranch Loop",
+   "osm_id": "ci-b28",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-b28"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-b28",
+   "url": "https://www.openstreetmap.org/way/ci-b28"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "moderate",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 3.5,
+   "manager": "City of Steamboat Springs",
+   "motorcycle": false,
+   "name": "Spring Creek Trail",
+   "osm_id": "ci-s01",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-s01"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-s01",
+   "url": "https://www.openstreetmap.org/way/ci-s01"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "moderate",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 5.1,
+   "manager": "Bureau of Land Management",
+   "motorcycle": false,
+   "name": "Emerald Mountain Loop",
+   "osm_id": "ci-s02",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-s02"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-s02",
+   "url": "https://www.openstreetmap.org/way/ci-s02"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "easy",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 7.2,
+   "manager": "City of Steamboat Springs",
+   "motorcycle": false,
+   "name": "Yampa River Core Trail",
+   "osm_id": "ci-s03",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-s03"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-s03",
+   "url": "https://www.openstreetmap.org/way/ci-s03"
+  },
+  {
+   "atv": false,
+   "bike": false,
+   "difficulty": "hard",
+   "dogs": "leashed",
+   "hiking": true,
+   "horse": false,
+   "length_miles": 4.9,
+   "manager": "USFS Routt National Forest",
+   "motorcycle": false,
+   "name": "Fish Creek Canyon Trail",
+   "osm_id": "ci-s04",
+   "region": "Colorado",
+   "source": "OSM",
+   "source_ids": {
+    "osm_id": "ci-s04"
+   },
+   "surface": "dirt",
+   "trail_id": "osm:ci-s04",
+   "url": "https://www.openstreetmap.org/way/ci-s04"
   }
  ]
 }

@@ -8,6 +8,7 @@ import SignInPrompt from "@/components/SignInPrompt";
 import ErrorBoundary from "@/components/ErrorBoundary";
 import { useAuth } from "@/lib/auth";
 import { COPY } from "@/lib/copy";
+import { formatVersion } from "@/lib/version";
 
 const loading = () => <Skeleton className="h-48 w-full" />;
 const Overview = dynamic(() => import("@/features/admin/Overview"), { ssr: false, loading });
@@ -74,6 +75,9 @@ function Dashboard() {
   }
   return (
     <div data-testid="admin-dashboard">
+      <p data-testid="admin-build" className="mb-2 text-xs text-muted">
+        Build {formatVersion()}
+      </p>
       <div className="mb-3">
         <ExportBackup />
       </div>

@@ -21,7 +21,27 @@ async function open(page: Page, path = "/") {
   await mockExternal(page);
   await page.goto(path);
   await expect(page.getByTestId("trail-map")).toBeVisible();
+  if (path === "/") {
+    // The home draws no pins: search for something so there are markers to test. On a phone the list
+    // covers the map, so switch to the map view.
+    await expect(page.getByTestId("explore-home")).toBeVisible({ timeout: 30_000 });
+    await page.getByTestId("explore-search").fill("easy");
+    await page.getByTestId("explore-search").press("Enter");
+    await expect(page.getByTestId("results-count")).toHaveText("Trails in this area", { timeout: 30_000 });
+    if ((page.viewportSize()?.width ?? 1440) < 768) {
+      await page.getByTestId("view-map").click();
+      await expect(page.getByTestId("app-panel")).toHaveAttribute("data-snap", "peek");
+      await page.waitForTimeout(500); // the sheet slides for 300 ms
+    }
+  }
   await expect(page.locator(".leaflet-marker-icon").first()).toBeAttached({ timeout: 30_000 });
+  // Put the keyboard back at the top of the page, as on a fresh load (the search left focus on a button).
+  await page.evaluate(() => {
+    (document.activeElement as HTMLElement | null)?.blur();
+    document.body.tabIndex = -1;
+    document.body.focus();
+    document.body.removeAttribute("tabindex");
+  });
 }
 
 const isMobile = (testInfo: { project: { name: string } }) => testInfo.project.name === "mobile";
@@ -322,42 +342,113 @@ for (const width of [1440, 800]) {
 }
 
 test.describe("attribution @ci", () => {
-  test("is visible, 12px or larger, readable and credits the active layers and the data sources", async ({ page }, testInfo) => {
+  test("a compact one-line credit per base layer, 12px or larger, on an opaque card", async ({ page }, testInfo) => {
     const mobile = isMobile(testInfo);
     await open(page);
     const credit = page.getByTestId("map-attribution");
     await expect(credit).toBeVisible();
-    await expect(credit).toContainText("© OpenStreetMap contributors");
-    await expect(credit).toContainText("Trail data: COTREX, USFS, OpenStreetMap, NPS");
-    await expect(credit).not.toContainText("Waymarked");
     await expect(page.getByText(/^Map tiles:/)).toHaveCount(0);
+    // The full list is closed until asked for: the line carries the base map's own credit only.
+    await expect(page.getByTestId("map-credits-list")).toHaveCount(0);
+    await expect(credit).not.toContainText("Trail data");
+    await expect(credit).not.toContainText("Waymarked");
+
+    // Topo is the default.
+    await expect(credit).toContainText("© OpenStreetMap contributors");
+    await expect(credit).toContainText("© OpenTopoMap");
+    await chooseBase(page, mobile, "map");
+    await expect(credit).toHaveText("© OpenStreetMap contributors");
+    await chooseBase(page, mobile, "satellite");
+    await expect(credit).toHaveText("© Esri, Maxar · © OpenStreetMap contributors");
+    await toggleOverlay(page, mobile, "routes");
+    await expect(credit).not.toContainText("Waymarked"); // overlays are listed under Credits
+
+    // One line on both viewports (a 12px line is under 20px tall), fully inside the screen, never cut off.
+    const box = (await credit.boundingBox())!;
+    expect(box.height).toBeLessThanOrEqual(20);
+    const fits = await page.getByTestId("map-attribution").evaluate((el) => el.scrollWidth <= el.clientWidth + 1);
+    expect(fits).toBe(true);
+    const bb = (await page.getByTestId("map-credits-button").boundingBox())!;
+    expect(bb.x + bb.width).toBeLessThanOrEqual(page.viewportSize()!.width);
+    const style = await credit.evaluate((el) => {
+      const cs = getComputedStyle(el);
+      return { size: parseFloat(cs.fontSize), bg: getComputedStyle(el.parentElement as HTMLElement).backgroundColor };
+    });
+    expect(style.size).toBeGreaterThanOrEqual(12);
+    // Opaque card, so the contrast does not depend on the tiles (or satellite imagery) under it.
+    expect(style.bg).not.toMatch(/rgba\(.*, 0\)|transparent/);
+    const links = await credit.getByRole("link").evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
+    expect(links.some((h) => h.includes("openstreetmap.org/copyright"))).toBe(true);
+  });
+
+  test("Credits is a 44px button that opens the full list, Escape closes it and returns focus", async ({ page }, testInfo) => {
+    const mobile = isMobile(testInfo);
+    await open(page);
+    const button = page.getByTestId("map-credits-button");
+    const list = page.getByTestId("map-credits-list");
+    await expect(button).toHaveText("Credits");
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    const b = (await button.boundingBox())!;
+    expect(b.width).toBeGreaterThanOrEqual(44);
+    expect(b.height).toBeGreaterThanOrEqual(44);
 
     await chooseBase(page, mobile, "satellite");
     await toggleOverlay(page, mobile, "routes");
-    await expect(credit).toContainText("Esri");
-    await expect(credit).toContainText("Waymarked Trails");
-    await expect(credit).toContainText("Trail data: COTREX, USFS, OpenStreetMap, NPS");
+    await button.focus();
+    const before = (await button.boundingBox())!;
+    await page.keyboard.press("Enter");
+    await expect(button).toHaveAttribute("aria-expanded", "true");
+    await expect(list).toBeVisible();
+    for (const t of ["Imagery © Esri, Maxar, Earthstar Geographics", "Routes © Waymarked Trails", "Trail data: COTREX, USFS, OpenStreetMap, NPS"]) {
+      await expect(list).toContainText(t);
+    }
+    // It floats: opening it moves neither the strip nor the button.
+    expect((await button.boundingBox())!.y).toBe(before.y);
+    await page.keyboard.press("Escape");
+    await expect(list).toHaveCount(0);
+    await expect(button).toHaveAttribute("aria-expanded", "false");
+    await expect(button).toBeFocused();
+
+    // Pointer or touch toggles it too.
+    await (mobile ? button.tap() : button.click());
+    await expect(list).toBeVisible();
+    await (mobile ? button.tap() : button.click());
+    await expect(list).toHaveCount(0);
+
+    // Without Routes, the list does not name Waymarked Trails; the base layer changes its first line.
+    await toggleOverlay(page, mobile, "routes");
     await chooseBase(page, mobile, "topo");
-    await expect(credit).toContainText("OpenTopoMap");
-    await expect(credit).toContainText("OpenStreetMap contributors");
+    await button.click();
+    await expect(list).toContainText("© OpenTopoMap");
+    await expect(list).toContainText("SRTM");
+    await expect(list).not.toContainText("Waymarked");
+    await expect(list).toContainText("Trail data: COTREX, USFS, OpenStreetMap, NPS");
+    await page.mouse.click(mobile ? 200 : 900, mobile ? 300 : 300);
+    await expect(list).toHaveCount(0);
+  });
 
-    const style = await credit.evaluate((el) => {
-      const cs = getComputedStyle(el);
-      return { size: parseFloat(cs.fontSize), color: cs.color, bg: cs.backgroundColor };
-    });
-    expect(style.size).toBeGreaterThanOrEqual(12);
-    // Opaque card, so the contrast does not depend on the tiles under it.
-    expect(style.bg).not.toMatch(/rgba\(.*, 0\)|transparent/);
-
-    const links = await credit.getByRole("link").evaluateAll((as) => as.map((a) => (a as HTMLAnchorElement).href));
-    expect(links.some((h) => h.includes("openstreetmap.org/copyright"))).toBe(true);
+  test("the open list has no serious accessibility violations (light and dark, over satellite)", async ({ page }, testInfo) => {
+    const mobile = isMobile(testInfo);
+    for (const theme of ["light", "dark"]) {
+      await page.addInitScript((t) => localStorage.setItem("trailblaze_theme", t), theme);
+      await open(page);
+      await chooseBase(page, mobile, "satellite");
+      await page.getByTestId("map-credits-button").click();
+      await expect(page.getByTestId("map-credits-list")).toBeVisible();
+      const res = await new AxeBuilder({ page })
+        .include('[data-testid="map-attribution"]')
+        .include('[data-testid="map-credits-list"]')
+        .analyze();
+      expect(res.violations.filter((v) => v.impact === "serious" || v.impact === "critical"), theme).toEqual([]);
+      expect(res.violations, theme).toEqual([]);
+    }
   });
 
   test("does not overlap the controls, the panel, the sheet or the nav", async ({ page }, testInfo) => {
     const mobile = isMobile(testInfo);
     await open(page);
     await chooseBase(page, mobile, "satellite");
-    await toggleOverlay(page, mobile, "routes"); // the longest credit text
+    await toggleOverlay(page, mobile, "routes");
     const boxes = await page.evaluate(() => {
       const r = (el: Element | null) => {
         const b = el?.getBoundingClientRect();
@@ -470,6 +561,8 @@ test.describe("map accessibility @ci", () => {
         const zoom = (document.querySelector(".leaflet-control-zoom-in") as HTMLElement).getBoundingClientRect();
         const desktop = window.innerWidth >= 768;
         return {
+          box: [r.left, r.top, r.right, r.bottom].map(Math.round),
+          area: [mapBox.left, mapBox.top, mapBox.right, mapBox.bottom, panel.top].map(Math.round),
           scroll: [c.scrollLeft, c.scrollTop],
           inside:
             r.left >= (desktop ? panel.right : mapBox.left) - 1 &&
@@ -484,19 +577,22 @@ test.describe("map accessibility @ci", () => {
       if (!info) continue;
       markers += 1;
       expect(info.scroll, `marker ${markers} ${info.label}`).toEqual([0, 0]);
-      expect(info.inside, `marker ${markers} ${info.label} is visible`).toBe(true);
+      expect(info.inside, `marker ${markers} ${info.label} is visible: marker ${info.box} in map/panel ${info.area}`).toBe(true);
       expect(info.zoomOnScreen).toBe(true);
       expect(info.ring).toBe("solid");
     }
     expect(markers).toBeGreaterThanOrEqual(3);
   });
 
-  test("the count pill says the pins are hidden when Trails is off", async ({ page }, testInfo) => {
+  test("the map says the pins are hidden when Trails is off, and says nothing (no count) when they are on", async ({ page }, testInfo) => {
     await open(page);
+    await expect(page.getByTestId("map-count")).toHaveCount(0);
     await toggleOverlay(page, isMobile(testInfo), "trails");
     await expect(page.getByTestId("map-count")).toHaveText("Trail pins hidden");
+    await expect.poll(() => markerCount(page)).toBe(0);
     await toggleOverlay(page, isMobile(testInfo), "trails");
-    await expect(page.getByTestId("map-count")).toContainText("trails on map");
+    await expect(page.getByTestId("map-count")).toHaveCount(0);
+    await expect.poll(() => markerCount(page)).toBeGreaterThan(0);
   });
 
   test("the Skip to map link moves focus to the map", async ({ page }) => {
@@ -522,11 +618,12 @@ test.describe("map accessibility @ci", () => {
     await expect.poll(pos).not.toBe(before);
   });
 
-  test("Enter on a focused trail marker opens the trail", async ({ page }) => {
+  test("Enter on a focused trail marker opens its preview card", async ({ page }) => {
     await open(page);
     // Zoom to one trail so its marker is a pin, not a cluster.
-    const trails = (await (await page.request.get("/api/trails/featured")).json()).trails as Array<{ lat: number; lng: number; name: string }>;
-    const t = trails.find((x) => x.lat && x.lng) as { lat: number; lng: number };
+    const trails = (await (await page.request.get("/api/trails/featured")).json()).trails as Array<{ lat: number; lng: number; name: string; difficulty?: string }>;
+    // open() searched "easy", so the pins are the easy trails.
+    const t = trails.find((x) => x.difficulty === "easy" && x.lat > 37 && x.lat < 41 && x.lng > -109 && x.lng < -102) as { lat: number; lng: number };
     await grabMap(page);
     await page.evaluate(
       ([la, ln]) => {
@@ -546,16 +643,20 @@ test.describe("map accessibility @ci", () => {
     }
     expect(reached).toBe(true);
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("detail-panel")).toBeVisible();
-    await expect.poll(() => new URL(page.url()).searchParams.get("trail")).not.toBeNull();
+    // Enter opens the pin's preview card (its route is drawn); "View trail" on the card opens the trail.
+    await expect(page.getByTestId("pin-card")).toBeVisible();
+    await expect(page.getByTestId("detail-panel")).toHaveCount(0);
     // The selected pin keeps its name.
     await expect(page.locator('.leaflet-marker-icon[aria-label$=", selected"]')).toHaveCount(1);
+    await page.getByTestId("pin-card-view").click();
+    await expect(page.getByTestId("detail-panel")).toBeVisible();
+    await expect.poll(() => new URL(page.url()).searchParams.get("trail")).not.toBeNull();
   });
 
   test("Enter on a focused cluster zooms in", async ({ page }) => {
     await open(page);
     await grabMap(page);
-    const cluster = page.locator('.leaflet-marker-icon.custom-cluster-icon[aria-label$=" trails"]').first();
+    const cluster = page.locator('.leaflet-marker-icon.pin-cluster:not(.is-stack)[aria-label="Trails in this area"]').first();
     await expect(cluster).toBeAttached();
     const before = await mapZoom(page);
     await cluster.focus();

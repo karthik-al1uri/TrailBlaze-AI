@@ -1,8 +1,8 @@
 import { test, expect, type Page } from "./fixtures";
-import { MESA, detailTab, expectNoSeriousA11y, isMobile, openTrail } from "./helpers";
+import { MESA, detailTab, expectNoSeriousA11y, openTrail } from "./helpers";
 import { captureFeedback, mockAll } from "./mocks";
 
-// "Report a problem" and the version badge. POST /api/feedback is always answered by the test (see
+// "Report a problem" and the version in Me, About. POST /api/feedback is always answered by the test (see
 // fixtures.ts and captureFeedback): nothing here reaches the backend or the database.
 
 const MESSAGE = "The map would not zoom when I tapped a cluster.";
@@ -18,19 +18,17 @@ async function openFromMe(page: Page) {
 }
 
 test.describe("report a problem @ci", () => {
-  test("the version badge reads v<version> · <sha>: in the desktop panel footer, in Me on mobile", async ({ page }, testInfo) => {
-    await page.goto(isMobile(testInfo) ? "/?tab=me" : "/");
+  test("the version reads v<version> · <sha> in Me, About only: not in the panel footer", async ({ page }) => {
+    await page.goto("/");
+    await expect(page.getByTestId("app-panel")).toBeVisible();
+    await expect(page.getByTestId("app-version")).toHaveCount(0);
+    await page.goto("/?tab=me");
     const badge = page.getByTestId("app-version");
     await expect(badge).toHaveCount(1);
+    await badge.scrollIntoViewIfNeeded();
     await expect(badge).toBeVisible();
     await expect(badge).toHaveText(/^v\d+\.\d+\.\d+( · [0-9a-f]{7})?$/);
     expect(await badge.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))).toBeGreaterThanOrEqual(12);
-    if (!isMobile(testInfo)) {
-      // A slim footer row: it never pushes the list off the panel.
-      expect((await badge.boundingBox())?.height).toBeLessThan(24);
-      await page.getByTestId("tab-me").click();
-      await expect(page.getByTestId("app-version")).toHaveCount(1);
-    }
   });
 
   test("Me: the form validates, shows the counter and the privacy note, and sends exactly the allowed fields", async ({ page }) => {
@@ -89,8 +87,9 @@ test.describe("report a problem @ci", () => {
     const header = page.getByTestId("trail-detail").locator("header");
     for (const id of ["detail-back", "save-trail", "share-trail", "compare-trail", "detail-report-problem"]) {
       const box = await header.getByTestId(id).boundingBox();
-      expect(box?.width, id).toBeGreaterThanOrEqual(44);
-      expect(box?.height, id).toBeGreaterThanOrEqual(44);
+      // Round to 0.01 px: layout can report 43.999996 for a 44 px box.
+      expect(Math.round((box?.width ?? 0) * 100) / 100, id).toBeGreaterThanOrEqual(44);
+      expect(Math.round((box?.height ?? 0) * 100) / 100, id).toBeGreaterThanOrEqual(44);
     }
     const tops = await Promise.all(
       ["save-trail", "share-trail", "compare-trail", "detail-report-problem"].map(async (id) => (await header.getByTestId(id).boundingBox())?.y),

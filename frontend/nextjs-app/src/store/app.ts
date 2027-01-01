@@ -3,14 +3,16 @@ import { trailRef, type IsochroneResponse, type MapTrail, type TrailReference } 
 import type { ApiErrorKind } from "@/lib/copy";
 import type { SheetSnap } from "@/components/ui/Sheet";
 import { DEFAULT_MAP_LAYERS, readMapLayers, writeMapLayers, type MapBase, type MapLayers, type MapOverlay } from "@/features/map/layers";
-import type { DifficultyKey, LengthBucket, SortKey } from "@/features/explore/filters";
+import type { SortKey } from "@/features/explore/filters";
+import type { Outcome } from "@/lib/search/engine";
+import type { Bounds } from "@/lib/search/geo";
 
 export type AppTab = "explore" | "saved" | "ask" | "me";
 export const APP_TABS: AppTab[] = ["explore", "saved", "ask", "me"];
 
 /** Sheet height each tab opens at on mobile (design system section 2). */
 export const TAB_DEFAULT_SNAP: Record<AppTab, SheetSnap> = {
-  explore: "peek",
+  explore: "half",
   saved: "half",
   ask: "full",
   me: "half",
@@ -84,15 +86,6 @@ export interface DriveState {
   appliedMinutes: number;
 }
 
-export const REGION_BOUNDS: Record<string, [[number, number], [number, number]]> = {
-  "Rocky Mountains": [[40.1, -105.9], [40.7, -105.4]],
-  Boulder: [[39.9, -105.4], [40.1, -105.0]],
-  "Denver Foothills": [[39.6, -105.3], [39.9, -104.9]],
-  "Colorado Springs": [[38.7, -105.0], [39.0, -104.6]],
-  Aspen: [[39.0, -107.0], [39.3, -106.6]],
-  Telluride: [[37.8, -108.0], [38.0, -107.6]],
-  "Steamboat Springs": [[40.4, -107.0], [40.6, -106.6]],
-};
 export const COLORADO_BOUNDS: [[number, number], [number, number]] = [[37.0, -109.1], [41.0, -102.0]];
 
 /** Replace an old favorite id with its current one and persist (Stage 2.6 alias rewrite). */
@@ -124,9 +117,28 @@ interface AppState {
   trails: MapTrail[];
   trailsLoad: TrailsLoad;
   retryTrails: (() => void) | null;
-  /** trailRefs of the trails in a clicked map cluster ("In this area"). */
-  area: string[] | null;
-  mapBounds: [[number, number], [number, number]] | null;
+
+  // --- search ---
+  /** The text in the Explore search box (what the user typed or a chip filled in). */
+  exploreText: string;
+  /** What the last search found. Null means the Explore home. */
+  outcome: Outcome | null;
+  /** A search is running (place table, location or trail list not ready yet). */
+  searching: boolean;
+  /** Trails offered next to the result (Suggested nearby, or popular trails after no match). */
+  suggestions: { state: "idle" | "loading" | "ready"; trails: MapTrail[] };
+  /** "Show suggestions on map" was tapped for the current result. */
+  suggestionsOnMap: boolean;
+  /** The trail whose pin card is open (its route is drawn); the trail detail is `selectedTrail`. */
+  pinTrail: MapTrail | null;
+  /** trailRef of the row or pin the pointer is over. */
+  hoveredRef: string | null;
+  /** The map should fit these bounds (the nonce makes a repeat of the same box count). */
+  fly: { bounds: Bounds; nonce: number } | null;
+  /** The area the map shows now. */
+  viewBounds: Bounds | null;
+  /** The user moved the map since the last search: show "Search this area". */
+  mapMoved: boolean;
   /** Bumped by the Route tab's "Show on map"; the map refits the drawn route when it changes. */
   routeFitNonce: number;
   /** Base map and overlay switches (persisted in localStorage). */
@@ -134,11 +146,8 @@ interface AppState {
   /** The stored selection has been read; the map mounts after this so it never flashes the default. */
   mapLayersReady: boolean;
 
-  difficulties: DifficultyKey[];
-  lengths: LengthBucket[];
   sort: SortKey;
-  /** Debounced search text (the input debounces 200 ms before writing it). */
-  search: string;
+  /** Kept for the Ask AI itinerary builder's default region; Explore no longer sets it. */
   region: string | null;
 
   favorites: string[];
@@ -171,21 +180,21 @@ interface AppState {
 
   setTrails: (trails: MapTrail[]) => void;
   setTrailsLoad: (load: TrailsLoad, retry?: (() => void) | null) => void;
-  setMapBounds: (b: [[number, number], [number, number]] | null) => void;
+  setExploreText: (text: string) => void;
+  setSearching: (searching: boolean) => void;
+  /** Show a search result: sets the outcome, flies the map, opens the pin card for a specific trail. */
+  setOutcome: (outcome: Outcome | null, text?: string) => void;
+  setSuggestions: (s: AppState["suggestions"]) => void;
+  setSuggestionsOnMap: (on: boolean) => void;
+  setPinTrail: (trail: MapTrail | null) => void;
+  setHovered: (ref: string | null) => void;
+  flyTo: (bounds: Bounds) => void;
+  setView: (bounds: Bounds, byUser: boolean) => void;
   requestRouteFit: () => void;
   loadMapLayers: () => void;
   setMapBase: (base: MapBase) => void;
   toggleMapOverlay: (overlay: MapOverlay) => void;
-  /** Filter Explore to the trails of a map cluster and show them. */
-  openArea: (trails: MapTrail[]) => void;
-  clearArea: () => void;
-
-  toggleDifficulty: (d: DifficultyKey) => void;
-  toggleLength: (l: LengthBucket) => void;
   setSort: (s: SortKey) => void;
-  setSearch: (s: string) => void;
-  setRegion: (r: string | null) => void;
-  clearFilters: () => void;
 
   setFavorites: (list: string[]) => void;
   loadFavorites: () => void;
@@ -235,16 +244,22 @@ export const useAppStore = create<AppState>()((set, get) => ({
   trails: [],
   trailsLoad: { state: "loading" },
   retryTrails: null,
-  area: null,
-  mapBounds: null,
+
+  exploreText: "",
+  outcome: null,
+  searching: false,
+  suggestions: { state: "idle", trails: [] },
+  suggestionsOnMap: false,
+  pinTrail: null,
+  hoveredRef: null,
+  fly: null,
+  viewBounds: null,
+  mapMoved: false,
   routeFitNonce: 0,
   mapLayers: DEFAULT_MAP_LAYERS,
   mapLayersReady: false,
 
-  difficulties: [],
-  lengths: [],
   sort: "score",
-  search: "",
   region: null,
 
   favorites: [],
@@ -298,7 +313,37 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setTrails: (trails) => set({ trails }),
   setTrailsLoad: (load, retry) =>
     set((s) => ({ trailsLoad: load, retryTrails: retry === undefined ? s.retryTrails : retry })),
-  setMapBounds: (mapBounds) => set({ mapBounds }),
+  setExploreText: (exploreText) => set({ exploreText }),
+  setSearching: (searching) => set({ searching }),
+  setOutcome: (outcome, text) =>
+    set((s) => {
+      const trail = outcome?.kind === "trail" ? outcome.trail : null;
+      const fly = outcome?.kind === "list" && outcome.focus.type === "bounds" ? outcome.focus.bounds : null;
+      return {
+        outcome,
+        exploreText: text ?? s.exploreText,
+        searching: false,
+        suggestions: { state: "idle", trails: [] },
+        suggestionsOnMap: false,
+        pinTrail: trail,
+        hoveredRef: null,
+        mapMoved: false,
+        // No area to show (a trail, or filters over the current view): clear it, so a later sheet move
+        // cannot re-fly the map to an earlier search's area while the list describes another.
+        fly: fly ? { bounds: fly, nonce: s.fly ? s.fly.nonce + 1 : 1 } : null,
+        selectedTrail: null,
+        highlightedTrails: [],
+        weatherContext: undefined,
+        // A list result opens full (the Map / List toggle lowers it); one trail shows the map and its card at half.
+        sheetSnap: !outcome || outcome.kind === "trail" ? "half" : s.sheetSnap === "peek" ? "peek" : "full",
+      };
+    }),
+  setSuggestions: (suggestions) => set({ suggestions }),
+  setSuggestionsOnMap: (suggestionsOnMap) => set({ suggestionsOnMap }),
+  setPinTrail: (pinTrail) => set({ pinTrail }),
+  setHovered: (hoveredRef) => set((s) => (s.hoveredRef === hoveredRef ? s : { hoveredRef })),
+  flyTo: (bounds) => set((s) => ({ fly: { bounds, nonce: (s.fly?.nonce ?? 0) + 1 }, mapMoved: false })),
+  setView: (viewBounds, byUser) => set((s) => ({ viewBounds, mapMoved: byUser ? true : s.mapMoved })),
   loadMapLayers: () => set({ mapLayers: readMapLayers(), mapLayersReady: true }),
   setMapBase: (base) => {
     const next = { ...get().mapLayers, base };
@@ -312,35 +357,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
     set({ mapLayers: next });
   },
   requestRouteFit: () => set((s) => ({ routeFitNonce: s.routeFitNonce + 1 })),
-  openArea: (trails) =>
-    set({
-      area: trails.map(trailRef),
-      selectedTrail: null,
-      detailPending: null,
-      activeTab: "explore",
-      sheetSnap: "half",
-    }),
-  clearArea: () => set({ area: null }),
-
-  toggleDifficulty: (d) =>
-    set((s) => ({ difficulties: s.difficulties.includes(d) ? s.difficulties.filter((x) => x !== d) : [...s.difficulties, d] })),
-  toggleLength: (l) =>
-    set((s) => ({ lengths: s.lengths.includes(l) ? s.lengths.filter((x) => x !== l) : [...s.lengths, l] })),
   setSort: (sort) => set({ sort }),
-  setSearch: (search) => set({ search }),
-  setRegion: (region) => set({ region }),
-  /** Reset every filter that can leave the list empty (not the sort order). */
-  clearFilters: () => {
-    set((s) => ({
-      difficulties: [],
-      lengths: [],
-      search: "",
-      region: null,
-      area: null,
-      drive: { ...INITIAL_DRIVE, minutes: s.drive.minutes },
-    }));
-    if (get().fitnessFilterOn) get().updateFitness({ _filterOn: false });
-  },
 
   setFavorites: (favorites) => set({ favorites }),
   loadFavorites: () => {
@@ -393,7 +410,7 @@ export const useAppStore = create<AppState>()((set, get) => ({
   setChatLoading: (chatLoading, chatWaking = false) => set({ chatLoading, chatWaking }),
   setChatNotice: (chatNotice) => set({ chatNotice }),
   setHighlighted: (highlightedTrails, weatherContext) =>
-    set({ highlightedTrails, weatherContext, selectedTrail: null, area: null }),
+    set({ highlightedTrails, weatherContext, selectedTrail: null }),
 
   toggleCompare: (trail) => {
     const ref = trailRef(trail);

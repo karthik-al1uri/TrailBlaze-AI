@@ -16,6 +16,7 @@ import { COPY } from "@/lib/copy";
 import { useAppStore } from "@/store/app";
 import { estimateHikingTime, formatDay } from "./format";
 import RouteThumbnail from "./RouteThumbnail";
+import { displayManager } from "@/lib/manager";
 import { Section } from "./Section";
 import { useSessionApi } from "./sessionCache";
 import { useNarrative, usePhotos, useWeather } from "./useOverviewData";
@@ -356,9 +357,10 @@ export default function OverviewTab({ trail, recordLoading }: { trail: MapTrail;
   const hasGain = typeof trail.elevation_gain_ft === "number" && trail.elevation_gain_ft > 0;
   const rated = typeof trail.avg_rating === "number" && trail.avg_rating > 0;
   const enabled = !recordLoading;
+  const manager = displayManager(trail.manager);
 
   return (
-    <div className="space-y-4 p-4">
+    <div className="space-y-4 px-4 pb-2 pt-4">
       <RouteThumbnail trail={trail} />
 
       <dl className="grid grid-cols-2 gap-2" aria-label="Key stats">
@@ -367,7 +369,7 @@ export default function OverviewTab({ trail, recordLoading }: { trail: MapTrail;
         {est && <Stat icon={Clock} label="Estimated time" value={est} hint={hasLength ? "from listed length" : undefined} />}
         {trail.surface && <Stat icon={Footprints} label="Surface" value={trail.surface} cap />}
         {trail.dogs && <Stat icon={Dog} label="Dogs" value={trail.dogs} cap />}
-        {trail.manager && <Stat icon={Mountain} label="Managed by" value={trail.manager} />}
+        {manager && <Stat icon={Mountain} label="Managed by" value={manager} />}
       </dl>
 
       {(rated || typeof trail.trailblaze_score === "number") && (
