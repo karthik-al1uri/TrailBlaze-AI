@@ -261,8 +261,16 @@ test.describe("no counts on the user side @ci", () => {
       await searchAndWait(page, q);
       expect(await screenText(page), q).not.toMatch(COUNT_TEXT);
       // Cluster icons and pins carry no numbers either (a pill's length like "3.2 mi" is the one number allowed).
-      const shown = await page.locator(".leaflet-marker-icon.pin-cluster, .leaflet-marker-icon.pin-dot").evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText));
-      for (const t of shown) expect(t, q).not.toMatch(/\d/);
+      // Poll: a dot that is being upgraded to a length pill can briefly carry the pill's text mid-transition.
+      await expect
+        .poll(
+          () =>
+            page
+              .locator(".leaflet-marker-icon.pin-cluster, .leaflet-marker-icon.pin-dot")
+              .evaluateAll((els) => els.map((e) => (e as HTMLElement).innerText).filter((t) => /\d/.test(t))),
+          { message: q },
+        )
+        .toEqual([]);
       const labels = await page.locator(".leaflet-marker-icon.pin-cluster").evaluateAll((els) => els.map((e) => e.getAttribute("aria-label") ?? ""));
       for (const t of labels) expect(t, q).not.toMatch(/\d/);
     }
