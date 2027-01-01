@@ -65,8 +65,9 @@ def test_events_in_order_and_final_result(monkeypatch):
     assert kinds[0] == "status" and kinds[-1] == "final" and kinds.count("delta") == 3
     result = events[-1]["result"]
     assert result["answer"] == "Try Mesa Trail." and result["route"] == "trail"
-    assert result["route_method"] == "rule" and result["llm_usage"] == [
-        {"input_tokens": 5, "output_tokens": 3, "estimated": False}]
+    assert result["route_method"] == "rule" and [
+        {k: v for k, v in c.items() if k != "model"} for c in result["llm_usage"]] == [
+        {"input_tokens": 5, "output_tokens": 3, "estimated": False}]  # each call also names its model
     t = result["timings"]
     assert {"routing", "geocode", "synthesis_first", "synthesis", "total"} <= set(t)
     assert t["synthesis_first"] <= t["synthesis"] <= t["total"]

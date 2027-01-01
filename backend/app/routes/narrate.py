@@ -13,8 +13,8 @@ from fastapi import APIRouter, Depends, Request
 from pydantic import BaseModel
 from dotenv import load_dotenv
 
-from ai.llm_config import (api_key as chat_api_key, chat_completions_url, chat_model,
-                           client_kwargs, completion_params)
+from ai.llm_config import (acall_with_fallback, api_key as chat_api_key, chat_completions_url,
+                           chat_model, completion_params)
 from backend.app.database import get_db
 from backend.app.services import ai_service
 from backend.app.services.auth import optional_user
@@ -90,19 +90,18 @@ async def narrate_trail(req: NarrateRequest, request: Request,
 
     # Try openai SDK first (more reliable), fall back to httpx
     try:
-        from openai import AsyncOpenAI
-        client = AsyncOpenAI(**client_kwargs())
-        completion = await client.chat.completions.create(
-            messages=[{"role": "user", "content": prompt}],
-            **completion_params(max_tokens=120, temperature=0.4),
-        )
+        import openai  # noqa: F401  (ImportError falls through to httpx)
+        completion, used_model, reason = await acall_with_fallback(
+            lambda t: t.client().chat.completions.create(
+                messages=[{"role": "user", "content": prompt}],
+                **t.params(max_tokens=120, temperature=0.4)))
         narrative = completion.choices[0].message.content.strip()
         u = getattr(completion, "usage", None)
         tin, tout, est = usage_from_openai(
             {"prompt_tokens": getattr(u, "prompt_tokens", None),
              "completion_tokens": getattr(u, "completion_tokens", None)}
             if u is not None else None, prompt, narrative)
-        await log_usage(uid, "narrate", model, tin, tout, est)
+        await log_usage(uid, "narrate", used_model, tin, tout, est, fallback_reason=reason)
         return NarrateResponse(narrative=narrative)
     except ImportError:
         pass  # openai SDK not installed, try httpx

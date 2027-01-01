@@ -74,6 +74,13 @@ async def overview(days: int = Query(14, ge=1, le=90)):
             "input_tokens": r.get("input_tokens", 0),
             "output_tokens": r.get("output_tokens", 0),
             "cost_usd": round(r.get("cost_usd", 0.0), 6)})
+    # Calls today per answering model (model name and a count only).
+    models_today = await db.ai_usage.aggregate([
+        {"$match": {"day": _day(0), "model": {"$ne": None}}},
+        {"$group": {"_id": "$model", "calls": {"$sum": 1},
+                    "fallbacks": {"$sum": {"$cond": [{"$ifNull": ["$fallback_reason", False]}, 1, 0]}}}},
+        {"$sort": {"calls": -1}},
+    ]).to_list(None)
     week_ago = datetime.now(timezone.utc) - timedelta(days=7)
     up = await db.ai_feedback.count_documents({"rating": "up"})
     down = await db.ai_feedback.count_documents({"rating": "down"})
@@ -83,6 +90,8 @@ async def overview(days: int = Query(14, ge=1, le=90)):
         "users_ai_enabled": await db.users.count_documents({"ai_enabled": True}),
         "active_users_7d": await db.users.count_documents({"last_seen_at": {"$gte": week_ago}}),
         "ai_by_day": ai_by_day,
+        "ai_models_today": [{"model": r["_id"], "calls": r["calls"], "fallbacks": r["fallbacks"]}
+                            for r in models_today],
         "ai_cost_total_usd": round(sum(r["cost_usd"] for r in ai_by_day), 6),
         "thumbs": {"up": up, "down": down,
                    "up_rate": round(up / (up + down), 3) if up + down else 0},
@@ -139,12 +148,27 @@ async def questions(days: int = Query(30, ge=1, le=365), limit: int = Query(20, 
     down = await db.ai_feedback.find(
         {"rating": "down", "created_at": {"$gte": since}}
     ).sort("created_at", -1).limit(limit).to_list(limit)
+    # The latest answered questions with the model that answered (model name only).
+    recent = []
+    async for a in db.chat_history.find(
+            {"role": "assistant", "model": {"$exists": True}, "timestamp": {"$gte": since}},
+            {"session_id": 1, "timestamp": 1, "model": 1, "fallback_reason": 1}
+    ).sort("timestamp", -1).limit(limit):
+        prev = await db.chat_history.find_one(
+            {"session_id": a["session_id"], "role": "user", "timestamp": {"$lte": a["timestamp"]}},
+            {"content": 1}, sort=[("timestamp", -1)])
+        recent.append({
+            "question": _WS.sub(" ", ((prev or {}).get("content") or "").strip())[:300],
+            "model": a.get("model"), "fallback_reason": a.get("fallback_reason"),
+            "created_at": _iso(a.get("timestamp"))})
     return {
         "top": [{"question": q, "count": c} for q, c in counter.most_common(limit)],
+        "recent": recent,
         "thumbs_down": [{
             "question": d.get("question", ""),
             "answer_snippet": d.get("answer_snippet", ""),
             "reason": d.get("reason"), "comment": d.get("comment"),
+            "model": d.get("model"),
             "created_at": _iso(d.get("created_at"))} for d in down],
     }
 

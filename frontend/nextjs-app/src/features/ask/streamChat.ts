@@ -3,11 +3,13 @@ import { FORBIDDEN_COPY } from "@/lib/copy";
 import { getIdToken } from "@/lib/auth";
 import type { ChatResponse } from "@/lib/api";
 import type { AppContextPayload } from "@/features/ask/appContext";
+import { chatAccept } from "@/features/ask/streamFlag";
 
 /**
  * POST /api/chat with `Accept: text/event-stream` (same-origin, through the Next rewrite proxy): the
  * answer as server-sent events. A server that answers plain JSON (an older backend, a test mock) is
- * handled too: the whole answer arrives at once.
+ * handled too: the whole answer arrives at once. With NEXT_PUBLIC_CHAT_STREAM=0 the request asks for
+ * plain JSON instead (same path, same handling of the JSON answer and of every failure).
  */
 const ENDPOINT = "/api/chat";
 const TOTAL_TIMEOUT_MS = 90000;
@@ -101,7 +103,7 @@ export async function streamChat(
   const post = (bearer: string) =>
     fetch(ENDPOINT, {
       method: "POST",
-      headers: { "Content-Type": "application/json", Accept: "text/event-stream", Authorization: `Bearer ${bearer}` },
+      headers: { "Content-Type": "application/json", Accept: chatAccept(), Authorization: `Bearer ${bearer}` },
       body: JSON.stringify({ query, session_id: sessionId, language, app_context: appContext }),
       signal: controller.signal,
     });

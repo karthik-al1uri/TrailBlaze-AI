@@ -64,6 +64,7 @@ def stream_pipeline(faiss_index, query: str, chat_history: Optional[List[Dict[st
     agents.usage_sink.set(sink)
     state = _initial_state(query, chat_history or [], language, app_context)
     first_token = False
+    llm = None
 
     progress = progress if progress is not None else {}
     progress.update(llm_calls=0, llm_output=False)
@@ -132,7 +133,7 @@ def stream_pipeline(faiss_index, query: str, chat_history: Optional[List[Dict[st
         tm.add("synthesis", time.perf_counter() - t_synth)
         if usage is not None or parts:
             agents._record_usage(messages, SimpleNamespace(
-                usage_metadata=usage, content="".join(parts)))
+                usage_metadata=usage, content="".join(parts)), llm)
         answer = "".join(parts).strip()
         if not answer:
             raise RuntimeError("empty answer")
@@ -150,4 +151,5 @@ def stream_pipeline(faiss_index, query: str, chat_history: Optional[List[Dict[st
         exc.llm_usage = list(sink)  # type: ignore[attr-defined]
         exc.llm_output = bool(progress.get("llm_output")) or first_token  # type: ignore[attr-defined]
         exc.timings = tm.as_dict()  # type: ignore[attr-defined]
+        exc.llm_model = agents.answering_model(llm) if llm is not None else None  # type: ignore[attr-defined]
         raise

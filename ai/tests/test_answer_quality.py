@@ -461,4 +461,5 @@ def test_token_usage_is_not_summed_when_a_provider_repeats_the_running_total():
 
     res = final(run("Easy hikes near Boulder", model=Cumulative()))
     # last chunk: 100 in; output 6, but the total says 120 more were produced (hidden reasoning)
-    assert res["llm_usage"] == [{"input_tokens": 100, "output_tokens": 120, "estimated": False}]
+    assert [{k: v for k, v in c.items() if k != "model"} for c in res["llm_usage"]] == [
+        {"input_tokens": 100, "output_tokens": 120, "estimated": False}]  # each call also names its model

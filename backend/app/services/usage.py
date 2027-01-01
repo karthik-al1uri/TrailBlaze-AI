@@ -44,21 +44,31 @@ async def log_usage(uid: Optional[str], route: str, model: str,
                     input_tokens: int, output_tokens: int,
                     estimated: bool = False, timings: Optional[dict] = None,
                     outcome: Optional[str] = None, route_label: Optional[str] = None,
-                    cached: bool = False) -> None:
+                    cached: bool = False, fallback_reason: Optional[str] = None,
+                    calls: Optional[list] = None) -> None:
     """Write one ai_usage doc; never raises.
 
     `timings` (step name to milliseconds), `outcome` (ok, error, cancelled), the route
     label and `cached` are numbers and labels only: never a prompt or an answer.
+    `model` is the model that answered; `fallback_reason` (429, error, timeout) is set when
+    the fallback model answered. `calls` (each with its own model and token counts) prices
+    a request whose calls ran on different models; the cost is the sum.
     """
     try:
         now = datetime.now(timezone.utc)
         cost, known = cost_usd(model, input_tokens, output_tokens)
+        if calls and any(c.get("model") for c in calls):
+            priced = [cost_usd(c.get("model") or model, c["input_tokens"], c["output_tokens"])
+                      for c in calls]
+            cost, known = round(sum(p[0] for p in priced), 8), all(p[1] for p in priced)
         doc = {
             "day": f"{now:%Y-%m-%d}", "created_at": now, "uid": uid,
             "route": route, "model": model,
             "input_tokens": input_tokens, "output_tokens": output_tokens,
             "estimated": bool(estimated or not known), "cost_usd": cost,
         }
+        if fallback_reason:
+            doc["fallback_reason"] = fallback_reason
         if timings:
             doc["timings"] = {k: float(v) for k, v in timings.items()}
             doc["outcome"] = outcome or "ok"

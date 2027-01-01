@@ -11,7 +11,7 @@ from typing import Dict, Any, List, Optional
 
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
-from ai.llm_config import get_chat_llm, strip_thought
+from ai.llm_config import answering_model, get_chat_llm_with_fallback, strip_thought
 from ai.langgraph import context as ctx
 from ai.langgraph.postcheck import check_answer
 from ai.langgraph.prompt import build_synth_messages, format_context_compact
@@ -25,11 +25,25 @@ usage_sink: ContextVar[Optional[List[Dict[str, Any]]]] = ContextVar(
     "usage_sink", default=None)
 
 
-def _record_usage(messages: list, response) -> None:
-    """Append this call's token counts to the active sink (chars/4 if unknown)."""
+def _record_usage(messages: list, response, llm=None) -> None:
+    """Append this call's token counts to the active sink (chars/4 if unknown).
+
+    `llm` is the model object that answered: the entry records its model name and, when the
+    fallback answered, why.
+    """
     sink = usage_sink.get()
     if sink is None:
         return
+    model, reason = answering_model(llm)
+    n = len(sink)
+    _append_usage(sink, messages, response)
+    if len(sink) > n:
+        sink[-1]["model"] = model
+        if reason:
+            sink[-1]["fallback_reason"] = reason
+
+
+def _append_usage(sink: list, messages: list, response) -> None:
     meta = getattr(response, "usage_metadata", None) or {}
     if meta.get("input_tokens") is not None:
         tin = int(meta.get("input_tokens") or 0)
@@ -46,8 +60,8 @@ def _record_usage(messages: list, response) -> None:
 
 
 def _get_llm():
-    """Return the chat model from ai.llm_config (token usage is reported while streaming)."""
-    return get_chat_llm()
+    """The chat model from ai.llm_config, with the fallback chain when one is configured."""
+    return get_chat_llm_with_fallback()
 
 
 # ---------------------------------------------------------------------------
@@ -84,7 +98,7 @@ def llm_route(query: str, chat_history: Optional[list]) -> Dict[str, Any]:
         HumanMessage(content=f"{history_context}Current query: {query}"),
     ]
     response = llm.invoke(messages)
-    _record_usage(messages, response)
+    _record_usage(messages, response, llm)
     route = strip_thought(response.content).strip().lower()
 
     if route not in ("trail", "weather", "both"):
@@ -419,5 +433,5 @@ def synthesizer_agent(state: TrailBlazeState) -> Dict[str, Any]:
     messages = synth_messages(state)
     with timed("synthesis"):
         response = llm.invoke(messages)
-    _record_usage(messages, response)
+    _record_usage(messages, response, llm)
     return finalize_answer(state, response.content)

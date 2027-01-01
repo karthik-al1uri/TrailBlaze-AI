@@ -74,6 +74,17 @@ async def _begin(body: ChatRequest, request: Request, user: dict):
     return session_id, chat_history
 
 
+def _answer_model(calls: list, fallback_model: str = None) -> tuple:
+    """(model that answered, fallback reason or None) from the finished model calls.
+
+    The answer is written by the last call; a fallback in any call is reported.
+    """
+    model = next((c["model"] for c in reversed(calls) if c.get("model")), None) \
+        or fallback_model or chat_model()
+    reason = next((c["fallback_reason"] for c in calls if c.get("fallback_reason")), None)
+    return model, reason
+
+
 async def _complete(result: dict, session_id: str, user: dict) -> ChatResponse:
     """Save the finished answer, log usage and timings, build the response."""
     trail_refs = ai_service.extract_trail_references(result)
@@ -82,17 +93,23 @@ async def _complete(result: dict, session_id: str, user: dict) -> ChatResponse:
     route = result.get("route", "trail")
     # Only the checked answer is ever saved, with the trails it names (id and name, in order).
     shown = [{"trail_id": r.get("trail_id") or "", "name": r["name"]} for r in trail_refs]
-    message_id = await save_message(
-        session_id, "assistant", answer, {"trails": shown} if shown else None)
     calls = result.get("llm_usage") or []
     cached = bool(result.get("cached"))
+    model, reason = _answer_model(calls)
+    extra = {"model": model}
+    if shown:
+        extra["trails"] = shown
+    if reason:
+        extra["fallback_reason"] = reason
+    message_id = await save_message(session_id, "assistant", answer, extra)
     await log_usage(
         user["uid"], "chat",
-        chat_model(),
+        model,
         sum(c["input_tokens"] for c in calls),
         sum(c["output_tokens"] for c in calls),
         estimated=any(c["estimated"] for c in calls) or (not calls and not cached),
-        timings=result.get("timings"), outcome="ok", route_label=route, cached=cached)
+        timings=result.get("timings"), outcome="ok", route_label=route, cached=cached,
+        fallback_reason=reason, calls=calls)
     return ChatResponse(
         answer=answer,
         route=route,
@@ -115,11 +132,17 @@ async def _settle_failure(request: Request, user: dict, exc: BaseException,
     usage = getattr(exc, "llm_usage", None) or []
     spent = bool(usage) or bool(getattr(exc, "llm_output", False))
     if spent:
+        llm_model = getattr(exc, "llm_model", None)  # (name, reason) of the answer model, if known
+        calls = list(usage)
+        if llm_model:  # the broken answer call is not in `usage`: name its model for the log
+            calls.append({"model": llm_model[0], "fallback_reason": llm_model[1],
+                          "input_tokens": 0, "output_tokens": 0})
+        model, reason = _answer_model(calls)
         await log_usage(
-            user["uid"], "chat", chat_model(),
+            user["uid"], "chat", model,
             sum(c["input_tokens"] for c in usage), sum(c["output_tokens"] for c in usage),
             estimated=True, timings=getattr(exc, "timings", None) or {"total": 0.0},
-            outcome=outcome)
+            outcome=outcome, fallback_reason=reason, calls=calls)
     else:
         await refund_quota(request)
     return not spent
@@ -279,6 +302,7 @@ async def chat_feedback(body: ChatFeedback, user: dict = Depends(require_user)):
             "message_id": body.message_id, "rating": body.rating,
             "reason": reason, "comment": body.comment or None,
             "question": (previous or {}).get("content", "")[:500],
+            "model": message.get("model"),
             "answer_snippet": message.get("content", "")[:300],
             "updated_at": now},
          "$setOnInsert": {"created_at": now}},
