@@ -205,6 +205,21 @@ def _fake_requests_get(url, *args, **kwargs):
 
 
 @pytest.fixture(autouse=True)
+def _steady_minute_window(monkeypatch):
+    """Pin the per-minute rate-limit clock to the middle of a minute.
+
+    The limiter uses a fixed 60 s window; a test that sends N requests and expects the
+    (N+1)th to be 429 flaked when the requests straddled a minute boundary (CI, Jan 1).
+    Tests that need their own clock (test_rate_limit.py) monkeypatch `_now` again.
+    """
+    from backend.app.services import rate_limit as rl
+
+    fixed = 1_700_000_000.0 - (1_700_000_000 % 60) + 30  # 30 s into a minute
+    monkeypatch.setattr(rl, "_now", lambda: fixed)
+    rl.reset_state()
+
+
+@pytest.fixture(autouse=True)
 def _offline(request, monkeypatch):
     """Fake OpenAI and public APIs unless the test is marked `live`."""
     from backend.app.services import ai_service

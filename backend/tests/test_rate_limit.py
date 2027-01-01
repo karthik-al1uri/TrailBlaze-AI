@@ -265,3 +265,11 @@ async def test_rejection_logged_as_warning(client, monkeypatch, caplog):
     msg = rec[0].getMessage()
     assert "limit=minute group=assistant" in msg and "via=x-real-ip" in msg
     assert "4.4.4.4" not in msg
+
+
+def test_minute_window_is_pinned_for_tests():
+    """Guard for the conftest fixture: the limiter clock does not move during a test."""
+    import backend.app.services.rate_limit as rl
+
+    assert rl._now() == rl._now()
+    assert int(rl._now()) % 60 == 30
