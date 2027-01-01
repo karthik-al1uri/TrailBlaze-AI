@@ -55,9 +55,9 @@ async def health_check():
 
 def _model_config() -> dict:
     """Which model settings are present. Names and booleans only, never values."""
+    # The chat model has a code default (ai/llm_config.py), so it is not a required setting here.
     return {
         "OPENAI_API_KEY": bool(settings.OPENAI_API_KEY),
-        "OPENAI_CHAT_MODEL": bool(settings.OPENAI_CHAT_MODEL),
         "OPENAI_EMBEDDING_MODEL": bool(settings.OPENAI_EMBEDDING_MODEL),
     }
 

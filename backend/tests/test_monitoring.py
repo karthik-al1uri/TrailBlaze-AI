@@ -294,9 +294,19 @@ async def test_deep_health_ok_without_embedding_call(client, monkeypatch):
     c = body["checks"]
     assert c["database"]["ok"] and c["index"]["ok"] and c["search"]["ok"]
     assert c["index"]["vectors"] > 0 and c["search"]["embedding_call"] is False
-    assert c["model_config"]["present"] == {"OPENAI_API_KEY": True, "OPENAI_CHAT_MODEL": True,
-                                            "OPENAI_EMBEDDING_MODEL": True}
+    assert c["model_config"]["present"] == {"OPENAI_API_KEY": True, "OPENAI_EMBEDDING_MODEL": True}
     assert "sk-present" not in r.text
+
+
+@pytest.mark.asyncio
+async def test_deep_health_does_not_require_a_chat_model_setting(client, monkeypatch):
+    """The chat model has a code default; an empty OPENAI_CHAT_MODEL must not make deep health fail."""
+    await ai_service.initialize_ai()
+    monkeypatch.setattr(settings, "OPENAI_API_KEY", "sk-present")
+    monkeypatch.setattr(settings, "OPENAI_CHAT_MODEL", "")
+    r = await client.get("/api/health/deep")
+    assert r.status_code == 200, r.text
+    assert r.json()["checks"]["model_config"]["ok"] is True
 
 
 @pytest.mark.asyncio
