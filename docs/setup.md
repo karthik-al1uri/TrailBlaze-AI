@@ -162,7 +162,7 @@ Open http://localhost:3000. API docs (Swagger) are at http://localhost:8000/docs
 | Check | Command | Expected |
 |---|---|---|
 | Backend health | `curl http://localhost:8000/health` | HTTP 200 and `{"status":"healthy","app":"TrailBlaze AI","version":"0.1.0","mongo":"ok","index":{"loaded":true,"vectors":5714,"state":"ready"},"graph":true}`. `"status":"starting"` (still 200) while the AI stack loads; HTTP 503 `"degraded"` when MongoDB is down or the AI failed to start. |
-| Frontend | open http://localhost:3000 | map with trail pins and the Explore panel |
+| Frontend | open http://localhost:3000 | the Explore home (search box, quick chips, region cards, Featured trails) beside the Colorado map |
 | Trail search | `curl "http://localhost:8000/api/trails/search/Bear?page_size=3"` | JSON with trails |
 | Chat | open Ask AI and ask a question | an answer with trail chips; if the AI is down you get "The assistant is unavailable right now" with Retry (HTTP 503), never a made-up answer |
 | API docs | open http://localhost:8000/docs | interactive OpenAPI page |

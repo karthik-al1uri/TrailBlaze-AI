@@ -183,7 +183,7 @@ function keepFocusVisible(m: L.Map, icon: HTMLElement) {
   const pad = 8;
   const minX = mapEl.left + left + pad;
   const maxX = mapEl.right - 64; // zoom and layer controls on the right
-  const minY = mapEl.top + 64; // layer bar / Layers button on top
+  const minY = mapEl.top + (window.innerWidth < 768 ? 80 : 64); // credit strip, layer bar / Layers button on top
   const maxY = mapEl.bottom - bottom - 64; // count pill and attribution
   let dx = 0;
   let dy = 0;
@@ -199,12 +199,12 @@ function keepFocusVisible(m: L.Map, icon: HTMLElement) {
 
 function fitClearOfPanel(m: L.Map, bounds: L.LatLngBounds, pieces: L.LatLngBounds[] = []) {
   const { left, bottom } = panelInsets(m);
-  // On a phone the attribution and layers button sit across the top of the map: leave room for them.
+  // On a phone the credit strip and the layers button sit across the top of the map: leave room for them.
   const phone = window.innerWidth < 768;
-  const top = phone ? 64 : 48;
+  const top = phone ? 80 : 48; // the credit strip and the Layers button (moved down under it) fill the top 80px; the route is centred in what is left, so it still clears the button
   const tl: [number, number] = [left + 32, top];
-  // The card clearance in panelInsets already has a 16 px margin; on a phone every pixel counts.
-  const br: [number, number] = [32, bottom + (phone ? 16 : 32)];
+  // The card clearance in panelInsets already has a 16 px margin; on a phone every pixel counts (the credit strip took 32 px at the top).
+  const br: [number, number] = [32, bottom + (phone ? 4 : 32)];
   // A trail made of pieces far apart (the Mesa Trail has two) fits only at a low zoom, where every
   // piece is a speck. When even the biggest piece would be under half of MIN_ROUTE_PX on screen, frame
   // that piece instead of the whole trail.
@@ -850,11 +850,12 @@ export default function TrailMap({
         className="w-full flex-1 isolate"
       />
       {controlsHost && createPortal(<MapControls />, controlsHost)}
-      {/* Mobile: top-left, clear of the top-right controls and of the sheet and nav at the bottom. */}
+      {/* Mobile: the top row, above the controls (which are moved down 32px in globals.css) and of the sheet and nav at the bottom. */}
       {!isDesktop && (
         <MapAttribution
           layers={layers}
-          className="absolute left-2 top-1 z-map-controls max-w-[calc(100%-4.5rem)] rounded-sm bg-surface px-2 py-0.5 text-xs text-muted shadow-1"
+          placement="down"
+          className="absolute left-2 top-2 z-map-controls max-w-[calc(100%-1rem)]"
         />
       )}
       {(showSearchArea || onShowList) && (
@@ -922,7 +923,7 @@ export default function TrailMap({
           </div>
         )}
         {isDesktop && (
-          <MapAttribution layers={layers} className="rounded-sm bg-surface px-2 py-0.5 text-right text-xs text-muted shadow-1" />
+          <MapAttribution layers={layers} />
         )}
       </div>
     </div>
