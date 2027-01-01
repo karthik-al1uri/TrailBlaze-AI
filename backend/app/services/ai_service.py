@@ -203,6 +203,16 @@ def start_ai_warmup() -> "asyncio.Task":
     return _ai_task
 
 
+def ai_ready_now() -> bool:
+    """True when the assistant can answer right now (no waiting)."""
+    return _ai_state == "ready" and _compiled_graph is not None
+
+
+def ai_failed() -> bool:
+    """True when the warm-up already failed (no point in waiting)."""
+    return _ai_state == "failed"
+
+
 async def ensure_ai_ready(timeout: float = 45) -> bool:
     """Wait (up to timeout seconds) for the AI init; True if the graph is ready."""
     if _ai_state == "ready" and _compiled_graph is not None:

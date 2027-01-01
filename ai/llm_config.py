@@ -107,6 +107,9 @@ def _params_for(provider: str, model: str, max_tokens: int = None,
         params[_token_limit_key(provider, model)] = max_tokens
     if temperature is not None and model_defaults(model).get("temperature") is not None:
         params["temperature"] = temperature
+    effort = model_defaults(model).get("reasoning_effort")
+    if effort:  # gpt-6-luna: "none", so reasoning tokens do not eat a small cap
+        params["reasoning_effort"] = effort
     return params
 
 

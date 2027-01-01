@@ -50,7 +50,11 @@ async def _begin(body: ChatRequest, request: Request, user: dict):
     """
     if not await ai_service.ensure_ai_ready() or ai_service._compiled_graph is None:
         return await assistant_unavailable(request)
+    return await _prepare(body, user)
 
+
+async def _prepare(body: ChatRequest, user: dict):
+    """Session, the saved user message and the history. Call only once the AI is ready."""
     db = get_db()
     session_id = await _ensure_session(body.session_id, db, user["uid"])
 
@@ -126,11 +130,14 @@ async def _settle_failure(request: Request, user: dict, exc: BaseException,
                           outcome: str) -> bool:
     """After a failed or broken answer: log what was spent, refund when nothing was.
 
-    Nothing spent means no model call finished and the answer model wrote no text. Returns
-    True when the quota was refunded. Nothing partial is ever saved as an answer.
+    Spent means a paid model call was STARTED (finished, broken or still in flight: the
+    provider bills it anyway), so spend stays bounded by the quota. Refund only when no paid
+    call was started. Returns True when the quota was refunded. Nothing partial is ever
+    saved as an answer.
     """
     usage = getattr(exc, "llm_usage", None) or []
-    spent = bool(usage) or bool(getattr(exc, "llm_output", False))
+    spent = (bool(usage) or bool(getattr(exc, "llm_output", False))
+             or bool(getattr(exc, "llm_started", False)))
     if spent:
         llm_model = getattr(exc, "llm_model", None)  # (name, reason) of the answer model, if known
         calls = list(usage)
@@ -173,11 +180,14 @@ async def chat(body: ChatRequest, request: Request,
     A caller that sends `Accept: text/event-stream` gets the streamed form (see /stream).
     Returns 503 (reason assistant_unavailable) if the AI service is not ready.
     """
+    wants_stream = "text/event-stream" in request.headers.get("accept", "")
+    if wants_stream and _cold(request):
+        return _warming_response(body, request, user)
     started = await _begin(body, request, user)
     if isinstance(started, JSONResponse):
         return started
     session_id, chat_history = started
-    if "text/event-stream" in request.headers.get("accept", ""):
+    if wants_stream:
         return _stream_response(body, request, user, session_id, chat_history)
     try:
         result = await ai_service.run_query(
@@ -241,15 +251,67 @@ class _Cancelled(Exception):
 
     def __init__(self, progress: dict) -> None:
         super().__init__("cancelled")
-        # Finished model calls (token counts unknown, so zeros) and whether text was written.
+        # Finished model calls (token counts unknown, so zeros), whether text was written and
+        # whether a paid call was started (it is billed even if it never finishes).
         self.llm_usage = [{"input_tokens": 0, "output_tokens": 0, "estimated": True}
                           for _ in range(int(progress.get("llm_calls", 0)))]
         self.llm_output = bool(progress.get("llm_output"))
+        self.llm_started = bool(progress.get("llm_started"))
 
 
 def _settled(request: Request) -> bool:
     """True once an error event already settled quota (it clears request.state.quota)."""
     return getattr(request.state, "stream_settled", False)
+
+
+KEEPALIVE_SECONDS = 10.0  # well under every proxy and client idle limit
+KEEPALIVE = ": keep-alive\n\n"  # an SSE comment: clients ignore it, but it counts as bytes
+
+
+def _cold(request: Request) -> bool:
+    """True while the AI is still warming up (so the stream must start before it is ready)."""
+    return not ai_service.ai_ready_now() and not ai_service.ai_failed()
+
+
+async def warming_events(body: ChatRequest, request: Request, user: dict):
+    """The SSE body for a cold start: status "starting" at once, keep-alives while the AI
+    warms up, then the normal stream. If the warm-up fails, an error event (no model call was
+    started, so the question is refunded)."""
+    inner = None
+    try:
+        yield sse("status", {"step": "starting"})
+        wait = asyncio.ensure_future(ai_service.ensure_ai_ready())
+        try:
+            while not wait.done():
+                await asyncio.wait({wait}, timeout=KEEPALIVE_SECONDS)
+                if not wait.done():
+                    yield KEEPALIVE
+            ready = wait.result() and ai_service._compiled_graph is not None
+        finally:
+            if not wait.done():
+                wait.cancel()  # the warm-up itself is shielded and keeps running
+        if not ready:
+            request.state.stream_settled = True
+            await refund_quota(request)
+            yield sse("error", {"reason": "assistant_unavailable", "refunded": True})
+            return
+        session_id, chat_history = await _prepare(body, user)
+        inner = stream_events(body, request, user, session_id, chat_history)
+        async for chunk in inner:
+            yield chunk
+    finally:
+        if inner is not None:
+            await inner.aclose()
+        elif not _settled(request):
+            # Left during the warm-up: no model call was started, so the question is refunded.
+            request.state.stream_settled = True
+            _detach(refund_quota(request))
+
+
+def _warming_response(body, request, user) -> StreamingResponse:
+    return StreamingResponse(
+        warming_events(body, request, user), media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
 
 
 def _stream_response(body, request, user, session_id, chat_history) -> StreamingResponse:
@@ -268,6 +330,8 @@ async def chat_stream(body: ChatRequest, request: Request,
     meta, status, delta (text as it is written), an optional replace (the checked text,
     when the post-check changed it), then done (the full ChatResponse) or error. Errors before the stream starts are the usual JSON 429/403/503.
     """
+    if _cold(request):
+        return _warming_response(body, request, user)
     started = await _begin(body, request, user)
     if isinstance(started, JSONResponse):
         return started

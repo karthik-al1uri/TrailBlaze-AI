@@ -13,7 +13,8 @@ worker thread; ai_service.run_query_stream bridges it to asyncio. Events:
   {"type": "replace", "text": "..."}      (the post-check changed the text: swap it in)
   {"type": "final", "result": {...}}      (only when the answer is complete)
 On an error the generator raises; the exception carries `llm_usage` (calls that finished)
-and `llm_output` (True once the answer model has produced a token).
+`llm_output` (True once the answer model has produced a token) and `llm_started` (True once
+a paid model request was sent, finished or not).
 """
 
 import contextvars
@@ -67,7 +68,9 @@ def stream_pipeline(faiss_index, query: str, chat_history: Optional[List[Dict[st
     llm = None
 
     progress = progress if progress is not None else {}
-    progress.update(llm_calls=0, llm_output=False)
+    progress.update(llm_calls=0, llm_output=False, llm_started=False)
+    # A paid call counts as spent once it is sent, not only once it finishes (CR-04).
+    agents.started_hook.set(lambda: progress.__setitem__("llm_started", True))
 
     def check():
         progress["llm_calls"] = len(sink)
@@ -111,6 +114,7 @@ def stream_pipeline(faiss_index, query: str, chat_history: Optional[List[Dict[st
         parts: List[str] = []
         usage = None  # Gemini repeats the running total on every chunk, OpenAI sends it once: keep the last
         stripper = ThoughtStripper()  # Gemma's leading <thought> block is never shown or saved
+        progress["llm_started"] = True  # the prompt is billed as soon as the request is accepted
         for chunk in llm.stream(messages):
             check()
             raw = chunk.content if isinstance(chunk.content, str) else ""
@@ -150,6 +154,7 @@ def stream_pipeline(faiss_index, query: str, chat_history: Optional[List[Dict[st
     except Exception as exc:
         exc.llm_usage = list(sink)  # type: ignore[attr-defined]
         exc.llm_output = bool(progress.get("llm_output")) or first_token  # type: ignore[attr-defined]
+        exc.llm_started = bool(progress.get("llm_started")) or first_token  # type: ignore[attr-defined]
         exc.timings = tm.as_dict()  # type: ignore[attr-defined]
         exc.llm_model = agents.answering_model(llm) if llm is not None else None  # type: ignore[attr-defined]
         raise

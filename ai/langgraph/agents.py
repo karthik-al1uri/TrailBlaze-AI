@@ -25,6 +25,17 @@ usage_sink: ContextVar[Optional[List[Dict[str, Any]]]] = ContextVar(
     "usage_sink", default=None)
 
 
+# Set by the streaming pipeline: called the moment a paid model request is about to be sent, so a
+# caller that leaves mid-call still knows the call is spent (the provider bills it either way).
+started_hook: ContextVar[Optional[Any]] = ContextVar("started_hook", default=None)
+
+
+def mark_llm_started() -> None:
+    hook = started_hook.get()
+    if hook is not None:
+        hook()
+
+
 def _record_usage(messages: list, response, llm=None) -> None:
     """Append this call's token counts to the active sink (chars/4 if unknown).
 
@@ -97,6 +108,7 @@ def llm_route(query: str, chat_history: Optional[list]) -> Dict[str, Any]:
         )),
         HumanMessage(content=f"{history_context}Current query: {query}"),
     ]
+    mark_llm_started()
     response = llm.invoke(messages)
     _record_usage(messages, response, llm)
     route = strip_thought(response.content).strip().lower()

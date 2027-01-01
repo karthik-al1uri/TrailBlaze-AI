@@ -234,10 +234,11 @@ def fetch_weather_by_coords(lat: float, lng: float, location_name: str = "trail 
         resp.raise_for_status()
         data = resp.json()
     except Exception as e:
-        logger.error(f"Open-Meteo API error for coords ({lat}, {lng}): {e}")
+        logger.error("Open-Meteo API error: %s status=%s", type(e).__name__,
+                     getattr(getattr(e, "response", None), "status_code", None))
         return {
             "location": location_name,
-            "error": str(e),
+            "error": type(e).__name__,  # str(e) carries the request URL, and so the coordinates
             "summary": f"Unable to fetch weather for {location_name}.",
         }
 
@@ -374,7 +375,8 @@ def fetch_weather_bundle(lat: float, lng: float, location_name: str = "trail are
             resp.raise_for_status()
             data = resp.json()
         except Exception as e:
-            logger.error(f"Open-Meteo API error for coords ({lat}, {lng}): {type(e).__name__}")
+            logger.error("Open-Meteo API error: %s status=%s", type(e).__name__,
+                         getattr(getattr(e, "response", None), "status_code", None))
             return ({"location": location_name, "error": type(e).__name__,
                      "summary": f"Unable to fetch weather for {location_name}."}, "", False)
         _weather_cache.set(key, data)

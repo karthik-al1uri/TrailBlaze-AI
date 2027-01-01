@@ -203,9 +203,19 @@ async def test_cached_answer_counts_toward_quota_and_is_not_shared_with_history(
     assert docs[-1]["cached"] is False and follow["message_id"]
 
 
+async def _wait_for(event: threading.Event, seconds: float = 5.0) -> None:
+    import asyncio
+    for _ in range(int(seconds * 100)):
+        if event.is_set():
+            return
+        await asyncio.sleep(0.01)
+    raise AssertionError("worker never reached the model call")
+
+
 @pytest.mark.asyncio
-async def test_client_leaving_before_text_refunds_and_after_text_does_not(client, monkeypatch):
-    """A cancelled stream: refund only when no model call finished and no text was written."""
+async def test_client_leaving_refunds_only_when_no_paid_call_was_started(client, monkeypatch):
+    """A cancelled stream: refund only when no paid model call was started (CR-04)."""
+    import ai.langgraph.agents as agents
     refunds = []
 
     async def fake_refund(request):
@@ -213,21 +223,24 @@ async def test_client_leaving_before_text_refunds_and_after_text_does_not(client
 
     monkeypatch.setattr(chat_route, "refund_quota", fake_refund)
     gate = threading.Event()
-    real_stream = FakeChatModel.stream
+    at_retrieval = threading.Event()
+    real_vector = agents.vector_agent
 
-    def slow(self, messages):
+    def slow_retrieval(state, faiss_index):
+        at_retrieval.set()
         gate.wait(5)
-        yield from real_stream(self, messages)
+        return real_vector(state, faiss_index)
 
-    monkeypatch.setattr(FakeChatModel, "stream", slow)
+    monkeypatch.setattr(agents, "vector_agent", slow_retrieval)
     user = {"uid": "test-user"}
-    request = SimpleNamespace(state=SimpleNamespace())
     body = chat_route.ChatRequest(query="Find an easy hike near Boulder")
 
-    # Left before the model wrote anything (rule router: no model call yet).
-    gen = chat_route.stream_events(body, request, user, "s1", [])
-    assert (await gen.__anext__()).startswith("event: meta")
-    assert (await gen.__anext__()).startswith("event: status")
+    # Left during retrieval (rule router, no model call yet): nothing was spent, refund.
+    gen = chat_route.stream_events(body, SimpleNamespace(state=SimpleNamespace()), user, "s1", [])
+    async for chunk in gen:
+        if chunk.startswith("event: status") and "searching" in chunk:
+            break
+    await _wait_for(at_retrieval)
     await gen.aclose()
     gate.set()
     for task in list(chat_route._background):
@@ -235,9 +248,7 @@ async def test_client_leaving_before_text_refunds_and_after_text_does_not(client
     assert refunds == [1]
 
     # Left after text had streamed: the spend is real, no refund.
-    gate.set()
-    request2 = SimpleNamespace(state=SimpleNamespace())
-    gen2 = chat_route.stream_events(body, request2, user, "s2", [])
+    gen2 = chat_route.stream_events(body, SimpleNamespace(state=SimpleNamespace()), user, "s2", [])
     async for chunk in gen2:
         if chunk.startswith("event: delta"):
             break
@@ -245,5 +256,131 @@ async def test_client_leaving_before_text_refunds_and_after_text_does_not(client
     for task in list(chat_route._background):
         await task
     assert refunds == [1]
+    assert await get_db().ai_usage.find_one({"outcome": "cancelled"}) is not None
+
+
+@pytest.mark.asyncio
+async def test_disconnect_during_the_router_call_is_not_refunded(client, monkeypatch):
+    """The router model call is in flight (cannot be cancelled) when the client leaves."""
+    import ai.langgraph.agents as agents
+    refunds, entered, gate = [], threading.Event(), threading.Event()
+
+    async def fake_refund(request):
+        refunds.append(1)
+
+    def slow_router(self, messages):
+        entered.set()
+        gate.wait(5)
+        return SimpleNamespace(content="trail", usage_metadata=None)
+
+    monkeypatch.setattr(chat_route, "refund_quota", fake_refund)
+    monkeypatch.setattr(agents, "rules_enabled", lambda: False)
+    monkeypatch.setattr(agents, "rule_route", lambda *a, **k: None)
+    monkeypatch.setattr(FakeChatModel, "invoke", slow_router, raising=False)
+    body = chat_route.ChatRequest(query="hmm, what should I do this weekend")
+    gen = chat_route.stream_events(body, SimpleNamespace(state=SimpleNamespace()),
+                                   {"uid": "test-user"}, "s1", [])
+    await gen.__anext__()  # meta
+    await gen.__anext__()  # status routing
+    await _wait_for(entered)
+    await gen.aclose()
+    gate.set()
+    import asyncio
+    await asyncio.sleep(0.3)  # let the worker thread finish before the loop closes
+    for task in list(chat_route._background):
+        await task
+    assert refunds == []
+    assert (await get_db().ai_usage.find_one({"outcome": "cancelled"})) is not None
+
+
+@pytest.mark.asyncio
+async def test_disconnect_during_synthesis_keeps_the_quota_charged_once(client, monkeypatch):
+    """The client cancels while the synthesis call is in flight and has produced no text."""
+    import asyncio
+    entered, gate = threading.Event(), threading.Event()
+
+    def silent(self, messages):
+        entered.set()
+        gate.wait(5)  # the request is sent and billed; no token has come back yet
+        return
+        yield
+
+    monkeypatch.setattr(FakeChatModel, "stream", silent)
+    task = asyncio.ensure_future(
+        client.post("/api/chat/stream", json={"query": "Find an easy hike near Boulder"}))
+    await _wait_for(entered)
+    assert await user_quota_count() == 1
+    task.cancel()
+    try:
+        await task
+    except BaseException:
+        pass
+    gate.set()
+    await asyncio.sleep(0.3)
+    for t in list(chat_route._background):
+        await t
+    assert await user_quota_count() == 1  # charged once, not refunded
     doc = await get_db().ai_usage.find_one({"outcome": "cancelled"})
     assert doc is not None
+    assert await get_db().chat_history.count_documents({"role": "assistant"}) == 0
+
+
+@pytest.mark.asyncio
+async def test_cold_start_sends_status_and_keepalives_before_the_warmup_ends(client, monkeypatch):
+    """CR-16: the stream starts at once, keep-alives flow during the wait, then the answer."""
+    import asyncio
+    release = asyncio.Event()
+
+    async def slow_ready(timeout=45):
+        await release.wait()
+        return True
+
+    monkeypatch.setattr(ai_service, "ensure_ai_ready", slow_ready)
+    monkeypatch.setattr(ai_service, "ai_ready_now", lambda: False)
+    monkeypatch.setattr(chat_route, "KEEPALIVE_SECONDS", 0.05)
+    body = chat_route.ChatRequest(query="Find an easy hike near Boulder")
+    gen = chat_route.warming_events(body, SimpleNamespace(state=SimpleNamespace()),
+                                    {"uid": "test-user"})
+    assert (await gen.__anext__()) == 'event: status\ndata: {"step":"starting"}\n\n'
+    assert (await gen.__anext__()) == ": keep-alive\n\n"
+    assert (await gen.__anext__()) == ": keep-alive\n\n"
+    release.set()
+    names = [c.split("\n")[0] for c in [x async for x in gen]]
+    assert names[0] == "event: meta" and names[-1] == "event: done"
+
+
+@pytest.mark.asyncio
+async def test_cold_start_over_http_answers_after_a_slow_warmup(client, monkeypatch):
+    import asyncio
+    real = ai_service.ensure_ai_ready
+
+    async def slow_ready(timeout=45):
+        await asyncio.sleep(0.2)
+        return await real(timeout)
+
+    monkeypatch.setattr(ai_service, "ensure_ai_ready", slow_ready)
+    monkeypatch.setattr(ai_service, "ai_ready_now", lambda: False)
+    monkeypatch.setattr(chat_route, "KEEPALIVE_SECONDS", 0.05)
+    r = await client.post("/api/chat/stream", json={"query": "Find an easy hike near Boulder"})
+    assert r.status_code == 200
+    assert r.text.startswith('event: status\ndata: {"step":"starting"}')
+    assert ": keep-alive" in r.text
+    names = [n for n, _ in parse_sse("\n\n".join(
+        b for b in r.text.strip().split("\n\n") if not b.startswith(":")))]
+    assert names[0] == "status" and names[1] == "meta" and names[-1] == "done"
+
+
+@pytest.mark.asyncio
+async def test_warmup_failing_after_the_stream_started_sends_error_and_refunds(client, monkeypatch):
+    async def failed(timeout=45):
+        return False
+
+    monkeypatch.setattr(ai_service, "ensure_ai_ready", failed)
+    monkeypatch.setattr(ai_service, "ai_ready_now", lambda: False)
+    r = await client.post("/api/chat/stream", json={"query": "easy hike"})
+    assert r.status_code == 200
+    events = parse_sse(r.text)
+    assert events[0] == ("status", {"step": "starting"})
+    assert events[-1] == ("error", {"reason": "assistant_unavailable", "refunded": True})
+    assert await user_quota_count() == 0
+    assert await get_db().chat_history.count_documents({}) == 0  # no dangling user message

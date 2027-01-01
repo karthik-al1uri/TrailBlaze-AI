@@ -159,7 +159,8 @@ def test_fallback_is_off_by_default_and_configured_by_env(monkeypatch):
     assert llm.primary.max_tokens == cfg.MODEL_DEFAULTS["gemma-4-31b-it"]["max_tokens"]
     assert "generativelanguage" in str(llm.primary.openai_api_base)
     assert not llm.fallback.openai_api_base
-    assert t.params(max_tokens=10) == {"model": "gpt-6-luna", "max_completion_tokens": 10}
+    assert t.params(max_tokens=10) == {"model": "gpt-6-luna", "max_completion_tokens": 10,
+                                       "reasoning_effort": "none"}
 
 
 def test_fallback_reason_classification():

@@ -126,3 +126,13 @@ def test_per_model_defaults_lowest_cost_settings(monkeypatch):
     assert llm.temperature is None                                       # luna rejects temperature 0
     monkeypatch.setenv("CHAT_MODEL", "gpt-4o-mini")
     assert get_chat_llm().temperature == 0
+
+
+def test_completion_params_carry_luna_settings_for_narrate_and_itineraries(monkeypatch):
+    from ai.llm_config import ModelTarget, completion_params
+    monkeypatch.setenv("CHAT_MODEL", "gpt-6-luna")
+    for p in (completion_params(max_tokens=120, temperature=0.4),
+              ModelTarget("openai", "gpt-6-luna").params(max_tokens=120, temperature=0.4)):
+        assert p == {"model": "gpt-6-luna", "max_completion_tokens": 120, "reasoning_effort": "none"}
+    mini = ModelTarget("openai", "gpt-4o-mini").params(max_tokens=120, temperature=0.4)
+    assert mini == {"model": "gpt-4o-mini", "max_tokens": 120, "temperature": 0.4}

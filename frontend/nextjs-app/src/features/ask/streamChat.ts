@@ -4,6 +4,10 @@ import { getIdToken } from "@/lib/auth";
 import type { ChatResponse } from "@/lib/api";
 import type { AppContextPayload } from "@/features/ask/appContext";
 import { chatAccept } from "@/features/ask/streamFlag";
+import { parseFrames } from "@/features/ask/sseFrames";
+import { createStallTimer } from "@/features/ask/stallTimer";
+
+export { parseFrames };
 
 /**
  * POST /api/chat with `Accept: text/event-stream` (same-origin, through the Next rewrite proxy): the
@@ -13,8 +17,12 @@ import { chatAccept } from "@/features/ask/streamFlag";
  */
 const ENDPOINT = "/api/chat";
 const TOTAL_TIMEOUT_MS = 90000;
-/** No bytes at all for this long means the stream is stuck. */
-const STALL_TIMEOUT_MS = 30000;
+/**
+ * No bytes at all for this long means the stream is stuck. The timer restarts on every chunk,
+ * keep-alive comments included (the server sends one every ~10 s while the AI warms up), and it
+ * is longer than the server's 45 s warm-up wait for a server that sends nothing while waiting.
+ */
+const STALL_TIMEOUT_MS = 50000;
 
 /** Shown when the answer stopped part-way: the partial text is dropped, never saved. */
 export const CUT_OFF_COPY = "The answer was cut off before it was finished. Try asking again.";
@@ -30,25 +38,6 @@ export interface StreamHandlers {
 /** A failure; `refunded` is false when the server already spent the question (a model call ran). */
 export type StreamFailure = ApiFailure & { refunded?: boolean; midStream?: boolean };
 export type StreamResult = { status: "ok"; data: ChatResponse } | StreamFailure;
-
-/** Splits an SSE byte stream into {event, data} frames. Exported for tests. */
-export function parseFrames(buffer: string): { frames: { event: string; data: string }[]; rest: string } {
-  const frames: { event: string; data: string }[] = [];
-  let rest = buffer.replace(/\r\n/g, "\n");
-  let i: number;
-  while ((i = rest.indexOf("\n\n")) >= 0) {
-    const block = rest.slice(0, i);
-    rest = rest.slice(i + 2);
-    let event = "message";
-    const data: string[] = [];
-    for (const line of block.split("\n")) {
-      if (line.startsWith("event:")) event = line.slice(6).trim();
-      else if (line.startsWith("data:")) data.push(line.slice(5).replace(/^ /, ""));
-    }
-    if (data.length) frames.push({ event, data: data.join("\n") });
-  }
-  return { frames, rest };
-}
 
 function parseRetryAfter(value: string | null): number | undefined {
   const n = Number(value);
@@ -92,11 +81,8 @@ export async function streamChat(
   if (!token) return apiError("auth_required");
 
   const controller = new AbortController();
-  let stall: ReturnType<typeof setTimeout> | undefined;
-  const arm = () => {
-    clearTimeout(stall);
-    stall = setTimeout(() => controller.abort(), STALL_TIMEOUT_MS);
-  };
+  const stall = createStallTimer(STALL_TIMEOUT_MS, () => controller.abort());
+  const arm = stall.arm;
   const total = setTimeout(() => controller.abort(), TOTAL_TIMEOUT_MS);
   let started = false;
 
@@ -170,7 +156,7 @@ export async function streamChat(
     broken.midStream = started;
     return broken;
   } finally {
-    clearTimeout(stall);
+    stall.stop();
     clearTimeout(total);
   }
 }
