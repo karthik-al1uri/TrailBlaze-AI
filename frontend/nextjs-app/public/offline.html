@@ -1,0 +1,39 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f5f6f5" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0e1210" media="(prefers-color-scheme: dark)">
+<title>You're offline - TrailBlaze</title>
+<style>
+  :root { --bg: #f5f6f5; --text: #17201b; --muted: #4f5852; --accent: #2d6a4f; --on-accent: #ffffff; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg: #0e1210; --text: #e7ece8; --muted: #a5aea8; --accent: #62c294; --on-accent: #08160f; }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; min-height: 100dvh; display: flex; align-items: center; justify-content: center;
+    padding: max(24px, env(safe-area-inset-top)) 24px max(24px, env(safe-area-inset-bottom));
+    background: var(--bg); color: var(--text);
+    font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  }
+  main { max-width: 22rem; text-align: center; }
+  h1 { margin: 0 0 8px; font-size: 1.5rem; font-weight: 600; }
+  p { margin: 0 0 24px; font-size: 1rem; line-height: 1.5; color: var(--muted); }
+  button {
+    min-height: 44px; min-width: 44px; padding: 0 24px; border: 0; border-radius: 8px; cursor: pointer;
+    background: var(--accent); color: var(--on-accent); font: inherit; font-weight: 600;
+  }
+  button:focus-visible { outline: 2px solid var(--text); outline-offset: 2px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>You're offline</h1>
+  <p>TrailBlaze needs a connection to load trails, weather and answers. Check your signal and try again.</p>
+  <button type="button" id="retry">Try again</button>
+</main>
+<script>document.getElementById("retry").addEventListener("click", function () { location.reload(); });</script>
+</body>
+</html>

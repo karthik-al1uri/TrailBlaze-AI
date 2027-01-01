@@ -14,6 +14,8 @@ export default defineConfig({
   use: {
     baseURL: process.env.E2E_BASE_URL ?? "http://localhost:3000",
     channel: "chrome",
+    // The service worker (production builds) stays out of the way of route mocks; launch.spec.ts turns it on.
+    serviceWorkers: "block",
     trace: "retain-on-failure",
   },
   projects: [

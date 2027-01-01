@@ -53,6 +53,13 @@ export default function MeTab() {
           Service (NPS) and © OpenStreetMap contributors (ODbL). Map tiles from OpenStreetMap, OpenTopoMap, Esri,
           USGS and Waymarked Trails.
         </p>
+        <h4 className="mt-3 text-sm font-semibold text-text">Install on your phone</h4>
+        <p data-testid="about-install" className="mt-1 text-sm text-muted">
+          iPhone: open TrailBlaze in Safari, tap the Share button, then choose Add to Home Screen.
+        </p>
+        <p className="mt-1 text-sm text-muted">
+          Android: open TrailBlaze in Chrome, tap the menu, then choose Install app.
+        </p>
         <p className="mt-3 text-sm">
           <Link href="/privacy" className="font-semibold text-accent underline">
             Privacy notice

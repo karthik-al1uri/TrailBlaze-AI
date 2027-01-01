@@ -10,6 +10,37 @@ import { COPY } from "./copy";
 // Firebase. The flag is replaced at build time, so the e2e branches are removed from other builds.
 
 const HINT_KEY = "trailblaze_signed_in";
+// Set just before leaving for Google in the installed app, so the reload that follows loads Firebase
+// and reads the redirect result even though no signed-in hint exists yet.
+const REDIRECT_KEY = "trailblaze_auth_redirect";
+
+/** True when the page runs as an installed app (Home Screen / Android install), not in a browser tab. */
+export function isStandalone(): boolean {
+  if (typeof window === "undefined") return false;
+  try {
+    if (window.matchMedia?.("(display-mode: standalone)").matches) return true;
+  } catch {
+    // matchMedia unavailable: fall through to the iOS flag
+  }
+  return (navigator as Navigator & { standalone?: boolean }).standalone === true;
+}
+
+function redirectPending(): boolean {
+  try {
+    return localStorage.getItem(REDIRECT_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function setRedirectPending(on: boolean) {
+  try {
+    if (on) localStorage.setItem(REDIRECT_KEY, "1");
+    else localStorage.removeItem(REDIRECT_KEY);
+  } catch {
+    // private mode: the redirect still works; Firebase restores the user from its own storage
+  }
+}
 
 export interface AuthUser {
   uid: string;
@@ -153,7 +184,7 @@ function start() {
     applyUser(e2eUser());
     return;
   }
-  if (!readHint()) {
+  if (!readHint() && !redirectPending()) {
     setState({ status: "signed-out" });
     return;
   }
@@ -167,7 +198,17 @@ let watching: Promise<void> | null = null;
 function attachWatcher(): Promise<void> {
   watching ??= loadFirebase().then(
     (m) =>
-      new Promise<void>((resolve) => {
+      (async () => {
+        if (redirectPending()) {
+          // Back from Google in the installed app. A failure leaves the user signed out to try again.
+          setRedirectPending(false);
+          try {
+            await m.completeRedirect();
+          } catch {
+            // the watcher below reports the signed-out state
+          }
+        }
+      })().then(() => new Promise<void>((resolve) => {
         let first = true;
         m.watchUser((u) => {
           applyUser(u);
@@ -176,7 +217,7 @@ function attachWatcher(): Promise<void> {
             resolve();
           }
         });
-      }),
+      })),
     () => {
       setState({ status: "signed-out" });
       watching = null;
@@ -207,7 +248,7 @@ function authFailure(e: unknown): string {
 
 export type AuthResult = { ok: true } | { ok: false; message: string };
 
-/** Google popup sign-in. Never throws. */
+/** Google sign-in: a popup in the browser, a redirect in the installed app. Never throws. */
 export async function signInWithGoogle(): Promise<AuthResult> {
   try {
     if (process.env.NEXT_PUBLIC_E2E_AUTH === "1") {
@@ -219,6 +260,16 @@ export async function signInWithGoogle(): Promise<AuthResult> {
     }
     await attachWatcher();
     const m = await loadFirebase();
+    if (isStandalone()) {
+      setRedirectPending(true);
+      try {
+        await m.signInWithGoogleRedirect();
+      } catch (e) {
+        setRedirectPending(false);
+        throw e;
+      }
+      return { ok: true };
+    }
     applyUser(await m.signInWithGoogle());
     return { ok: true };
   } catch (e) {

@@ -1,13 +1,15 @@
 // Firebase Auth, loaded only through a dynamic import from auth.ts so it stays out of the first-load
-// bundle. Google popup sign-in only; there is no anonymous or email sign-in.
+// bundle. Google sign-in only (popup in a browser tab, redirect in the installed app); there is no anonymous or email sign-in.
 import { getApp, getApps, initializeApp, type FirebaseApp } from "firebase/app";
 import {
   GoogleAuthProvider,
   deleteUser,
   getAuth,
+  getRedirectResult,
   onAuthStateChanged,
   reauthenticateWithPopup,
   signInWithPopup,
+  signInWithRedirect,
   signOut as fbSignOut,
   type Auth,
   type User,
@@ -51,6 +53,20 @@ export function watchUser(cb: (u: FbUser | null) => void): () => void {
 export async function signInWithGoogle(): Promise<FbUser> {
   const cred = await signInWithPopup(auth(), new GoogleAuthProvider());
   return toUser(cred.user);
+}
+
+/**
+ * Installed-app sign-in: leaves the page for Google and comes back to this URL; the result is read
+ * by completeRedirect() on the next load. Popups are unreliable in a standalone iOS web app.
+ */
+export async function signInWithGoogleRedirect(): Promise<void> {
+  await signInWithRedirect(auth(), new GoogleAuthProvider());
+}
+
+/** Finish a redirect sign-in after the page reloads. Null when there was none; throws when it failed. */
+export async function completeRedirect(): Promise<FbUser | null> {
+  const cred = await getRedirectResult(auth());
+  return cred ? toUser(cred.user) : null;
 }
 
 export async function signOutFirebase(): Promise<void> {

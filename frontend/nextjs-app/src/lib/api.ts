@@ -309,9 +309,7 @@ export interface MapTrail {
   surface?: string;
   avg_rating?: number;
   review_count: number;
-  hp_rating?: number;
   hp_summary?: string;
-  hp_condition?: string;
   trailblaze_score?: number;
   wildlife_alert?: boolean;
   wildlife_alert_species?: string[];
