@@ -21,6 +21,7 @@ Log-based metrics (see scripts/monitoring/setup_alerts.sh) match:
   * jsonPayload.event="user_report_created" and "client_error_reported" (see `log_event`).
 """
 
+import asyncio
 import contextvars
 import hashlib
 import json
@@ -48,6 +49,39 @@ _SEVERITY = {
 _SAFE_REQUEST_ID = re.compile(r"^[A-Za-z0-9._\-]{1,64}$")
 
 _request_id: contextvars.ContextVar = contextvars.ContextVar("request_id", default=None)
+
+# Hourly error counters for the admin Health section (collection `health_hourly`, _id = the UTC
+# hour). Written only when a request ends with status >= 500. Counts only; nothing personal.
+HEALTH_HOURLY = "health_hourly"
+HEALTH_HOURLY_TIMEOUT_S = 1.0
+AI_CHAT_ROUTES = ("/api/chat", "/api/chat/stream")
+_pending: set = set()
+
+
+async def _bump_health_hourly(route: str, code: int) -> None:
+    hour = datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+    inc = {"http_5xx": 1}
+    if code == 503 and route in AI_CHAT_ROUTES:
+        inc["ai_failures"] = 1
+    try:
+        from backend.app.database import get_db
+        await asyncio.wait_for(
+            get_db()[HEALTH_HOURLY].update_one(
+                {"_id": hour}, {"$inc": inc, "$setOnInsert": {"hour": hour}}, upsert=True),
+            HEALTH_HOURLY_TIMEOUT_S)
+    except Exception as exc:  # never raise: the counter is best effort
+        logging.getLogger("trailblaze.request").warning(
+            "health_hourly counter not written (%s)", type(exc).__name__)
+
+
+def record_server_error(route: str, code: int) -> None:
+    """Fire and forget: one upsert in the background; never blocks or raises."""
+    try:
+        task = asyncio.get_running_loop().create_task(_bump_health_hourly(route, code))
+        _pending.add(task)
+        task.add_done_callback(_pending.discard)
+    except Exception:
+        pass
 
 
 def build_id() -> str:
@@ -221,6 +255,8 @@ class RequestLogMiddleware:
         level = logging.ERROR if code >= 500 else logging.INFO
         self.logger.log(level, f"{method} {route} {code} {latency_ms}ms",
                         extra={"fields": fields})
+        if code >= 500:
+            record_server_error(route, code)
 
 
 def install_logging(app) -> None:

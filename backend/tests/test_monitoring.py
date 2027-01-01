@@ -1,6 +1,7 @@
 """Stage 4.8: structured logs, request id, 500 handler, deep health, client error grouping,
 admin Health section."""
 
+import asyncio
 import io
 import json
 import logging
@@ -164,7 +165,7 @@ async def test_admin_health_admin_only(client, method, url):
 async def test_admin_health_counts(client):
     db = get_db()
     now = datetime.now(timezone.utc)
-    for c in ("client_errors", "feedback", "ai_usage", "ai_feedback"):
+    for c in ("client_errors", "feedback", "ai_usage", "ai_feedback", "health_hourly"):
         await db[c].delete_many({})
     await db.client_errors.insert_one({"fingerprint": "f1", "count": 4, "last_seen": now,
                                        "created_at": now, "build_id": "bld-1",
@@ -179,7 +180,8 @@ async def test_admin_health_counts(client):
     body = r.json()
     assert len(body["hours"]) == 24
     assert body["totals"] == {"client_errors": 3, "user_reports": 1, "ai_calls": 2,
-                              "thumbs_up": 1, "thumbs_down": 2}
+                              "thumbs_up": 1, "thumbs_down": 2,
+                              "http_5xx": 0, "ai_failures": 0}
     assert body["thumbs_down_rate"] == round(2 / 3, 4)
     assert body["hours"][-1]["ai_calls"] == 2
     assert body["ai_latency_ms"] == {"p50": "not recorded", "p95": "not recorded"}
@@ -188,6 +190,113 @@ async def test_admin_health_counts(client):
     assert body["build"]["backend_build_id"]
     for c in ("client_errors", "feedback", "ai_usage", "ai_feedback"):
         await db[c].delete_many({})
+
+
+# ---- hourly 5xx / AI failure counters -----------------------------------------------------
+
+async def _settle():
+    await asyncio.gather(*list(logging_setup._pending))
+
+
+def _this_hour():
+    return datetime.now(timezone.utc).replace(minute=0, second=0, microsecond=0)
+
+
+@pytest.mark.asyncio
+async def test_5xx_increments_hourly_counter_and_200_does_not(client):
+    db = get_db()
+    await db.health_hourly.delete_many({})
+    assert (await client.get("/api/admin/health", headers=login("boss"))).status_code == 200
+    await _settle()
+    assert await db.health_hourly.count_documents({}) == 0
+    r = await client.post("/api/admin/health/test-error", headers=login("boss"))
+    assert r.status_code == 500
+    await _settle()
+    doc = await db.health_hourly.find_one({"_id": _this_hour()})
+    assert doc["http_5xx"] == 1 and "ai_failures" not in doc
+    assert set(doc) == {"_id", "hour", "http_5xx"}  # counts only, nothing personal
+    await db.health_hourly.delete_many({})
+
+
+@pytest.mark.asyncio
+async def test_ai_failures_counted_for_chat_503_only(client):
+    db = get_db()
+    await db.health_hourly.delete_many({})
+    logging_setup.record_server_error("/api/chat", 503)
+    logging_setup.record_server_error("/api/chat/stream", 503)
+    logging_setup.record_server_error("/api/chat", 500)
+    logging_setup.record_server_error("/api/trails", 503)
+    await _settle()
+    doc = await db.health_hourly.find_one({"_id": _this_hour()})
+    assert doc["http_5xx"] == 4 and doc["ai_failures"] == 2
+    await db.health_hourly.delete_many({})
+
+
+@pytest.mark.asyncio
+async def test_counter_failure_never_breaks_the_request(client, logs, monkeypatch):
+    import backend.app.database as dbmod
+    real = dbmod.get_db
+
+    class Boom:
+        def update_one(self, *a, **k):
+            raise RuntimeError("mongo down")
+
+    class FakeDb:
+        def __getitem__(self, name):
+            return Boom() if name == "health_hourly" else real()[name]
+
+        def __getattr__(self, name):
+            return getattr(real(), name)
+
+    monkeypatch.setattr(dbmod, "get_db", lambda: FakeDb())
+    r = await client.post("/api/admin/health/test-error", headers=login("boss"))
+    assert r.status_code == 500 and r.json()["reason"] == "server_error"
+    await _settle()
+    warns = [l for l in logs() if l["severity"] == "WARNING" and "health_hourly" in l["message"]]
+    assert len(warns) == 1 and "RuntimeError" in warns[0]["message"]
+
+
+@pytest.mark.asyncio
+async def test_counter_timeout_is_swallowed(client, logs, monkeypatch):
+    monkeypatch.setattr(logging_setup, "HEALTH_HOURLY_TIMEOUT_S", 0.01)
+
+    class Slow:
+        async def update_one(self, *a, **k):
+            await asyncio.sleep(1)
+
+    class FakeDb:
+        def __getitem__(self, name):
+            return Slow()
+
+    import backend.app.database as dbmod
+    monkeypatch.setattr(dbmod, "get_db", lambda: FakeDb())
+    logging_setup.record_server_error("/x", 500)
+    await _settle()
+    assert any("health_hourly" in l["message"] for l in logs() if l["severity"] == "WARNING")
+
+
+@pytest.mark.asyncio
+async def test_health_hourly_has_ttl_index(client):
+    from backend.app.database import ensure_indexes
+    await ensure_indexes()
+    info = await get_db().health_hourly.index_information()
+    assert info["health_hourly_ttl"]["expireAfterSeconds"] == 30 * 24 * 3600
+
+
+@pytest.mark.asyncio
+async def test_admin_health_includes_5xx_and_ai_failures(client):
+    db = get_db()
+    await db.health_hourly.delete_many({})
+    hour = _this_hour()
+    await db.health_hourly.insert_many([
+        {"_id": hour, "hour": hour, "http_5xx": 5, "ai_failures": 2},
+        {"_id": hour.replace(year=2020), "hour": hour.replace(year=2020), "http_5xx": 9}])
+    r = await client.get("/api/admin/health", headers=login("boss"))
+    body = r.json()
+    assert body["hours"][-1]["http_5xx"] == 5 and body["hours"][-1]["ai_failures"] == 2
+    assert body["hours"][0]["http_5xx"] == 0
+    assert body["totals"]["http_5xx"] == 5 and body["totals"]["ai_failures"] == 2
+    await db.health_hourly.delete_many({})
 
 
 # ---- client error grouping --------------------------------------------------------------

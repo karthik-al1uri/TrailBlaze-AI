@@ -12,12 +12,14 @@ interface HourRow {
   ai_calls: number;
   thumbs_up: number;
   thumbs_down: number;
+  http_5xx: number;
+  ai_failures: number;
 }
 
 interface HealthData {
   generated_at: string;
   hours: HourRow[];
-  totals: { client_errors: number; user_reports: number; ai_calls: number; thumbs_up: number; thumbs_down: number };
+  totals: { client_errors: number; user_reports: number; ai_calls: number; thumbs_up: number; thumbs_down: number; http_5xx: number; ai_failures: number };
   thumbs_down_rate: number | null;
   assistant_unavailable: string;
   quota_hits: string;
@@ -67,17 +69,19 @@ function Body({ d }: { d: HealthData }) {
     <div className="space-y-3">
       <dl className="grid grid-cols-2 gap-2 md:grid-cols-3">
         <Tile label="App errors, 24 h" value={String(d.totals.client_errors)} testId="health-errors" />
+        <Tile label="Server errors (5xx), 24 h" value={String(d.totals.http_5xx)} testId="health-5xx" />
+        <Tile label="AI failures, 24 h" value={String(d.totals.ai_failures)} testId="health-ai-failures" />
         <Tile label="User reports, 24 h" value={String(d.totals.user_reports)} />
         <Tile label="AI calls, 24 h" value={String(d.totals.ai_calls)} />
         <Tile label="Thumbs down rate, 24 h" value={rate} />
-        <Tile label="Assistant unavailable" value="Not recorded" />
+        <Tile label="Assistant unavailable" value="See AI failures" />
         <Tile label="Quota hits" value="Not recorded" />
         <Tile label="AI latency p50 / p95" value="Not recorded" />
         <Tile label="Backend build" value={d.build.backend_build_id} testId="health-build" />
         <Tile label="Last error's build" value={d.build.last_client_error_build ?? "None"} />
       </dl>
       <p className="text-sm text-muted">
-        Assistant unavailable, quota hits and AI latency are not stored in the database. They are in the Cloud Run
+        Quota hits and AI latency are not stored in the database. Server errors and AI failures (chat answered 503) count only failed requests. They are in the Cloud Run
         request log (see docs/monitoring.md).
       </p>
       <TableScroll label="Counts per hour">
@@ -87,6 +91,8 @@ function Body({ d }: { d: HealthData }) {
             <tr>
               <th scope="col" className={TH}>Hour</th>
               <th scope="col" className={TH}>App errors</th>
+              <th scope="col" className={TH}>Server errors</th>
+              <th scope="col" className={TH}>AI failures</th>
               <th scope="col" className={TH}>User reports</th>
               <th scope="col" className={TH}>AI calls</th>
               <th scope="col" className={TH}>Thumbs up</th>
@@ -98,6 +104,8 @@ function Body({ d }: { d: HealthData }) {
               <tr key={h.hour} className="border-b border-border last:border-b-0">
                 <td className={`${TD} whitespace-nowrap`}>{hourLabel(h.hour)}</td>
                 <td className={TD}>{h.client_errors}</td>
+                <td className={TD}>{h.http_5xx}</td>
+                <td className={TD}>{h.ai_failures}</td>
                 <td className={TD}>{h.user_reports}</td>
                 <td className={TD}>{h.ai_calls}</td>
                 <td className={TD}>{h.thumbs_up}</td>

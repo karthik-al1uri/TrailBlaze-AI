@@ -5,10 +5,12 @@ Computed from collections that already exist; nothing new is stored.
   user_reports    `feedback` documents by created_at
   ai_calls        `ai_usage` documents by created_at (successful calls only)
   thumbs          `ai_feedback` by created_at and rating
+  http_5xx, ai_failures  `health_hourly` (one document per UTC hour, written by the request
+                  middleware only when a response is 5xx; ai_failures = chat routes with 503)
 Not stored in MongoDB, so reported as "not recorded" (they are in the Cloud Run request
-log: status 503 on /api/chat* for assistant unavailable, 429 for quota and rate limits,
-latency_ms for AI latency; see docs/monitoring.md):
-  assistant-unavailable and quota outcomes, AI latency p50/p95.
+log: 429 for quota and rate limits, latency_ms for AI latency; see docs/monitoring.md):
+  quota outcomes, AI latency p50/p95. Assistant unavailable has no single figure here; its
+  hourly count is `ai_failures`.
 
 POST /api/admin/health/test-error raises a marked exception for the fire drill.
 """
@@ -41,7 +43,8 @@ async def health_counts():
     start = _hour(now) - timedelta(hours=HOURS - 1)
     slots = [start + timedelta(hours=i) for i in range(HOURS)]
     rows = {s: {"hour": iso_utc(s), "client_errors": 0, "user_reports": 0,
-                "ai_calls": 0, "thumbs_up": 0, "thumbs_down": 0} for s in slots}
+                "ai_calls": 0, "thumbs_up": 0, "thumbs_down": 0,
+                "http_5xx": 0, "ai_failures": 0} for s in slots}
 
     def bump(when, field, n=1):
         if isinstance(when, datetime):
@@ -64,6 +67,12 @@ async def health_counts():
         if d.get("rating") in ("up", "down"):
             bump(d.get("created_at"), f"thumbs_{d['rating']}")
 
+    async for d in db.health_hourly.find({"_id": {"$gte": start}}):
+        for field in ("http_5xx", "ai_failures"):
+            n = d.get(field)
+            if isinstance(n, int):
+                bump(d["_id"], field, n)
+
     hours = [rows[s] for s in slots]
     up = sum(r["thumbs_up"] for r in hours)
     down = sum(r["thumbs_down"] for r in hours)
@@ -77,6 +86,8 @@ async def health_counts():
             "user_reports": sum(r["user_reports"] for r in hours),
             "ai_calls": sum(r["ai_calls"] for r in hours),
             "thumbs_up": up, "thumbs_down": down,
+            "http_5xx": sum(r["http_5xx"] for r in hours),
+            "ai_failures": sum(r["ai_failures"] for r in hours),
         },
         "thumbs_down_rate": round(down / (up + down), 4) if up + down else None,
         "assistant_unavailable": NOT_RECORDED,
