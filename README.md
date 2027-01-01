@@ -2,9 +2,9 @@
 
 A search-first trail guide for Colorado: find a hike in plain words, see it on a map, check conditions and weather, and ask an assistant that answers from real trail data.
 
-![TrailBlaze AI on desktop: a trail open on its Route tab, with the route drawn on the topo map, the elevation profile and a GPX download](docs/assets/screenshot-desktop.jpg)
+![TrailBlaze AI on desktop: a search for easy, dog-friendly trails near Boulder, with the result list on the left and the topo map on the right showing length pills and dots for the matching trails](docs/assets/screenshot-desktop.jpg)
 
-<img src="docs/assets/screenshot-mobile.jpg" alt="TrailBlaze AI on a phone: the Explore sheet over the map, with search, filters and the trail list" width="280">
+<img src="docs/assets/screenshot-mobile.jpg" alt="TrailBlaze AI on a phone: search results as a bottom sheet over the topo map, with length pills and dots for easy trails near Boulder" width="280">
 
 ## Features
 
