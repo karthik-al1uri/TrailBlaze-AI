@@ -49,7 +49,7 @@ export function ToastProvider({ children }: { children: ReactNode }) {
         createPortal(
           <div
             role="status"
-            className="pointer-events-none fixed inset-x-0 bottom-20 z-toast flex justify-center px-4"
+            className="pointer-events-none fixed inset-x-0 bottom-[calc(5rem+env(safe-area-inset-bottom,0px))] z-toast flex justify-center px-4"
           >
             {toast && (
               <div

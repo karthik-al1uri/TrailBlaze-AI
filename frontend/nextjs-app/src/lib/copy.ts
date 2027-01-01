@@ -56,6 +56,7 @@ export const COPY = {
   popupClosed: "The sign-in window was closed before it finished. Please try again.",
   popupBlocked: "Your browser blocked the sign-in window. Allow pop-ups for this site and try again.",
   signInFailed: "We couldn't sign you in. Please try again.",
+  signInDidntFinish: "Sign-in didn't finish. Try again.",
   signInUnavailable: "Sign-in isn't available right now. Please try again later.",
   signInNetwork: "Can't reach the sign-in service. Check your connection and try again.",
   deleteSignInLeft:

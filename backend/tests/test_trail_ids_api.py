@@ -114,6 +114,32 @@ async def test_featured_uses_trail_locations_per_trail(api):
 
 
 @pytest.mark.asyncio
+async def test_featured_payload_is_trimmed(api, db):
+    await db.trails.insert_one(_trail(
+        "osm:rich", "osm", name="Rich Trail", length_miles=3.14159, trailblaze_score=77.777,
+        hiking=True, hp_rating=4.5, hp_condition="Dry", hp_summary=None, dogs=None,
+        wildlife_alert=False, wildlife_alert_species=[],
+        reviews=[{"rating": 4}, {"rating": 5}, {"rating": 4}]))
+    await db.trail_locations.insert_one(
+        {"trail_id": "osm:rich", "source": "osm", "name": "Rich Trail", "lat": 39.123456789, "lng": -105.987654321})
+    body = (await api.get("/api/trails/featured")).json()
+    rich = {t["trail_id"]: t for t in body["trails"]}["osm:rich"]
+    assert rich["lat"] == 39.12346 and rich["lng"] == -105.98765
+    assert rich["trailblaze_score"] == 77.8 and rich["avg_rating"] == 4.3
+    assert rich["length_miles"] == 3.14
+    assert rich["review_count"] == 3
+    # fields no client code reads, nulls and inactive alerts are not sent
+    allowed = {"trail_id", "name", "difficulty", "length_miles", "elevation_gain_ft", "manager", "region",
+               "source", "location", "nearby_city", "lat", "lng", "dogs", "surface", "avg_rating",
+               "review_count", "hp_summary", "trailblaze_score", "wildlife_alert", "wildlife_alert_species"}
+    for t in body["trails"]:
+        assert set(t) <= allowed
+        assert None not in t.values()
+    assert not {"hiking", "hp_rating", "hp_condition", "wildlife_alert"} & set(rich)
+    assert len((await api.get("/api/trails/featured")).content) < 2000 * len(body["trails"])
+
+
+@pytest.mark.asyncio
 async def test_featured_returns_unrated_trails(api, db):
     await db.trails.insert_many([
         _trail("osm:u1", "osm", name="Unrated One", difficulty="unknown"),

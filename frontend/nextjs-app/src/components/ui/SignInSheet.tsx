@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useState } from "react";
-import { closeSignIn, signInWithGoogle, useSignInOpen } from "@/lib/auth";
+import { closeSignIn, signInWithGoogle, useRedirectError, useSignInOpen } from "@/lib/auth";
 import { Button } from "./Button";
 import { Modal } from "./Modal";
 
@@ -17,7 +17,9 @@ export function SignInSheet({ open, onClose }: SignInSheetProps) {
   const isOpen = open ?? storeOpen;
   const close = onClose ?? closeSignIn;
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [localError, setError] = useState<string | null>(null);
+  const redirectError = useRedirectError();
+  const error = localError ?? redirectError;
 
   async function go() {
     setBusy(true);

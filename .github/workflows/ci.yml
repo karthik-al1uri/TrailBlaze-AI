@@ -99,6 +99,9 @@ jobs:
       MONGO_URI: mongodb://127.0.0.1:27017
       MONGO_DB_NAME: trailblaze_ci
       PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD: "1"
+      # Public Firebase project id (not a secret): the build then creates the /__/auth proxy that
+      # production has, so launch.spec.ts can test it. Sign-in itself stays on the e2e bypass.
+      NEXT_PUBLIC_FIREBASE_PROJECT_ID: trailblaze-ai-518501-6a297
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
