@@ -94,6 +94,8 @@ _ALLOWED = {
     "ai/llm_config.py", "backend/app/services/usage.py",
     # prose only, not model calls (docs diagram and a benchmark docstring)
     "docs/assets/diagrams/src/make_diagrams.py", "scripts/bench_speed.py",
+    # the comparison harness lists gpt-4o-mini as a model to evaluate (owner decision), not a call
+    "scripts/eval_models.py",
 }
 
 
@@ -109,3 +111,18 @@ def test_no_hardcoded_retired_model_string():
         if "gpt-4o-mini" in path.read_text(errors="ignore"):
             offenders.append(rel)
     assert not offenders, offenders
+
+
+def test_per_model_defaults_lowest_cost_settings(monkeypatch):
+    from ai.llm_config import get_chat_llm, model_defaults
+    monkeypatch.setenv("OPENAI_API_KEY", "sk-test")
+    luna = model_defaults("gpt-6-luna")
+    assert luna["reasoning_effort"] == "none" and luna["max_tokens"] == 400 and luna["temperature"] is None
+    assert model_defaults("gpt-4o-mini")["temperature"] == 0
+    assert model_defaults("gemma-4-31b-it")["max_tokens"] > 400          # its <thought> block counts
+    monkeypatch.setenv("CHAT_MODEL", "gpt-6-luna")
+    llm = get_chat_llm()
+    assert llm.reasoning_effort == "none" and llm.max_tokens == 400
+    assert llm.temperature is None                                       # luna rejects temperature 0
+    monkeypatch.setenv("CHAT_MODEL", "gpt-4o-mini")
+    assert get_chat_llm().temperature == 0

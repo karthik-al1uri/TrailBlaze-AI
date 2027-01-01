@@ -86,10 +86,64 @@ def signals(query: str) -> Dict[str, Any]:
             "national_park": any(kw in query.lower() for kw in NP_KEYWORDS)}
 
 
-def rule_route(query: str, chat_history: Optional[List[Dict[str, str]]] = None
-               ) -> Optional[Dict[str, Any]]:
-    """The route for a clear question, or None when the model should decide."""
+# Clearly not about Colorado trails: answered briefly with no retrieval and no weather call.
+OUTSIDE_COLORADO = [
+    "yosemite", "zion", "grand canyon", "yellowstone", "grand teton", "california", "utah",
+    "arizona", "new mexico", "wyoming", "oregon", "alaska", "hawaii", "montana", "moab",
+    "sedona", "tokyo", "paris", "london", "alps", "everest", "patagonia", "appalachian",
+    "smoky mountains", "glacier national park", "mount rainier", "banff", "switzerland",
+    "new zealand", "iceland", "peru", "nepal",
+]
+# Words that make a question off-topic even when it also says "trail" ("scrape trail data").
+OFFTOPIC_STRONG = {
+    "recipe", "recipes", "bitcoin", "crypto", "homework", "essay", "poem", "nfl", "nba",
+    "election", "python", "javascript", "lyrics", "horoscope", "mortgage", "taxes", "stocks",
+}
+# Words that only mean off-topic when the question has no hiking words.
+OFFTOPIC_WORDS = OFFTOPIC_STRONG | {
+    "pizza", "burger", "restaurant", "restaurants", "brewery", "stock", "joke", "jokes",
+    "movie", "movies", "president", "dating", "lawyer", "translate",
+}
+
+
+def offtopic(query: str, sig: Optional[Dict[str, Any]] = None) -> bool:
+    """True for a question that is plainly off-topic or about a place outside Colorado."""
+    sig = sig or signals(query)
+    n = norm(query)
+    if sig["place"]:
+        return False
+    if any(re.search(rf"(?<![a-z0-9]){re.escape(p)}(?![a-z0-9])", n) for p in OUTSIDE_COLORADO):
+        return True
+    words = set(n.split())
+    if words & OFFTOPIC_STRONG:
+        return True
+    return bool(words & OFFTOPIC_WORDS) and not sig["generic"] and not sig["national_park"]
+
+
+def rule_route(query: str, chat_history: Optional[List[Dict[str, str]]] = None,
+               app_context: Optional[Dict[str, Any]] = None) -> Optional[Dict[str, Any]]:
+    """The route for a clear question, or None when the model should decide.
+
+    Follow-ups ("the second one", "what about dog-friendly ones?") are routed with the
+    conversation in mind: about a trail already shown they go to retrieval of that trail
+    (plus weather when asked); a weather follow-up with no trail to refer to stays weather.
+    """
+    from ai.langgraph.context import resolve_followup, shown_trails
+
     sig = signals(query)
+    if offtopic(query, sig):
+        return {"route": "offtopic", "route_method": "rule"}
+    fu = resolve_followup(query, chat_history, app_context) if (chat_history or app_context) else {}
+    kind = fu.get("kind")
+    if kind in ("ordinal", "set", "pronoun") and not sig["national_park"]:
+        has_ref = bool(shown_trails(chat_history) or (app_context or {}).get("open_trail"))
+        if sig["weather"] and not has_ref:
+            return {"route": "weather", "route_method": "rule"}
+        if has_ref or kind in ("ordinal", "set"):
+            return {"route": "both" if sig["weather"] else "trail", "route_method": "rule"}
+    if kind == "refine" and not sig["weather"] and not sig["national_park"] and not sig["trail"] \
+            and not sig["generic"]:
+        return {"route": "trail", "route_method": "rule"}
     if sig["national_park"]:
         return {"route": "national_park", "source_filter": ["NPS"],
                 "region_filter": "Rocky Mountains", "route_method": "rule"}

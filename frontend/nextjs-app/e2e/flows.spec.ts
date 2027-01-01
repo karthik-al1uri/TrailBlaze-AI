@@ -148,6 +148,7 @@ test.describe("flows @ci", () => {
           trails_referenced: [
             { trail_id: MESA, source: "cotrex", name: "Mesa Trail", difficulty: "easy", length_miles: 3.9 },
           ],
+          trail_ids: [MESA],
         }),
       }),
     );

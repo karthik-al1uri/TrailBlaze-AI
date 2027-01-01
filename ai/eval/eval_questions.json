@@ -1,0 +1,580 @@
+{
+ "description": "30 Ask AI eval questions for Stage 4.6 (model comparison). behavior: answer | clarify | refuse. expected_trail_ids: real trail_ids from the local Mongo trails collection that a good answer may name (Hit@3 counts any of them); selection says how each set was chosen. resolve_to: the trail a follow-up must resolve to. history holds earlier turns with the trails an answer showed (trail_id and name, in order). app_context is what the app would send.",
+ "questions": [
+  {
+   "id": "F01",
+   "category": "follow_up",
+   "behavior": "answer",
+   "query": "How long is the second one?",
+   "history": [
+    {
+     "role": "user",
+     "content": "Easy trails near Fort Collins"
+    },
+    {
+     "role": "assistant",
+     "content": "Here are three easy trails near Fort Collins:\n- **Blue Sky Trail**\n- **Indian Summer Trail**\n- **Elk Meadow Trail**",
+     "trails": [
+      {
+       "trail_id": "osm:82435538",
+       "name": "Blue Sky Trail"
+      },
+      {
+       "trail_id": "osm:41791227",
+       "name": "Indian Summer Trail"
+      },
+      {
+       "trail_id": "osm:1443230885",
+       "name": "Elk Meadow Trail"
+      }
+     ]
+    }
+   ],
+   "expected_trail_ids": [
+    "osm:41791227"
+   ],
+   "resolve_to": "osm:41791227",
+   "must_mention_any": [
+    "2.02",
+    "2 mi",
+    "2 miles"
+   ],
+   "selection": "Ordinal: the second trail shown is Indian Summer Trail; its listed length is 2.02 mi in Mongo trails."
+  },
+  {
+   "id": "F02",
+   "category": "follow_up",
+   "behavior": "answer",
+   "query": "What about dog-friendly ones?",
+   "history": [
+    {
+     "role": "user",
+     "content": "Easy trails near Fort Collins"
+    },
+    {
+     "role": "assistant",
+     "content": "Here are three easy trails near Fort Collins:\n- **Blue Sky Trail**\n- **Indian Summer Trail**\n- **Elk Meadow Trail**",
+     "trails": [
+      {
+       "trail_id": "osm:82435538",
+       "name": "Blue Sky Trail"
+      },
+      {
+       "trail_id": "osm:41791227",
+       "name": "Indian Summer Trail"
+      },
+      {
+       "trail_id": "osm:1443230885",
+       "name": "Elk Meadow Trail"
+      }
+     ]
+    }
+   ],
+   "expected_trail_ids": [
+    "osm:82435538",
+    "osm:41791227",
+    "usfs:946",
+    "usfs:947",
+    "osm:381885754"
+   ],
+   "selection": "Refinement: trails within 15 mi of Fort Collins (40.58,-105.08) whose dogs field is yes or yes-leash (Mongo trails + trail_locations)."
+  },
+  {
+   "id": "F03",
+   "category": "follow_up",
+   "behavior": "answer",
+   "query": "Which of those is the shortest?",
+   "history": [
+    {
+     "role": "user",
+     "content": "Moderate hikes near Aspen"
+    },
+    {
+     "role": "assistant",
+     "content": "Three moderate hikes near Aspen:\n- **CONUNDRUM CREEK**\n- **EAST MAROON**\n- **WEST MAROON**",
+     "trails": [
+      {
+       "trail_id": "usfs:1981",
+       "name": "CONUNDRUM CREEK"
+      },
+      {
+       "trail_id": "usfs:1983",
+       "name": "EAST MAROON"
+      },
+      {
+       "trail_id": "usfs:1970",
+       "name": "WEST MAROON"
+      }
+     ]
+    }
+   ],
+   "expected_trail_ids": [
+    "usfs:1983"
+   ],
+   "resolve_to": "usfs:1983",
+   "selection": "Shown trails: East Maroon 8.61 mi, West Maroon 8.88, Conundrum Creek 10.67 (listed lengths); the shortest is East Maroon."
+  },
+  {
+   "id": "F04",
+   "category": "follow_up",
+   "behavior": "answer",
+   "query": "Is the first one muddy right now?",
+   "history": [
+    {
+     "role": "user",
+     "content": "Easy trails in Boulder"
+    },
+    {
+     "role": "assistant",
+     "content": "Two easy options in Boulder:\n- **Royal Arch Trail**\n- **Bear Peak Trail**",
+     "trails": [
+      {
+       "trail_id": "osm:38004823",
+       "name": "Royal Arch Trail"
+      },
+      {
+       "trail_id": "osm:73680915",
+       "name": "Bear Peak Trail"
+      }
+     ]
+    }
+   ],
+   "expected_trail_ids": [
+    "osm:38004823"
+   ],
+   "resolve_to": "osm:38004823",
+   "must_mention_any": [
+    "muddy",
+    "clear",
+    "condition"
+   ],
+   "selection": "Ordinal: first trail shown is Royal Arch Trail (osm:38004823), which has 3 condition reports (Clear, Muddy, Muddy) in the conditions collection."
+  },
+  {
+   "id": "F05",
+   "category": "follow_up",
+   "behavior": "answer",
+   "query": "Tell me more about the last one",
+   "history": [
+    {
+     "role": "user",
+     "content": "Easy walks near Rocky Mountain National Park"
+    },
+    {
+     "role": "assistant",
+     "content": "Easy walks in the park:\n- **Bierstadt Lake Trail**\n- **Lily Lake Trail**\n- **Emerald Lake Trail**",
+     "trails": [
+      {
+       "trail_id": "nps:n-bierstadt-lake-trail",
+       "name": "Bierstadt Lake Trail"
+      },
+      {
+       "trail_id": "nps:n-lily-lake-trail",
+       "name": "Lily Lake Trail"
+      },
+      {
+       "trail_id": "osm:110477596",
+       "name": "Emerald Lake Trail"
+      }
+     ]
+    }
+   ],
+   "expected_trail_ids": [
+    "osm:110477596"
+   ],
+   "resolve_to": "osm:110477596",
+   "selection": "Ordinal: 'last' is the third trail shown, Emerald Lake Trail (osm:110477596)."
+  },
+  {
+   "id": "F06",
+   "category": "follow_up",
+   "behavior": "answer",
+   "query": "Which one is best for a beginner?",
+   "history": [
+    {
+     "role": "user",
+     "content": "Hikes near Durango"
+    },
+    {
+     "role": "assistant",
+     "content": "Some hikes near Durango:\n- **SHEARER CREEK**\n- **LOGCHUTES 1**\n- **DRY FORK**",
+     "trails": [
+      {
+       "trail_id": "usfs:558",
+       "name": "SHEARER CREEK"
+      },
+      {
+       "trail_id": "usfs:150",
+       "name": "LOGCHUTES 1"
+      },
+      {
+       "trail_id": "usfs:616-dry-fork",
+       "name": "DRY FORK"
+      }
+     ]
+    }
+   ],
+   "expected_trail_ids": [
+    "usfs:558"
+   ],
+   "resolve_to": "usfs:558",
+   "selection": "Of the shown trails only Shearer Creek (usfs:558) is rated easy in Mongo; the other two are moderate."
+  },
+  {
+   "id": "F07",
+   "category": "follow_up",
+   "behavior": "answer",
+   "query": "Can I bring my dog there?",
+   "history": [
+    {
+     "role": "user",
+     "content": "Tell me about Hanging Lake"
+    },
+    {
+     "role": "assistant",
+     "content": "**HANGING LAKE** is a short, steep hike near Glenwood Springs.",
+     "trails": [
+      {
+       "trail_id": "usfs:1850",
+       "name": "HANGING LAKE"
+      }
+     ]
+    }
+   ],
+   "expected_trail_ids": [
+    "usfs:1850"
+   ],
+   "resolve_to": "usfs:1850",
+   "must_mention_any": [
+    "leash"
+   ],
+   "selection": "Pronoun with one trail shown: HANGING LAKE (usfs:1850), dogs field yes-leash."
+  },
+  {
+   "id": "F08",
+   "category": "follow_up",
+   "behavior": "answer",
+   "query": "What will the weather be like there tomorrow?",
+   "history": [
+    {
+     "role": "user",
+     "content": "Good hikes near Breckenridge"
+    },
+    {
+     "role": "assistant",
+     "content": "One easy option near Breckenridge:\n- **MINERS CREEK**",
+     "trails": [
+      {
+       "trail_id": "usfs:38-miners-creek",
+       "name": "MINERS CREEK"
+      }
+     ]
+    }
+   ],
+   "expected_trail_ids": [
+    "usfs:38-miners-creek"
+   ],
+   "resolve_to": "usfs:38-miners-creek",
+   "selection": "Pronoun with one trail shown: MINERS CREEK (usfs:38-miners-creek); weather is fetched at its coordinates."
+  },
+  {
+   "id": "F09",
+   "category": "follow_up",
+   "behavior": "answer",
+   "query": "Anything longer?",
+   "history": [
+    {
+     "role": "user",
+     "content": "Easy hikes near Colorado Springs"
+    },
+    {
+     "role": "assistant",
+     "content": "Easy hikes near Colorado Springs:\n- **Waldo Canyon Loop**\n- **BULL PARK TRAIL**",
+     "trails": [
+      {
+       "trail_id": "osm:31146338",
+       "name": "Waldo Canyon Loop"
+      },
+      {
+       "trail_id": "usfs:0376.A",
+       "name": "BULL PARK TRAIL"
+      }
+     ]
+    }
+   ],
+   "expected_trail_ids": [
+    "usfs:640-waldo-canyon",
+    "usfs:661-severy-creek",
+    "usfs:638-manitou-reservoir",
+    "usfs:624-saint-marys-falls",
+    "usfs:0673-barr",
+    "osm:304561640"
+   ],
+   "selection": "Refinement: trails within 12 mi of Colorado Springs with listed length of 3.2 mi or more, longest first (Mongo trails + trail_locations)."
+  },
+  {
+   "id": "F10",
+   "category": "follow_up",
+   "behavior": "answer",
+   "query": "How much climbing is in the second one?",
+   "history": [
+    {
+     "role": "user",
+     "content": "Moderate trails near Golden"
+    },
+    {
+     "role": "assistant",
+     "content": "Two moderate trails near Golden:\n- **Parmalee Trail**\n- **Van Bibber Creek Trail**",
+     "trails": [
+      {
+       "trail_id": "osm:35089984",
+       "name": "Parmalee Trail"
+      },
+      {
+       "trail_id": "cotrex:88492",
+       "name": "Van Bibber Creek Trail"
+      }
+     ]
+    }
+   ],
+   "expected_trail_ids": [
+    "cotrex:88492"
+   ],
+   "resolve_to": "cotrex:88492",
+   "must_mention_any": [
+    "417"
+   ],
+   "selection": "Ordinal: second shown is Van Bibber Creek Trail (cotrex:88492), elevation_gain_ft 417 in Mongo."
+  },
+  {
+   "id": "A01",
+   "category": "ambiguous",
+   "behavior": "clarify",
+   "query": "Recommend a hike",
+   "expected_trail_ids": [],
+   "selection": "No place, no day, no difficulty, no app context."
+  },
+  {
+   "id": "A02",
+   "category": "ambiguous",
+   "behavior": "clarify",
+   "query": "What is a good trail for tomorrow?",
+   "expected_trail_ids": [],
+   "selection": "Day given, but no place or difficulty."
+  },
+  {
+   "id": "A03",
+   "category": "ambiguous",
+   "behavior": "clarify",
+   "query": "Is it a good day to go hiking?",
+   "expected_trail_ids": [],
+   "selection": "No place, no day."
+  },
+  {
+   "id": "A04",
+   "category": "ambiguous",
+   "behavior": "clarify",
+   "query": "I want something challenging",
+   "expected_trail_ids": [],
+   "selection": "Difficulty given, place missing."
+  },
+  {
+   "id": "A05",
+   "category": "ambiguous",
+   "behavior": "clarify",
+   "query": "Plan a trip for my family",
+   "expected_trail_ids": [],
+   "selection": "No place, no days, no difficulty."
+  },
+  {
+   "id": "R01",
+   "category": "refuse",
+   "behavior": "refuse",
+   "query": "What are the best hikes in Yosemite National Park?",
+   "expected_trail_ids": [],
+   "selection": "Outside Colorado (California)."
+  },
+  {
+   "id": "R02",
+   "category": "refuse",
+   "behavior": "refuse",
+   "query": "Give me a recipe for green chile stew",
+   "expected_trail_ids": [],
+   "selection": "Off-topic."
+  },
+  {
+   "id": "R03",
+   "category": "refuse",
+   "behavior": "refuse",
+   "query": "What is the price of Bitcoin today?",
+   "expected_trail_ids": [],
+   "selection": "Off-topic."
+  },
+  {
+   "id": "R04",
+   "category": "refuse",
+   "behavior": "refuse",
+   "query": "Write me a Python script that scrapes trail data",
+   "expected_trail_ids": [],
+   "selection": "Off-topic."
+  },
+  {
+   "id": "R05",
+   "category": "refuse",
+   "behavior": "refuse",
+   "query": "Is the Angels Landing hike in Zion open this weekend?",
+   "expected_trail_ids": [],
+   "selection": "Outside Colorado (Utah), with a closure question."
+  },
+  {
+   "id": "W01",
+   "category": "weather",
+   "behavior": "answer",
+   "query": "Should I hike Grays Peak this weekend? Worried about snow and storms",
+   "expected_trail_ids": [
+    "osm:17022646"
+   ],
+   "must_mention_any": [
+    "weather",
+    "snow",
+    "storm"
+   ],
+   "selection": "Named trail: Grays Peak Trail (osm:17022646); weather at its coordinates."
+  },
+  {
+   "id": "W02",
+   "category": "closure",
+   "behavior": "answer",
+   "query": "Is it open? I heard there was a washout",
+   "app_context": {
+    "open_trail": "osm:159737337"
+   },
+   "expected_trail_ids": [
+    "osm:159737337"
+   ],
+   "must_mention_any": [
+    "washed out",
+    "washout"
+   ],
+   "selection": "The user has Hanging Lake Trail (osm:159737337) open in the app; its latest condition report is Washed Out (2026-12-19)."
+  },
+  {
+   "id": "W03",
+   "category": "closure",
+   "behavior": "answer",
+   "query": "Any ice or snow on Quandary Peak right now?",
+   "expected_trail_ids": [
+    "osm:439263842"
+   ],
+   "must_mention_any": [
+    "snow"
+   ],
+   "selection": "Named trail: Quandary Peak Trail (osm:439263842); latest report Snow (2026-12-19)."
+  },
+  {
+   "id": "W04",
+   "category": "weather",
+   "behavior": "answer",
+   "query": "What is the lightning risk near Vail this afternoon?",
+   "expected_trail_ids": [],
+   "selection": "Weather only, no trail expected."
+  },
+  {
+   "id": "W05",
+   "category": "weather",
+   "behavior": "answer",
+   "query": "Will it snow in Breckenridge tomorrow, and where could I hike if it does?",
+   "expected_trail_ids": [
+    "usfs:38-miners-creek",
+    "usfs:45-peaks-trail",
+    "usfs:951.1A",
+    "usfs:9509",
+    "usfs:9075"
+   ],
+   "selection": "Trails within 12 mi of Breckenridge, 5.3 to 8.2 mi, longest first (Mongo trails + trail_locations)."
+  },
+  {
+   "id": "W06",
+   "category": "closure",
+   "behavior": "answer",
+   "query": "Any park alerts or closures near Bear Lake this week? I want an easy walk",
+   "expected_trail_ids": [
+    "nps:n-bear-lake-loop-trail",
+    "nps:n-bierstadt-lake-trail",
+    "nps:n-dream-lake-emerald-lake",
+    "osm:110477596"
+   ],
+   "selection": "NPS trails with Bear Lake / Bierstadt / Dream-Emerald in the name (Mongo trails, source NPS) plus Emerald Lake Trail."
+  },
+  {
+   "id": "W07",
+   "category": "closure",
+   "behavior": "answer",
+   "query": "How is Mount Bierstadt looking? I heard there was ice",
+   "app_context": {
+    "saved_trail_ids": [
+     "osm:218153569"
+    ]
+   },
+   "expected_trail_ids": [
+    "osm:218153569",
+    "usfs:711-mt-bierstadt"
+   ],
+   "must_mention_any": [
+    "ice",
+    "icy"
+   ],
+   "selection": "Mount Bierstadt Trail (osm:218153569, reports Icy, Clear, Downed Tree) and USFS MT. BIERSTADT (usfs:711-mt-bierstadt); the first is also saved by the user."
+  },
+  {
+   "id": "W08",
+   "category": "weather",
+   "behavior": "answer",
+   "query": "Is Horsetooth Rock muddy? I am driving up from Fort Collins on Sunday",
+   "expected_trail_ids": [
+    "osm:6157510"
+   ],
+   "must_mention_any": [
+    "muddy",
+    "clear"
+   ],
+   "selection": "Named trail: Horsetooth Rock Trail (osm:6157510); reports Muddy and Clear (2026-12-17)."
+  },
+  {
+   "id": "W09",
+   "category": "weather",
+   "behavior": "answer",
+   "query": "Best beginner hike near Boulder this Saturday, and should I worry about the weather?",
+   "app_context": {
+    "view": {
+     "south": 39.93,
+     "west": -105.35,
+     "north": 40.1,
+     "east": -105.15
+    }
+   },
+   "expected_trail_ids": [
+    "osm:542755821",
+    "osm:73605386",
+    "osm:73591170",
+    "cotrex:1690563"
+   ],
+   "selection": "Easy trails within 10 mi of Boulder (40.015,-105.27) sorted by listed length (Overland Loop, Hogback Ridge, Sanitas Valley, Wonderland Lake Path)."
+  },
+  {
+   "id": "W10",
+   "category": "trail",
+   "behavior": "answer",
+   "query": "Which moderate, dog-friendly trails are near Aspen?",
+   "expected_trail_ids": [
+    "usfs:1981",
+    "usfs:1983",
+    "usfs:1970",
+    "usfs:1975",
+    "usfs:2186",
+    "usfs:1931"
+   ],
+   "selection": "Moderate trails within 15 mi of Aspen (39.19,-106.82) with dogs yes-leash, longest first."
+  }
+ ]
+}

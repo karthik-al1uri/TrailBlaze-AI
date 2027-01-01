@@ -61,10 +61,13 @@ async def _begin(body: ChatRequest, request: Request, user: dict):
     chat_history = []
     history_cursor = db.chat_history.find(
         {"session_id": session_id},
-        {"_id": 0, "role": 1, "content": 1},
+        {"_id": 0, "role": 1, "content": 1, "trails": 1},
     ).sort("timestamp", 1)
     async for msg in history_cursor:
-        chat_history.append({"role": msg["role"], "content": msg["content"]})
+        entry = {"role": msg["role"], "content": msg["content"]}
+        if msg.get("trails"):  # the trails an earlier answer showed, in order ("the second one")
+            entry["trails"] = msg["trails"]
+        chat_history.append(entry)
     # Exclude the current user message (already saved above) — it's the last one
     if chat_history and chat_history[-1].get("role") == "user":
         chat_history = chat_history[:-1]
@@ -77,7 +80,10 @@ async def _complete(result: dict, session_id: str, user: dict) -> ChatResponse:
     quality = ai_service.run_quality_checks(result)
     answer = result.get("answer", "")
     route = result.get("route", "trail")
-    message_id = await save_message(session_id, "assistant", answer)
+    # Only the checked answer is ever saved, with the trails it names (id and name, in order).
+    shown = [{"trail_id": r.get("trail_id") or "", "name": r["name"]} for r in trail_refs]
+    message_id = await save_message(
+        session_id, "assistant", answer, {"trails": shown} if shown else None)
     calls = result.get("llm_usage") or []
     cached = bool(result.get("cached"))
     await log_usage(
@@ -91,6 +97,7 @@ async def _complete(result: dict, session_id: str, user: dict) -> ChatResponse:
         answer=answer,
         route=route,
         trails_referenced=[TrailReference(**ref) for ref in trail_refs],
+        trail_ids=[r["trail_id"] for r in trail_refs if r.get("trail_id")],
         weather_context=result.get("weather_context", None),
         session_id=session_id,
         quality_check=quality,
@@ -150,7 +157,9 @@ async def chat(body: ChatRequest, request: Request,
     if "text/event-stream" in request.headers.get("accept", ""):
         return _stream_response(body, request, user, session_id, chat_history)
     try:
-        result = await ai_service.run_query(body.query, chat_history=chat_history, language=body.language or "en")
+        result = await ai_service.run_query(
+            body.query, chat_history=chat_history, language=body.language or "en",
+            app_context=body.app_context)
         return await _complete(result, session_id, user)
     except Exception as e:
         # Log the type only; no stack trace to the client.
@@ -172,11 +181,14 @@ async def stream_events(body: ChatRequest, request: Request, user: dict,
         yield sse("meta", {"session_id": session_id})
         async for ev in ai_service.run_query_stream(
                 body.query, chat_history=chat_history, language=body.language or "en",
-                progress=progress):
+                progress=progress, app_context=body.app_context):
             if ev["type"] == "status":
                 yield sse("status", {"step": ev["step"]})
             elif ev["type"] == "delta":
                 yield sse("delta", {"text": ev["text"]})
+            elif ev["type"] == "replace":
+                # The post-check corrected the text: the client swaps it in.
+                yield sse("replace", {"text": ev["text"]})
             elif ev["type"] == "final":
                 try:
                     response = await _complete(ev["result"], session_id, user)
@@ -230,8 +242,8 @@ async def chat_stream(body: ChatRequest, request: Request,
                       user: dict = Depends(require_ai_user)):
     """
     Same as POST /api/chat, but the answer is streamed as server-sent events:
-    meta, status, delta (text as it is written), then done (the full ChatResponse) or
-    error. Errors before the stream starts are the usual JSON 429/403/503.
+    meta, status, delta (text as it is written), an optional replace (the checked text,
+    when the post-check changed it), then done (the full ChatResponse) or error. Errors before the stream starts are the usual JSON 429/403/503.
     """
     started = await _begin(body, request, user)
     if isinstance(started, JSONResponse):

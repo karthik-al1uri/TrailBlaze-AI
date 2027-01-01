@@ -4,13 +4,16 @@ Each function takes a TrailBlazeState and returns a partial state update.
 """
 
 import os
+import re
 import time
 from contextvars import ContextVar
 from typing import Dict, Any, List, Optional
 
 from langchain_core.messages import HumanMessage, SystemMessage, AIMessage
 
-from ai.llm_config import get_chat_llm
+from ai.llm_config import get_chat_llm, strip_thought
+from ai.langgraph import context as ctx
+from ai.langgraph.postcheck import check_answer
 from ai.langgraph.prompt import build_synth_messages, format_context_compact
 from ai.langgraph.router_rules import rule_route, signals
 from ai.langgraph.state import TrailBlazeState
@@ -29,9 +32,12 @@ def _record_usage(messages: list, response) -> None:
         return
     meta = getattr(response, "usage_metadata", None) or {}
     if meta.get("input_tokens") is not None:
-        sink.append({"input_tokens": int(meta.get("input_tokens") or 0),
-                     "output_tokens": int(meta.get("output_tokens") or 0),
-                     "estimated": False})
+        tin = int(meta.get("input_tokens") or 0)
+        tout = int(meta.get("output_tokens") or 0)
+        # Gemini/Gemma count their hidden reasoning only in the total: it is billed as output.
+        if meta.get("total_tokens") is not None:
+            tout = max(tout, int(meta["total_tokens"]) - tin)
+        sink.append({"input_tokens": tin, "output_tokens": tout, "estimated": False})
         return
     prompt = sum(len(str(getattr(m, "content", ""))) for m in messages)
     answer = len(str(getattr(response, "content", "")))
@@ -79,7 +85,7 @@ def llm_route(query: str, chat_history: Optional[list]) -> Dict[str, Any]:
     ]
     response = llm.invoke(messages)
     _record_usage(messages, response)
-    route = response.content.strip().lower()
+    route = strip_thought(response.content).strip().lower()
 
     if route not in ("trail", "weather", "both"):
         route = "both"
@@ -87,10 +93,11 @@ def llm_route(query: str, chat_history: Optional[list]) -> Dict[str, Any]:
     return {"route": route, "route_method": "model"}
 
 
-def route_query(query: str, chat_history: Optional[list]) -> Dict[str, Any]:
+def route_query(query: str, chat_history: Optional[list],
+                app_context: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """Route a question: national-park keywords and the rule router first, else the model."""
     if rules_enabled():
-        hit = rule_route(query, chat_history)
+        hit = rule_route(query, chat_history, app_context)
     else:  # the old behavior: only the national-park keywords skip the model
         sig = signals(query)
         hit = rule_route(query, chat_history) if sig["national_park"] else None
@@ -99,10 +106,28 @@ def route_query(query: str, chat_history: Optional[list]) -> Dict[str, Any]:
     return llm_route(query, chat_history)
 
 
+_NAMED = re.compile(r"\b[A-Z][a-z']{2,}")
+
+
+def upgrade_weather_route(route: str, coords, query: str = "") -> str:
+    """A weather question that names no place but a capitalized name ("snow on Quandary Peak")
+    may be about a trail by name: search for it too, so the weather gets its coordinates.
+
+    With a place or a map area the weather needs no trail; a general question ("weather for
+    hiking") stays weather only.
+    """
+    named = bool(_NAMED.search(query[1:].lstrip())) if query else False
+    return "both" if route == "weather" and not coords and named else route
+
+
 def router_agent(state: TrailBlazeState) -> Dict[str, Any]:
     """Classify the user query: 'trail', 'weather', 'both' or 'national_park'."""
     with timed("routing"):
-        out = route_query(state["user_query"], state.get("chat_history"))
+        out = route_query(state["user_query"], state.get("chat_history"), state.get("app_context"))
+    if out.get("route") == "weather":  # graph path: the pipeline does this with its own place lookup
+        _, coords = resolve_place_ctx(state["user_query"], state.get("chat_history"),
+                                      state.get("app_context"))
+        out = {**out, "route": upgrade_weather_route("weather", coords, state["user_query"])}
     tm = current_timings.get()
     if tm is not None:
         tm.flags["route_method"] = out.get("route_method")
@@ -123,13 +148,73 @@ def resolve_place(query: str):
     return (place, coords) if coords else (None, None)
 
 
+_NEAR_ME = re.compile(r"\b(?:near me|nearby|close to me|around me|close by|my location)\b", re.I)
+
+
+def resolve_place_ctx(query: str, history: Optional[list] = None,
+                      app_context: Optional[Dict[str, Any]] = None):
+    """(place label, coords) for the question, using the conversation and the app.
+
+    Order: a place named in the question; "near me" with a shared location; the place the
+    user searched in the app; the place of the earlier turns (follow-ups only); the map area
+    when it is zoomed in. (None, None) when nothing says where.
+    """
+    from ai.services.geocode import geocode
+
+    place, coords = resolve_place(query)
+    if coords:
+        return place, coords
+    app = app_context or {}
+    if app.get("user_location") and _NEAR_ME.search(query):
+        loc = app["user_location"]
+        return "your location", (loc["lat"], loc["lng"])
+    if app.get("place"):
+        with timed("geocode"):
+            c = geocode(app["place"])
+        if c:
+            return app["place"].lower(), c
+    kind = ctx.followup_kind(query, bool(history))
+    if kind:
+        name = ctx.place_from_history(history)
+        if name:
+            with timed("geocode"):
+                c = geocode(name)
+            if c:
+                return name, c
+    if app.get("view"):
+        cr = ctx.view_center_radius(app["view"])
+        if cr:
+            return "the map area", cr[0]
+    return None, None
+
+
+def _facts_for(docs: list) -> list:
+    """Trail facts for the documents: index metadata plus what the facts provider has."""
+    from ai.services.trail_facts import get_facts
+
+    extra = get_facts([d.metadata.get("trail_id") for d in docs if d.metadata.get("trail_id")])
+    return [ctx.trail_fact(d, extra.get(d.metadata.get("trail_id"))) for d in docs]
+
+
+def _known_trails(faiss_index, followup: Dict[str, Any], app: Dict[str, Any]) -> list:
+    """Real trails named in the conversation or the app (shown, open, saved): id and name."""
+    from ai.rag.retriever import docs_for_ids
+
+    known = [dict(t) for t in followup.get("shown") or []]
+    ids = [t for t in [app.get("open_trail")] + list(app.get("saved_trail_ids") or [])
+           if t and t not in {k["trail_id"] for k in known}]
+    for d in docs_for_ids(faiss_index, ids):
+        known.append({"trail_id": d.metadata.get("trail_id") or "", "name": d.metadata.get("name") or ""})
+    return [k for k in known if k["name"]]
+
+
 def vector_agent(state: TrailBlazeState, faiss_index) -> Dict[str, Any]:
     """
     Retrieve trail documents from FAISS and format them as context.
     Uses location-aware filtering when the user mentions a specific Colorado area.
     Passes source_filter/region_filter from state when set by router.
     """
-    from ai.rag.retriever import retrieve_context, retrieve_near
+    from ai.rag.retriever import docs_for_ids, retrieve_context, retrieve_near
     from ai.services.geography import resolve_location_managers
 
     t_start = time.perf_counter()
@@ -139,23 +224,34 @@ def vector_agent(state: TrailBlazeState, faiss_index) -> Dict[str, Any]:
 
     source_filter = state.get("source_filter")
     region_filter = state.get("region_filter")
-    query = state["user_query"]
-    extra: Dict[str, Any] = {}
+    raw_query = state["user_query"]
+    history = state.get("chat_history") or []
+    app = state.get("app_context") or {}
+    followup = state.get("followup") or ctx.resolve_followup(raw_query, history, app)
+    query = followup.get("query") or raw_query  # a refinement is searched with the earlier question
+    extra: Dict[str, Any] = {"followup": followup}
     docs = None
     notice = ""
+
+    # A follow-up about a trail already shown or open: that trail, no search needed.
+    if followup.get("target_ids"):
+        docs = docs_for_ids(faiss_index, followup["target_ids"]) or None
 
     # Place-aware path: geocode the named place (the pipeline may already have) and
     # restrict to nearby trails
     place, coords = state.get("place_name"), state.get("place_coords")
-    if not coords:
-        place, coords = resolve_place(query)
-    if coords:
+    if docs is None and not coords:
+        place, coords = resolve_place_ctx(raw_query, history, app)
+    if docs is None and coords:
+        radius_mi = 25
+        if place == "the map area" and app.get("view"):
+            radius_mi = (ctx.view_center_radius(app["view"]) or (None, 25))[1]
         docs = retrieve_near(
-            faiss_index, query, coords, radius_mi=25, pool=50, top_k=3,
+            faiss_index, query, coords, radius_mi=radius_mi, pool=50, top_k=3,
             place_name=place.title(),
             filters={"source_filter": source_filter, "region_filter": region_filter},
         )
-        extra = {"place_name": place, "place_coords": coords}
+        extra.update({"place_name": place, "place_coords": coords})
         if docs:
             radius = docs[0].metadata.get("place_radius_mi", 25)
             extra["place_radius_mi"] = radius
@@ -185,6 +281,20 @@ def vector_agent(state: TrailBlazeState, faiss_index) -> Dict[str, Any]:
                 location_managers=location_managers if location_managers else None,
             )
     context = notice + format_context_compact(docs)
+    facts = _facts_for(docs)
+    # A refinement or an unclear "it" keeps the trails already shown in view: their facts go
+    # in too (marked as shown earlier) so the answer can compare or restate them correctly.
+    if followup.get("kind") in ("refine", "pronoun") and not followup.get("target_ids"):
+        have = {d.metadata.get("trail_id") for d in docs}
+        earlier = [d for d in docs_for_ids(faiss_index, [t["trail_id"] for t in followup.get("shown") or []
+                                                         if t.get("trail_id")])
+                   if d.metadata.get("trail_id") not in have][:3]
+        for f in _facts_for(earlier):
+            f["earlier"] = True
+            facts.append(f)
+    extra["trail_facts"] = facts
+    extra["known_trails"] = _known_trails(faiss_index, followup, app)
+    extra["notice"] = notice
     if tm is not None:
         spent = time.perf_counter() - t_start
         spent -= (tm.ms.get("embedding", 0.0) - embed_before) / 1000.0
@@ -241,7 +351,8 @@ def weather_agent(state: TrailBlazeState) -> Dict[str, Any]:
     """Fetch live weather; uses the named place, else the retrieved trails' area."""
     name, coords = state.get("place_name"), state.get("place_coords")
     if not coords and not state.get("retrieved_docs"):
-        name, coords = resolve_place(state["user_query"])
+        name, coords = resolve_place_ctx(
+            state["user_query"], state.get("chat_history"), state.get("app_context"))
     return weather_context_for(state["user_query"], name, coords, state.get("retrieved_docs"))
 
 
@@ -249,10 +360,57 @@ def weather_agent(state: TrailBlazeState) -> Dict[str, Any]:
 # Node 4: Synthesizer: combines all context into a final answer
 # ---------------------------------------------------------------------------
 
+def _context_block(state: TrailBlazeState) -> str:
+    history = state.get("chat_history") or []
+    app = state.get("app_context") or {}
+    route = state.get("route") or "trail"
+    query = state["user_query"]
+    followup = state.get("followup")
+    if followup is None:
+        followup = ctx.resolve_followup(query, history, app)
+    facts = state.get("trail_facts")
+    if facts is None:  # a caller that did not go through vector_agent: build from the documents
+        facts = _facts_for(state.get("retrieved_docs") or [])
+    day = ctx.day_asked(query)
+    names = {k["trail_id"]: k["name"] for k in state.get("known_trails") or [] if k.get("trail_id")}
+    names.update({f["trail_id"]: f["name"] for f in facts if f.get("trail_id")})
+    have_place = bool(state.get("place_coords") or app.get("place") or
+                      (app.get("view") and ctx.view_center_radius(app["view"])))
+    have_ref = bool(followup.get("target_ids") or followup.get("shown") or app.get("open_trail")
+                    or ctx.names_a_trail(query, facts))
+    diff_known = bool(app.get("filters", {}).get("difficulty")) or bool(
+        re.search(r"\b(?:easy|easier|moderate|hard|harder|difficult|beginner|strenuous|challenging|kids)\b",
+                  query.lower()))
+    missing = ctx.missing_details(query, route, have_place, have_ref, diff_known, day)
+    return ctx.build_context_block(
+        query=query, history=history, followup=followup, app=app, facts=facts, names=names,
+        weather_context=state.get("weather_context", ""), day=day, missing=missing,
+        notice=state.get("notice", ""), route=route)
+
+
 def synth_messages(state: TrailBlazeState) -> list:
     return build_synth_messages(
         state["user_query"], state.get("trail_context", ""), state.get("weather_context", ""),
-        state.get("chat_history", []), state.get("language", "en"))
+        state.get("chat_history", []), state.get("language", "en"),
+        context_block=_context_block(state))
+
+
+def finalize_answer(state: TrailBlazeState, raw: str) -> Dict[str, Any]:
+    """Strip a <thought> block, run the post-check, and return the state update.
+
+    The checked text is the answer: it is what the user finally sees and what is saved.
+    `trail_refs` are the context trails the checked answer names, for the trail cards.
+    """
+    text = strip_thought(raw)
+    checked, report = check_answer(text, state.get("trail_facts") or [], state.get("known_trails"))
+    mentioned = report.pop("mentioned", [])
+    refs = [{"trail_id": f.get("trail_id") or None, "source": f.get("source"), "name": f["name"],
+             "difficulty": f.get("difficulty"), "length_miles": f.get("miles"),
+             "location": f.get("location") or "", "nearby_city": f.get("nearby_city") or "",
+             "distance_from_place_mi": f.get("distance_from_place_mi")} for f in mentioned]
+    report["raw_answer"] = text
+    return {"answer": checked, "trail_refs": refs, "postcheck": report,
+            "trail_ids": [r["trail_id"] for r in refs if r["trail_id"]]}
 
 
 def synthesizer_agent(state: TrailBlazeState) -> Dict[str, Any]:
@@ -262,4 +420,4 @@ def synthesizer_agent(state: TrailBlazeState) -> Dict[str, Any]:
     with timed("synthesis"):
         response = llm.invoke(messages)
     _record_usage(messages, response)
-    return {"answer": response.content.strip()}
+    return finalize_answer(state, response.content)

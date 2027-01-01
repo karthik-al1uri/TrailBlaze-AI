@@ -240,9 +240,9 @@ def reset_ai_state() -> None:
     _answer_cache.clear()
 
 
-def answer_cache_key(query: str, chat_history, language: str):
-    """Cache key for a question with no conversation context, else None (never cached)."""
-    if chat_history or os.getenv("SPEED_ANSWER_CACHE", "1") == "0":
+def answer_cache_key(query: str, chat_history, language: str, app_context=None):
+    """Cache key for a question with no conversation or app context, else None (never cached)."""
+    if chat_history or app_context or os.getenv("SPEED_ANSWER_CACHE", "1") == "0":
         return None
     from ai.langgraph.router_rules import norm
     n = norm(query)
@@ -277,6 +277,7 @@ async def run_query(
     user_query: str,
     chat_history: Optional[List[Dict[str, str]]] = None,
     language: str = "en",
+    app_context: Optional[Dict[str, Any]] = None,
 ) -> Dict[str, Any]:
     """
     Run a user query through the full LangGraph pipeline (not streamed).
@@ -287,14 +288,19 @@ async def run_query(
     if _compiled_graph is None:
         raise RuntimeError("AI service not initialized. Call initialize_ai() first.")
 
+    from ai.langgraph.context import clean_app_context, resolve_followup
+
     started = time.perf_counter()
-    key = answer_cache_key(user_query, chat_history, language)
+    app = clean_app_context(app_context)
+    key = answer_cache_key(user_query, chat_history, language, app)
     cached = _cached_result(key, started)
     if cached is not None:
         log_timing(cached, "ok")
         return cached
 
     initial_state = {
+        "app_context": app,
+        "followup": resolve_followup(user_query, chat_history or [], app),
         "user_query": user_query,
         "chat_history": chat_history or [],
         "route": None,
@@ -345,6 +351,7 @@ async def run_query_stream(
     chat_history: Optional[List[Dict[str, str]]] = None,
     language: str = "en",
     progress: Optional[Dict[str, Any]] = None,
+    app_context: Optional[Dict[str, Any]] = None,
 ):
     """
     Async generator of pipeline events: status, delta (text as it is written) and a final
@@ -358,8 +365,11 @@ async def run_query_stream(
         raise RuntimeError("AI service not initialized. Call initialize_ai() first.")
     from ai.langgraph.pipeline import StreamCancelled, stream_pipeline
 
+    from ai.langgraph.context import clean_app_context
+
     started = time.perf_counter()
-    key = answer_cache_key(user_query, chat_history, language)
+    app = clean_app_context(app_context)
+    key = answer_cache_key(user_query, chat_history, language, app)
     cached = _cached_result(key, started)
     if cached is not None:
         yield {"type": "delta", "text": cached["answer"]}
@@ -374,7 +384,7 @@ async def run_query_stream(
 
     def worker() -> None:
         try:
-            for ev in stream_pipeline(index, user_query, chat_history or [], language, cancel, progress):
+            for ev in stream_pipeline(index, user_query, chat_history or [], language, cancel, progress, app):
                 loop.call_soon_threadsafe(queue.put_nowait, ev)
         except StreamCancelled:
             pass
@@ -407,6 +417,8 @@ async def run_query_stream(
 
 def extract_trail_references(result: Dict[str, Any]) -> List[Dict[str, Any]]:
     """Extract trail references from LangGraph result for the API response."""
+    if "trail_refs" in result:  # the trails the checked answer names, in order
+        return list(result["trail_refs"])
     refs = []
     for doc in result.get("retrieved_docs", []):
         meta = doc.metadata

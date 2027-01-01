@@ -5,6 +5,7 @@ import { noteAiBlocked, noteAiCall } from "@/lib/auth";
 import { isWarmupPending, warmupAssistant } from "@/lib/api";
 import { CUT_OFF_COPY, streamChat } from "@/features/ask/streamChat";
 import { useStreamStore } from "@/features/ask/streamStore";
+import { buildAppContext } from "@/features/ask/appContext";
 import { useAppStore } from "@/store/app";
 
 /** Sends a chat message. All state lives in the store, so switching tabs keeps the conversation. */
@@ -26,11 +27,18 @@ export function useChatSend() {
     stream.reset();
     try {
       // The answer is shown as it is written (streamStore); only the finished answer joins the conversation.
-      const result = await streamChat(query, useAppStore.getState().chatSessionId, language, {
-        onSession: (id) => useAppStore.getState().setChatSession(id),
-        onStep: (step) => useStreamStore.getState().setStep(step),
-        onDelta: (text) => useStreamStore.getState().append(text),
-      });
+      const result = await streamChat(
+        query,
+        useAppStore.getState().chatSessionId,
+        language,
+        {
+          onSession: (id) => useAppStore.getState().setChatSession(id),
+          onStep: (step) => useStreamStore.getState().setStep(step),
+          onDelta: (text) => useStreamStore.getState().append(text),
+          onReplace: (text) => useStreamStore.getState().replace(text),
+        },
+        buildAppContext(useAppStore.getState()), // what the app shows now (map area, filters, open trail)
+      );
       useStreamStore.getState().reset(); // a partial answer is never kept
       const st = useAppStore.getState();
       if (result.status === "error") {

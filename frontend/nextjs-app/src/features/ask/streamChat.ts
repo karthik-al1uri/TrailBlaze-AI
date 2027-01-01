@@ -2,6 +2,7 @@ import { apiError, type ApiFailure } from "@/lib/apiFetch";
 import { FORBIDDEN_COPY } from "@/lib/copy";
 import { getIdToken } from "@/lib/auth";
 import type { ChatResponse } from "@/lib/api";
+import type { AppContextPayload } from "@/features/ask/appContext";
 
 /**
  * POST /api/chat with `Accept: text/event-stream` (same-origin, through the Next rewrite proxy): the
@@ -20,6 +21,8 @@ export interface StreamHandlers {
   onSession?: (sessionId: string) => void;
   onStep?: (step: string) => void;
   onDelta?: (text: string) => void;
+  /** The server checked the answer and corrected it: show this text instead of what was streamed. */
+  onReplace?: (text: string) => void;
 }
 
 /** A failure; `refunded` is false when the server already spent the question (a model call ran). */
@@ -81,6 +84,7 @@ export async function streamChat(
   sessionId: string | undefined,
   language: string,
   handlers: StreamHandlers = {},
+  appContext?: AppContextPayload,
 ): Promise<StreamResult> {
   let token = await getIdToken();
   if (!token) return apiError("auth_required");
@@ -98,7 +102,7 @@ export async function streamChat(
     fetch(ENDPOINT, {
       method: "POST",
       headers: { "Content-Type": "application/json", Accept: "text/event-stream", Authorization: `Bearer ${bearer}` },
-      body: JSON.stringify({ query, session_id: sessionId, language }),
+      body: JSON.stringify({ query, session_id: sessionId, language, app_context: appContext }),
       signal: controller.signal,
     });
 
@@ -144,6 +148,8 @@ export async function streamChat(
         else if (f.event === "delta" && typeof data.text === "string") {
           started = true;
           handlers.onDelta?.(data.text);
+        } else if (f.event === "replace" && typeof data.text === "string") {
+          handlers.onReplace?.(data.text);
         } else if (f.event === "done") return { status: "ok", data: data as unknown as ChatResponse };
         else if (f.event === "error") {
           const failure: StreamFailure = apiError("unavailable");

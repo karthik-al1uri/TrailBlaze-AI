@@ -45,7 +45,8 @@ const DONE = {
   route: "trail",
   session_id: "s-stream",
   message_id: "a".repeat(24),
-  trails_referenced: [{ trail_id: "cotrex:28996873", source: "cotrex", name: "Mesa Trail", difficulty: "easy" }],
+  trails_referenced: [{ trail_id: "cotrex:28996873", source: "cotrex", name: "Mesa Trail", difficulty: "easy", length_miles: 3.9 }],
+  trail_ids: ["cotrex:28996873"],
 };
 
 async function ask(page: Page) {
@@ -90,6 +91,40 @@ test.describe("Ask AI streaming @ci", () => {
     await expect(quota).toContainText(`${before - 1} of`);
     await expect(page.getByTestId("chat-input")).toBeEnabled();
     await expectNoSeriousA11y(page);
+  });
+
+  test("a replace event swaps the checked text in; only the checked answer is kept", async ({ page }) => {
+    await ask(page);
+    await send(page, "delta", { text: "Try **Mesa Trail**, 9 miles long." });
+    const streaming = page.getByTestId("chat-streaming");
+    await expect(streaming).toContainText("9 miles long");
+    await send(page, "replace", { text: "Try **Mesa Trail**, 3.9 miles long." });
+    await expect(streaming).toContainText("3.9 miles long");
+    await expect(streaming).not.toContainText("Mesa Trail, 9 miles");
+    await send(page, "done", { ...DONE, answer: "Try **Mesa Trail**, 3.9 miles long." });
+    await close(page);
+    const last = page.getByTestId("chat-message").last();
+    await expect(last).toContainText("3.9 miles long");
+    await expect(last).not.toContainText("Mesa Trail, 9 miles");
+    // the trail card comes from the structured ids and shows difficulty and length
+    const card = last.getByRole("button", { name: "Mesa Trail", exact: true });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText("easy");
+    await expect(card).toContainText("3.9 mi");
+  });
+
+  test("the question carries the app context (map area), and nothing the store does not have", async ({ page }) => {
+    await ask(page);
+    const body = await page.evaluate(() => (window as unknown as { __tbStream: { sentBody: string } }).__tbStream.sentBody);
+    const sent = JSON.parse(body);
+    expect(sent.query).toBe("Easy hike near Boulder?");
+    expect(sent.user_location).toBeUndefined();
+    expect(sent.app_context?.user_location).toBeUndefined();
+    if (sent.app_context?.view) {
+      expect(Object.keys(sent.app_context.view).sort()).toEqual(["east", "north", "south", "west"]);
+    }
+    await send(page, "done", DONE);
+    await close(page);
   });
 
   test("an error event after some text drops the partial answer and offers Retry", async ({ page }) => {

@@ -24,6 +24,8 @@ def _route_decision(state: TrailBlazeState) -> str:
         return "vector_agent"
     elif route == "weather":
         return "weather_agent"
+    elif route == "offtopic":
+        return "synthesizer"  # no retrieval and no weather for an off-topic question
     elif route == "national_park":
         return "vector_agent"  # national_park uses vector with NPS filters
     else:
@@ -61,6 +63,7 @@ def build_graph(faiss_index) -> StateGraph:
         {
             "vector_agent": "vector_agent",
             "weather_agent": "weather_agent",
+            "synthesizer": "synthesizer",
         },
     )
 

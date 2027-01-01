@@ -7,7 +7,7 @@ fields already listed, and the history is trimmed.
 """
 
 import re
-from typing import Any, Dict, List
+from typing import Any, Dict, List, Optional
 
 from langchain_core.documents import Document
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
@@ -75,8 +75,31 @@ def build_history_messages(chat_history: List[Dict[str, str]]) -> list:
     return msgs
 
 
+ANSWER_RULES = (
+    "ANSWER RULES:\n"
+    "A. Order: a direct answer first (one or two sentences), then the trails (each **bold** "
+    "name exactly as in TRAIL FACTS, with a short reason), then at most 2-3 short tips. "
+    "Never print trail_id values. Keep the whole answer under about 150 words.\n"
+    "B. If MISSING DETAILS lists something that changes the answer, ask ONE short clarifying "
+    "question (no trails, no long text) instead of guessing. If the user's own words already "
+    "give it, do not ask.\n"
+    "C. Say plainly what is not known: no trail data, a stale or missing condition report, a "
+    "day beyond the forecast, a place outside Colorado. Then suggest what the app can show "
+    "(the Explore map, filters, or a trail's detail page). Never fill a gap with a guess.\n"
+    "D. Add one short safety note when the weather, season, altitude, avalanche or closure "
+    "facts call for it (snow, storms, cold, summer afternoon lightning above treeline, a "
+    "closure or NPS alert). Do not add one when nothing calls for it.\n"
+    "E. Off-topic requests and places outside Colorado: one or two polite sentences, say you "
+    "help with Colorado trails, and offer a related thing you can do. Name no trails.\n"
+    "F. Follow-ups: use CONVERSATION and APP CONTEXT. 'The second one' means item 2 of the "
+    "trails already shown. Use only facts from TRAIL FACTS for any trail you name; a trail "
+    "that is not listed there does not exist for you. State a length, elevation gain or "
+    "difficulty only as written there.\n"
+)
+
+
 def system_prompt(language: str) -> str:
-    lang = "Spanish (español)" if language == "es" else "English"
+    lang = "Spanish (espa\u00f1ol)" if language == "es" else "English"
     return (
         "You are TrailBlaze AI, a Colorado trail planning assistant.\n"
         "STRICT RULES:\n"
@@ -90,29 +113,35 @@ def system_prompt(language: str) -> str:
         "trails in [actual location]; our database may not have trails in [requested area] "
         "yet.' Exception: a Location line saying 'N mi from <place>' IS near that place; never "
         "claim the database lacks trails there.\n"
-        "5. WEATHER (critical): if the weather shows snow, temperatures under 32°F, "
+        "5. WEATHER (critical): if the weather shows snow, temperatures under 32\u00b0F, "
         "thunderstorms or other danger, WARN prominently at the top. Advise AGAINST hiking "
-        "there if severe (heavy snow, ice, below 15°F, active storms) and suggest "
-        "better-weather alternatives if possible. If moderate (light snow, above 25°F), "
+        "there if severe (heavy snow, ice, below 15\u00b0F, active storms) and suggest "
+        "better-weather alternatives if possible. If moderate (light snow, above 25\u00b0F), "
         "still recommend with gear advice (traction, layers). When weather data is available "
         "include a '### Weather Conditions' section with specific temperatures, snowfall "
         "and wind.\n"
         "6. For follow-ups ('make it easier', 'tell me more') use the conversation history.\n"
         "7. Use markdown: **bold** trail names, bullet lists, ### headings. Be concise and "
         "actionable.\n"
-        f"8. Respond in: {lang}."
+        f"8. Respond in: {lang}.\n" + ANSWER_RULES
     )
 
 
 def build_synth_messages(query: str, trail_context: str, weather_context: str,
-                         chat_history: List[Dict[str, str]], language: str) -> list:
+                         chat_history: List[Dict[str, str]], language: str,
+                         context_block: Optional[str] = None) -> list:
+    """The synthesizer prompt. With `context_block` (see ai.langgraph.context) the conversation
+    lives inside the block; otherwise the older layout with history messages is used."""
+    messages = [SystemMessage(content=system_prompt(language))]
+    if context_block is not None:
+        messages.append(HumanMessage(content=f"{query}\n\nRetrieved Context:\n{context_block}"))
+        return messages
     parts = []
     if trail_context:
         parts.append(f"TRAIL INFORMATION:\n{trail_context}")
     if weather_context:
         parts.append(f"WEATHER CONTEXT:\n{weather_context}")
     combined = "\n\n".join(parts) if parts else "No context available."
-    messages = [SystemMessage(content=system_prompt(language))]
     messages.extend(build_history_messages(chat_history))
     messages.append(HumanMessage(content=f"{query}\n\nRetrieved Context:\n{combined}"))
     return messages
