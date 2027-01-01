@@ -46,7 +46,7 @@ test.describe("data sources stay out of the trail UI @ci", () => {
     await openWithManager(page, "Boulder County Parks & Open Space");
     const header = page.getByTestId("trail-detail").locator("header").first();
     await expect(header).toBeVisible();
-    for (const label of ["OpenStreetMap", "COTREX", "USFS", "NPS"]) {
+    for (const label of ["OpenStreetMap", "COTREX", "USFS", "NPS", "Esri", "Waymarked Trails"]) {
       await expect(header).not.toContainText(label);
     }
   });
@@ -78,7 +78,7 @@ test.describe("build info placement @ci", () => {
     await expect(page.getByRole("heading", { name: "About" })).toBeVisible();
     await expect(page.getByTestId("app-version")).toHaveText(/^v\d+\.\d+\.\d+( · [0-9a-f]{7})?$/);
     const credits = page.getByTestId("about-credits");
-    for (const t of ["© OpenStreetMap contributors (ODbL)", "COTREX (Colorado Parks and Wildlife)", "USFS", "NPS"]) {
+    for (const t of ["© OpenStreetMap contributors (ODbL)", "COTREX (Colorado Parks and Wildlife)", "USFS", "NPS", "Esri", "Waymarked Trails"]) {
       await expect(credits).toContainText(t);
     }
     await expect(page.getByRole("link", { name: "Privacy notice" })).toBeVisible();
@@ -93,6 +93,7 @@ test.describe("build info placement @ci", () => {
     await page.goto("/");
     await expect(page.getByTestId("map-attribution")).toBeVisible();
     await expect(page.getByTestId("map-attribution")).toContainText("© OpenStreetMap contributors");
+    await expect(page.getByTestId("map-credits-button")).toBeVisible();
   });
 
   for (const theme of ["light", "dark"] as const) {

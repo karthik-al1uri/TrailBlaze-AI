@@ -61,7 +61,7 @@ export default function RouteTab({ trail }: { trail: MapTrail }) {
   const distance = data?.distanceMi ?? null;
 
   return (
-    <div className="space-y-4 p-4">
+    <div className="space-y-4 px-4 pb-2 pt-4">
       <h3 className="text-base font-semibold text-text">Route</h3>
 
       {(route.state === "loading" || route.state === "idle") && (

@@ -486,6 +486,59 @@ test.describe("trail detail: shared links", () => {
   });
 });
 
+test.describe("trail detail: no empty trailing space", () => {
+  test("@ci the last thing in every tab sits at the bottom edge: no empty strip, no empty last container", async ({ page }, testInfo) => {
+    const mobile = testInfo.project.name === "mobile";
+    await mockAi(page);
+    await openDeepLink(page, MESA);
+    if (mobile) await fullSheet(page);
+    const measure = () =>
+      detail(page).evaluate((root) => {
+        const scroller = root.querySelector<HTMLElement>(".overflow-y-auto")!;
+        scroller.scrollTop = scroller.scrollHeight;
+        const panelEl = scroller.querySelector<HTMLElement>('[role="tabpanel"]:not([hidden])')!;
+        const sb = scroller.getBoundingClientRect();
+        let lowest = 0;
+        panelEl.querySelectorAll<HTMLElement>("*").forEach((el) => {
+          const r = el.getBoundingClientRect();
+          if (r.height > 0 && r.width > 0 && getComputedStyle(el).visibility !== "hidden") lowest = Math.max(lowest, r.bottom);
+        });
+        // Walk the last-child chain: every container on it has content height.
+        const emptyLast: string[] = [];
+        let el: HTMLElement | null = panelEl.firstElementChild as HTMLElement | null;
+        while (el) {
+          if (el.getBoundingClientRect().height < 1) emptyLast.push(el.tagName + "." + el.className);
+          el = el.lastElementChild as HTMLElement | null;
+        }
+        const nav = document.querySelector('nav[aria-label="Main"].fixed');
+        const panel = document.querySelector('[data-testid="app-panel"]')!.getBoundingClientRect();
+        return {
+          gap: Math.round((sb.bottom - lowest) * 10) / 10,
+          scrolls: scroller.scrollHeight > scroller.clientHeight,
+          emptyLast,
+          navGap: nav && nav.getBoundingClientRect().height > 0 ? Math.round((nav.getBoundingClientRect().top - panel.bottom) * 10) / 10 : 0,
+        };
+      });
+    for (const t of ["overview", "route", "conditions", "reviews"] as const) {
+      await tab(page, t).click();
+      await page.waitForTimeout(1500);
+      const m = await measure();
+      expect(m.emptyLast, `${t}: an empty container ends the tab`).toEqual([]);
+      // At most the 8px bottom padding below the last control (the tab is shorter than the view: it ends at its content).
+      if (m.scrolls) expect(m.gap, `${t}: empty space below the last element`).toBeLessThanOrEqual(10);
+      expect(m.navGap, "the sheet sits on the nav").toBeLessThanOrEqual(1);
+    }
+    // Overview with the lists open.
+    await tab(page, "overview").click();
+    await page.getByTestId("show-more-trails").click();
+    await expect(page.getByTestId("similar")).toBeVisible();
+    await page.waitForTimeout(1500);
+    const m = await measure();
+    expect(m.emptyLast).toEqual([]);
+    expect(m.gap).toBeLessThanOrEqual(10);
+  });
+});
+
 test.describe("trail detail: mobile", () => {
   test("every control in each tab is at least 44px", async ({ page }, testInfo) => {
     test.skip(testInfo.project.name !== "mobile", "mobile tap targets");
