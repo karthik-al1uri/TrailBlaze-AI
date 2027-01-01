@@ -105,7 +105,7 @@ export function Modal({ open, onClose, title, children, className }: ModalProps)
             <X className="size-5" aria-hidden="true" />
           </IconButton>
         </div>
-        <div className="min-h-0 flex-1 overflow-y-auto p-4">{children}</div>
+        <div className="min-h-0 flex-1 overflow-y-auto p-4 pb-[calc(1rem+env(safe-area-inset-bottom,0px))]">{children}</div>
       </div>
     </div>,
     document.body,

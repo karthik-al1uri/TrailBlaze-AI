@@ -8,7 +8,7 @@
     "build:e2e": "NEXT_PUBLIC_E2E_AUTH=1 next build",
     "start": "next start",
     "lint": "eslint .",
-    "test:unit": "node --experimental-strip-types --no-warnings --test src/lib/search/*.test.ts",
+    "test:unit": "node --experimental-strip-types --no-warnings --test src/lib/search/*.test.ts src/lib/standalone.test.ts src/lib/feedback.test.ts",
     "e2e": "playwright test",
     "e2e:ci": "playwright test --grep @ci",
     "e2e:crawl": "E2E_CRAWL=1 playwright test --grep @crawl --project=desktop",
