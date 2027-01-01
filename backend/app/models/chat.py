@@ -11,6 +11,9 @@ class ChatRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=1000)
     session_id: Optional[str] = None
     language: Optional[str] = Field("en", description="Response language: 'en' or 'es'")
+    app_context: Optional[Dict[str, Any]] = Field(
+        None, description="What the app shows: view, place, filters, open_trail, "
+                          "saved_trail_ids, user_location (only if shared). Unknown keys are ignored.")
 
 
 class TrailReference(BaseModel):
@@ -30,6 +33,7 @@ class ChatResponse(BaseModel):
     answer: str
     route: Optional[str] = None
     trails_referenced: List[TrailReference] = []
+    trail_ids: List[str] = []
     weather_context: Optional[str] = None
     session_id: Optional[str] = None
     quality_check: Optional[Dict[str, Any]] = None

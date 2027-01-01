@@ -106,6 +106,8 @@ const nextConfig: NextConfig = {
   env: {
     NEXT_PUBLIC_APP_VERSION: appVersion(),
     // Always defined, so a build without the e2e flag inlines "" and the test-only auth code is removed.
+    // "1" streams the Ask answer (default); "0" uses the plain JSON POST /api/chat.
+    NEXT_PUBLIC_CHAT_STREAM: process.env.NEXT_PUBLIC_CHAT_STREAM === "0" ? "0" : "1",
     NEXT_PUBLIC_E2E_AUTH: process.env.NEXT_PUBLIC_E2E_AUTH === "1" ? "1" : "",
     // Feedback form link in Me > About, inlined at build time. Empty hides the link.
     NEXT_PUBLIC_FEEDBACK_FORM_URL: process.env.FEEDBACK_FORM_URL || process.env.NEXT_PUBLIC_FEEDBACK_FORM_URL || "",

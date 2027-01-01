@@ -267,3 +267,25 @@ def format_context(documents: List[Document]) -> str:
         sections.append("\n".join(lines))
 
     return "\n\n".join(sections)
+
+
+_ID_CACHE: dict = {}
+
+
+def docs_for_ids(index: FAISS, trail_ids: List[str]) -> List[Document]:
+    """The indexed documents for these trail ids, in the order given (no embedding call).
+
+    Unknown ids are skipped. The id map is cached per index object.
+    """
+    key = id(index)
+    cached = _ID_CACHE.get(key)
+    if cached is None or cached[0] is not index:
+        by_id = {}
+        docstore = getattr(getattr(index, "docstore", None), "_dict", None) or {}
+        for d in docstore.values():
+            tid = d.metadata.get("trail_id")
+            if tid:
+                by_id[tid] = d
+        cached = (index, by_id)
+        _ID_CACHE[key] = cached
+    return [cached[1][t] for t in trail_ids if t in cached[1]]

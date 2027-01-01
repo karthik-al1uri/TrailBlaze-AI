@@ -123,7 +123,7 @@ async def test_questions(client):
     assert r["top"][0] == {"question": "easy hike near boulder", "count": 2}
     assert {"question": "dog friendly trails", "count": 1} in r["top"]
     assert r["thumbs_down"][0]["reason"] == "wrong_facts"
-    assert set(r["thumbs_down"][0]) == {"question", "answer_snippet", "reason", "comment", "created_at"}
+    assert set(r["thumbs_down"][0]) == {"question", "answer_snippet", "reason", "comment", "model", "created_at"}
 
 
 @pytest.mark.asyncio

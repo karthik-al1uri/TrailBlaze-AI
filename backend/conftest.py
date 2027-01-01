@@ -148,6 +148,20 @@ class FakeChatModel:
         ))
 
 
+    def stream(self, messages):
+        """Stream the same text as `invoke`, word by word, then a usage-only chunk."""
+        from langchain_core.messages import AIMessageChunk
+
+        text = self.invoke(messages).content
+        words = text.split(" ")
+        for i, word in enumerate(words):
+            yield AIMessageChunk(content=word + (" " if i < len(words) - 1 else ""))
+        prompt = sum(len(str(m.content)) for m in messages)
+        yield AIMessageChunk(content="", usage_metadata={
+            "input_tokens": max(1, prompt // 4), "output_tokens": max(1, len(text) // 4),
+            "total_tokens": max(2, prompt // 4 + len(text) // 4)})
+
+
 class _FakeResponse:
     def __init__(self, payload):
         self._payload = payload
@@ -213,6 +227,10 @@ def _offline(request, monkeypatch):
     # A graph/index built by an earlier test may hold fakes (or real clients);
     # always start from an uninitialized AI service.
     ai_service.reset_ai_state()
+    # Per-process caches (weather, places) must not leak between tests.
+    from ai.services import geocode, weather
+    weather._weather_cache.clear()
+    geocode._cache.clear()
 
     if request.node.get_closest_marker("live") is None:
         import ai.langgraph.agents as agents
