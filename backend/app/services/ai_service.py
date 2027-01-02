@@ -121,15 +121,7 @@ def _trail_to_text(trail: Dict[str, Any]) -> str:
     if manager:
         parts.append(f"Managed by: {manager}.")
 
-    reviews = trail.get("reviews", [])
-    if reviews:
-        parts.append("User reviews:")
-        for r in reviews[:3]:
-            if isinstance(r, dict):
-                parts.append(f"  - {r.get('text', '')}")
-            else:
-                parts.append(f"  - {r}")
-
+    # No review text: embedded reviews are synthetic (CR-06); real ones are in `reviews`.
     return " ".join(parts)
 
 
@@ -177,8 +169,9 @@ def _initialize_ai_sync() -> None:
         # Load pre-built FAISS index from disk — never rebuild automatically
         faiss_dir = str(_INDEX_DIR)
         if os.path.exists(os.path.join(faiss_dir, "index.faiss")):
-            from ai.services.embedding_cache import CachedEmbeddings
-            embeddings = CachedEmbeddings(_get_embeddings())  # LRU of query embeddings
+            from ai.services.embedding_cache import CachedEmbeddings, LazyEmbeddings
+            # The OpenAI client is built on the first query, not during warm-up.
+            embeddings = CachedEmbeddings(LazyEmbeddings(_get_embeddings))  # LRU of query embeddings
             t_embed = time.perf_counter()
             _faiss_index = FAISS.load_local(
                 faiss_dir, embeddings, allow_dangerous_deserialization=True

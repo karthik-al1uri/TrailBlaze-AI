@@ -95,7 +95,7 @@ let warmupReady = false;
 export function warmupAssistant(): Promise<WarmupResult> {
   if (!warmupPromise) {
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 30000);
+    const timer = setTimeout(() => controller.abort(), 55000);
     warmupPromise = fetch(`${BASE}/api/warmup`, { signal: controller.signal, cache: "no-store" })
       .then(async (res) => {
         if (!res.ok) return { ready: false } as WarmupResult;

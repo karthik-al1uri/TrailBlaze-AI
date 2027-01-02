@@ -59,9 +59,7 @@ def format_context_compact(documents: List[Document]) -> str:
             extras.append(f"Dogs: {m['dogs']}")
         if extras:
             lines.append("  " + " | ".join(extras))
-        if "User reviews:" in text:
-            reviews = text.split("User reviews:", 1)[1].strip()
-            lines.append("  Reviews: " + reviews[:MAX_REVIEW_CHARS])
+        # Any "User reviews:" text in an older index is synthetic (CR-06): never shown to the model.
         sections.append("\n".join(lines))
     return "\n\n".join(sections)
 

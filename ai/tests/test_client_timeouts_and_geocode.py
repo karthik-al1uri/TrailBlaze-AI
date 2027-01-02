@@ -115,3 +115,38 @@ def test_geocode_queue_wait_is_capped(monkeypatch):
         get.assert_not_called()
     assert g._next_slot == before                      # nothing reserved
     assert g._fail_cache.get("queuedville", "miss") == "miss"   # not cached as a failure
+
+
+def test_lazy_embeddings_build_on_first_use_only():
+    from ai.services.embedding_cache import CachedEmbeddings, LazyEmbeddings
+
+    built = []
+
+    class Fake:
+        def embed_query(self, t):
+            return [1.0]
+
+        def embed_documents(self, ts):
+            return [[1.0] for _ in ts]
+
+    def factory():
+        built.append(1)
+        return Fake()
+
+    lazy = LazyEmbeddings(factory)
+    cached = CachedEmbeddings(lazy)
+    assert built == [] and not lazy.built
+    assert cached.embed_query("a") == [1.0] and cached.embed_query("a") == [1.0]
+    assert built == [1] and lazy.built
+
+
+def test_warmup_does_not_import_openai_stack():
+    import subprocess
+    import sys
+    code = ("import os; os.environ['OPENAI_API_KEY']='sk-x'\n"
+            "from backend.app.services import ai_service\n"
+            "ai_service._initialize_ai_sync()\n"
+            "import sys; print('langchain_openai' in sys.modules, ai_service.ai_ready_now())")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         env={**__import__("os").environ, "PYTHONPATH": "."}, timeout=120)
+    assert out.stdout.split()[-2:] == ["False", "True"], out.stderr[-500:]

@@ -152,7 +152,8 @@ def test_compact_context_is_smaller_and_keeps_the_grounding_facts():
     assert "Trail 1: Mesa Trail" in new and "Difficulty: easy" in new
     assert "Distance: 3.9 miles" in new and "Elevation Gain: 700 ft" in new
     assert "Distance: not listed" in new  # never "None miles"
-    assert "Reviews: - Lovely views" in new and "Details:" not in new
+    assert "Lovely views" not in new and "Lovely views" not in old  # synthetic reviews (CR-06)
+    assert "Details:" not in new
 
 
 def test_prompt_keeps_rules_and_trims_history():

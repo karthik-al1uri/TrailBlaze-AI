@@ -34,15 +34,15 @@ def test_trail_to_text_basic():
     assert "USFS" in text
 
 
-def test_trail_to_text_with_reviews():
+def test_trail_to_text_ignores_synthetic_reviews():
     trail = {
         "name": "Review Trail",
         "difficulty": "easy",
         "reviews": ["Great trail!", "Very scenic."],
     }
     text = trail_to_text(trail)
-    assert "Great trail!" in text
-    assert "Very scenic." in text
+    assert "Great trail!" not in text and "Very scenic." not in text
+    assert "User reviews" not in text
 
 
 def test_create_chunk_has_text_and_metadata():

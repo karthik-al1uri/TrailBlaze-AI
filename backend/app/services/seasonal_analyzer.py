@@ -101,8 +101,10 @@ async def analyze_seasonal_scores(
         ]}
     else:
         who = {"trail_name": trail_name}
+    from backend.app.routes.reviews import public_filter  # only reviews shown to everyone
+
     review_cursor = db.reviews.find(
-        {**who, "hike_date": {"$type": "string", "$ne": ""}},
+        {"$and": [who, public_filter(), {"hike_date": {"$type": "string", "$ne": ""}}]},
         {"_id": 0, "hike_date": 1},
     )
     reviews = await review_cursor.to_list(length=None)

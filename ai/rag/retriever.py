@@ -275,7 +275,7 @@ def format_context(documents: List[Document]) -> str:
         difficulty = f"  Difficulty: {meta.get('difficulty', 'N/A')}"
         distance = f"  Distance: {meta.get('distance_miles', 'N/A')} miles"
         elevation = f"  Elevation Gain: {meta.get('elevation_gain_ft', 'N/A')} ft"
-        detail = f"  Details: {doc.page_content}"
+        detail = f"  Details: {doc.page_content.split('User reviews:', 1)[0].strip()}"
         lines = [header]
         if source_line:
             lines.append(source_line)

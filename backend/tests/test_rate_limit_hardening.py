@@ -329,3 +329,28 @@ async def test_bad_token_on_narrate_is_still_401(anon):
     resp = await anon.post("/api/trails/narrate", json={"trail_name": "T"},
                            headers={"Authorization": "Bearer forged"})
     assert resp.status_code == 401
+
+
+@pytest.mark.asyncio
+async def test_seasonal_ignores_sample_and_hidden_reviews(monkeypatch):
+    from backend.app.services import seasonal_analyzer as sa
+
+    monkeypatch.setattr(settings, "SHOW_SAMPLE_REVIEWS", False)
+    monkeypatch.setattr(sa, "_fetch_weather_monthly",
+                        lambda *a, **k: {m: {"temp_f": 60.0, "precip_in": 1.0} for m in range(1, 13)})
+    await connect_db()
+    try:
+        db = get_db()
+        await db.reviews.delete_many({"trail_name": "Seasonal Probe"})
+        base = {"trail_name": "Seasonal Probe", "trail_id": "sp1"}
+        await db.reviews.insert_many([
+            {**base, "uid": "u1", "hike_date": "2026-07-04"},                       # real
+            {**base, "uid": None, "hike_date": "2026-01-04"},                       # no user
+            {**base, "uid": "u2", "is_sample": True, "hike_date": "2026-01-05"},    # sample
+            {**base, "uid": "u3", "hidden": True, "hike_date": "2026-01-06"},       # hidden
+        ])
+        plain = await sa.analyze_seasonal_scores(db, "Seasonal Probe", 39.0, -105.0, "sp1")
+        assert plain["best_months"][0] == 7 and 1 not in plain["best_months"][:1]
+        await db.reviews.delete_many({"trail_name": "Seasonal Probe"})
+    finally:
+        await close_db()
