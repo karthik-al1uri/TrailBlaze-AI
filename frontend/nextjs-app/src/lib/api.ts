@@ -401,7 +401,14 @@ export interface TrailheadPoint {
 export interface GeometryResponse {
   trails: TrailGeometry[];
   trailheads: TrailheadPoint[];
+  /** Refs (as sent) the server answered: in `trails`, or with no route on file / no such trail. */
+  processed?: string[];
+  /** Refs past the server's per-request limit (GEOMETRY_MAX_IDS) that it did not look at. */
+  skipped?: string[];
 }
+
+/** The server looks at this many trails per /api/geometry request (backend MAX_NAMES). */
+export const GEOMETRY_MAX_IDS = 5;
 
 /** Accepts trails (preferred) or plain name strings. Uses ids= when every trail has an id. */
 export async function fetchGeometry(

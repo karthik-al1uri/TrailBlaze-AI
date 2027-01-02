@@ -1,5 +1,6 @@
 import L from "leaflet";
-import { fetchGeometry, geometryPaths, trailRef, type MapTrail } from "@/lib/api";
+import { fetchGeometry, trailRef, type MapTrail } from "@/lib/api";
+import { loadLines } from "./lineFetch";
 import { DIFFICULTY_LABEL, difficultyKey, type DifficultyKey } from "@/features/explore/filters";
 
 /**
@@ -104,6 +105,8 @@ export class PinLayer {
   private lineSet: string[] = [];
   private lineTimer: ReturnType<typeof setTimeout> | null = null;
   private lineToken = 0;
+  /** Automatic re-tries of drawLines since the last pan or pin change (capped: no loops, no request storms). */
+  private lineRetries = 0;
   private gone = false;
 
   constructor(map: L.Map, handlers: PinHandlers) {
@@ -124,7 +127,10 @@ export class PinLayer {
     this.map.getContainer().classList.remove("pins-dim");
   }
 
-  private onMove = () => this.refresh();
+  private onMove = () => {
+    this.lineRetries = 0;
+    this.refresh();
+  };
 
   /** The trails to draw. Pins that are in both the old and the new set keep their element. */
   setTrails(trails: MapTrail[]) {
@@ -163,6 +169,7 @@ export class PinLayer {
     }
     for (const [key, it] of this.items) if (!next.has(key)) this.dropMarker(it);
     this.items = next;
+    this.lineRetries = 0;
     this.refresh();
   }
 
@@ -511,14 +518,22 @@ export class PinLayer {
     this.lineSet = [];
   }
 
-  private scheduleLines() {
+  private scheduleLines(delay = 320) {
     if (this.lineTimer) clearTimeout(this.lineTimer);
     this.lineTimer = null;
     if (this.map.getZoom() < LINES_MIN_ZOOM || this.mode !== "pins") {
       if (this.lines.size) this.clearLines();
       return;
     }
-    this.lineTimer = setTimeout(() => void this.drawLines(), 320);
+    this.lineTimer = setTimeout(() => void this.drawLines(), delay);
+  }
+
+  /** Schedule another drawLines, at most 3 times per pan / pin change. Returns whether it did. */
+  private retryLines(delay = 700): boolean {
+    if (this.lineRetries >= 3) return false;
+    this.lineRetries++;
+    this.scheduleLines(delay);
+    return true;
   }
 
   private async drawLines() {
@@ -536,14 +551,20 @@ export class PinLayer {
       if (!set.includes(it.key)) set.push(it.key);
     }
     this.lineSet = set;
+    // Pins not laid out yet (no visible trail although trails are known): look again shortly.
+    if (!set.length && this.items.size && this.retryLines()) return;
     const need = set.map((k) => this.items.get(k)!).filter((it) => it.lead.trail_id && !lineCache.has(it.lead.trail_id));
     if (need.length) {
-      const res = await fetchGeometry(need.map((it) => ({ trail_id: it.lead.trail_id, name: it.lead.name })));
+      // Chunks of 5 (what the server accepts). An id is remembered as "no route" only when the
+      // server answered for it; failed, skipped and unanswered ids are asked again on a later move.
+      const answered = await loadLines(
+        need.map((it) => ({ trail_id: it.lead.trail_id!, name: it.lead.name })),
+        (refs) => fetchGeometry(refs),
+      );
       if (this.gone || token !== this.lineToken) return;
-      const found = new Map<string, [number, number][][]>();
-      if (res.status !== "error") for (const g of res.data.trails) if (g.trail_id) found.set(g.trail_id, geometryPaths(g));
-      // A failed request is not cached (it is tried again on the next move); an answered one is.
-      if (res.status !== "error" || res.kind === "not_found") for (const it of need) lineCache.set(it.lead.trail_id!, found.get(it.lead.trail_id!) ?? null);
+      for (const [id, paths] of answered) lineCache.set(id, paths);
+      // Ids the server did not answer (source down, skipped): one more try a little later.
+      if (need.some((it) => !lineCache.has(it.lead.trail_id!))) this.retryLines(1500);
     }
     if (this.gone || token !== this.lineToken) return;
     for (const [k, layers] of this.lines) {

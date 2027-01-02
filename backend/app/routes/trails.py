@@ -69,21 +69,11 @@ class MapTrailsResponse(BaseModel):
 
 
 def _with_trailblaze_score(trail_doc: dict) -> dict:
+    """Score from real review stats only. The embedded (synthetic) `reviews` list is never read:
+    a doc that was not enriched counts as having no reviews."""
     if trail_doc.get("trailblaze_score") is None:
-        if "review_count" in trail_doc:  # enriched: real reviews only
-            n = trail_doc.get("review_count") or 0
-            review_summary = {"average_rating": trail_doc.get("avg_rating") or 0, "total_reviews": n}
-        else:
-            embedded_reviews = trail_doc.get("reviews", [])
-            ratings = [
-                r.get("rating", 0)
-                for r in embedded_reviews
-                if isinstance(r, dict) and r.get("rating")
-            ]
-            review_summary = {
-                "average_rating": (sum(ratings) / len(ratings)) if ratings else 0,
-                "total_reviews": len(ratings),
-            }
+        n = trail_doc.get("review_count") or 0
+        review_summary = {"average_rating": (trail_doc.get("avg_rating") or 0) if n else 0, "total_reviews": n}
         trail_doc["trailblaze_score"] = calculate_trailblaze_score(
             trail_doc,
             reviews=review_summary,

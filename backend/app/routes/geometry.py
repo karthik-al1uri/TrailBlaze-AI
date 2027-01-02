@@ -76,6 +76,11 @@ class TrailheadPoint(BaseModel):
 class GeometryResponse(BaseModel):
     trails: List[TrailGeometry]
     trailheads: List[TrailheadPoint]
+    # Which of the requested refs (as sent) this response answers: trails returned above, plus refs
+    # with no route on file or that match no trail. A ref whose source was unreachable is in neither
+    # list, so a client can retry it. `skipped` = refs beyond MAX_NAMES that were not looked at.
+    processed: List[str] = []
+    skipped: List[str] = []
 
 
 def _raise_unexpected(results) -> None:
@@ -85,14 +90,22 @@ def _raise_unexpected(results) -> None:
             raise r
 
 
-async def _resolve_refs(refs: List[str]) -> List[dict]:
-    """Trail docs for ids or legacy names; unresolvable refs are skipped."""
+async def _resolve_pairs(refs: List[str]) -> List[tuple]:
+    """(ref, trail doc or None) for each ref; a ref that matches no trail gets None."""
     db = get_db()
-    trails, seen = [], set()
+    out = []
     for ref in refs:
         t = await resolve_trail(db, ref, {"_id": 0, "trail_id": 1, "name": 1,
                                           "source": 1, "manager": 1})
-        if t and t.get("trail_id") and t["trail_id"] not in seen:
+        out.append((ref, t if t and t.get("trail_id") else None))
+    return out
+
+
+async def _resolve_refs(refs: List[str]) -> List[dict]:
+    """Trail docs for ids or legacy names; unresolvable refs are skipped."""
+    trails, seen = [], set()
+    for _, t in await _resolve_pairs(refs):
+        if t and t["trail_id"] not in seen:
             seen.add(t["trail_id"])
             trails.append(t)
     return trails
@@ -277,7 +290,10 @@ async def get_trail_geometries(
     names: Optional[str] = Query(None, description="Legacy: comma-separated trail names"),
 ):
     """
-    Trail paths and nearby trailheads for up to 5 trails.
+    Trail paths and nearby trailheads for up to 5 trails (MAX_NAMES).
+    Refs past the fifth are not looked at; they are listed in `skipped`, and `processed` lists the
+    refs that were answered (found, no route, or no such trail) so a client can tell "no route"
+    from "not asked" or "source down".
     Example: /api/geometry?ids=cotrex:28996873,usfs:n-greyrock
     (legacy: /api/geometry?names=Royal Arch Trail,Bear Lake Loop)
 
@@ -285,20 +301,28 @@ async def get_trail_geometries(
     be returned because a source was unreachable.
     """
     raw = ids if ids is not None else names
-    refs = [n.strip() for n in (raw or "").split(",") if n.strip()][:MAX_NAMES]
-    if not refs:
+    all_refs = list(dict.fromkeys(n.strip() for n in (raw or "").split(",") if n.strip()))
+    if not all_refs:
         raise HTTPException(status_code=400, detail="No trail ids or names provided")
+    refs, skipped = all_refs[:MAX_NAMES], all_refs[MAX_NAMES:]
 
-    trail_docs = await _resolve_refs(refs)
+    pairs = await _resolve_pairs(refs)
+    trail_docs, seen_ids = [], set()
+    for _, t in pairs:
+        if t and t["trail_id"] not in seen_ids:
+            seen_ids.add(t["trail_id"])
+            trail_docs.append(t)
     results = await get_many(get_db(), trail_docs)
     _raise_unexpected(results)
 
     trails, trailheads, seen = [], [], set()
     failed = 0
+    failed_ids = set()
     for t, r in zip(trail_docs, results):
         if isinstance(r, GeometryUnavailable):
             logger.warning("Geometry unavailable for %r: %s", t["trail_id"], r)
             failed += 1
+            failed_ids.add(t["trail_id"])
             continue
         if not r or not r["paths"]:
             continue
@@ -311,4 +335,5 @@ async def get_trail_geometries(
 
     if failed and not trails:
         raise HTTPException(status_code=502, detail="Route service unavailable, try again")
-    return GeometryResponse(trails=trails, trailheads=trailheads)
+    processed = [ref for ref, t in pairs if not (t and t["trail_id"] in failed_ids)]
+    return GeometryResponse(trails=trails, trailheads=trailheads, processed=processed, skipped=skipped)
