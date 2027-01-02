@@ -240,7 +240,7 @@ def vector_agent(state: TrailBlazeState, faiss_index) -> Dict[str, Any]:
     Uses location-aware filtering when the user mentions a specific Colorado area.
     Passes source_filter/region_filter from state when set by router.
     """
-    from ai.rag.retriever import docs_for_ids, retrieve_context, retrieve_near
+    from ai.rag.retriever import docs_for_ids, mask_hidden_docs, retrieve_context, retrieve_near
     from ai.services.geography import resolve_location_managers
 
     t_start = time.perf_counter()
@@ -306,8 +306,11 @@ def vector_agent(state: TrailBlazeState, faiss_index) -> Dict[str, Any]:
                 faiss_index, query, top_k=3,
                 location_managers=location_managers if location_managers else None,
             )
-    context = notice + format_context_compact(docs)
     facts = _facts_for(docs)
+    # Low-confidence trails: the model gets no length/elevation as facts, not even from the index text.
+    docs = mask_hidden_docs(docs, {f["trail_id"]: f["hidden_fields"] for f in facts
+                                   if f.get("hidden_fields")})
+    context = notice + format_context_compact(docs)
     # A refinement or an unclear "it" keeps the trails already shown in view: their facts go
     # in too (marked as shown earlier) so the answer can compare or restate them correctly.
     if followup.get("kind") in ("refine", "pronoun") and not followup.get("target_ids"):
@@ -432,6 +435,7 @@ def finalize_answer(state: TrailBlazeState, raw: str) -> Dict[str, Any]:
     mentioned = report.pop("mentioned", [])
     refs = [{"trail_id": f.get("trail_id") or None, "source": f.get("source"), "name": f["name"],
              "difficulty": f.get("difficulty"), "length_miles": f.get("miles"),
+             "hidden_fields": f.get("hidden_fields") or [],
              "location": f.get("location") or "", "nearby_city": f.get("nearby_city") or "",
              "distance_from_place_mi": f.get("distance_from_place_mi")} for f in mentioned]
     report["raw_answer"] = text

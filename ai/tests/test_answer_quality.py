@@ -87,7 +87,9 @@ def test_fields_that_do_not_exist_are_skipped_and_fake_managers_are_not_shown():
 def test_hidden_fragment_numbers_are_not_stated():
     f = ctx.trail_fact(ROYAL, {"mapped_miles": 0.177, "elevation_gain_ft": 95, "hidden_fields": ["length", "elevation", "time"]})
     text = ctx.format_fact(f, 1)
-    assert "Length" not in text and "Elevation" not in text
+    assert "Length: not reliable for this trail" in text and "Time: not reliable for this trail" in text
+    assert "Elevation gain: not reliable for this trail" in text
+    assert "0.177" not in text and "95" not in text
 
 
 def test_a_mapped_route_far_from_the_listed_length_wins_alone():

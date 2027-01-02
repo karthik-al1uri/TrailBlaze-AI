@@ -1,5 +1,6 @@
 """Trail and Trailhead API routes."""
 
+import asyncio
 import re
 from typing import Optional, List
 import requests
@@ -219,6 +220,17 @@ _SHARED_POINT = 6  # this many trails on one point = the region-center fallback,
 _CO_BOX = (36.9, 41.1, -109.2, -101.9)
 
 
+_cards_lock_state: dict = {"loop": None, "lock": None}
+
+
+def _cards_lock() -> asyncio.Lock:
+    """The build lock of the cards cache (one per event loop: a lock is bound to the loop that uses it)."""
+    loop = asyncio.get_running_loop()
+    if _cards_lock_state["loop"] is not loop:
+        _cards_lock_state["loop"], _cards_lock_state["lock"] = loop, asyncio.Lock()
+    return _cards_lock_state["lock"]
+
+
 def _norm_name(s: str) -> str:
     import unicodedata
     s = unicodedata.normalize("NFD", s or "")
@@ -263,10 +275,16 @@ async def get_featured_cards(response: Response, n: int = Query(12, ge=1, le=24)
     /featured but a few KB instead of the whole list. The list is built in process and reused for
     60 s, so repeat calls are cheap; the answer is cacheable by the browser and CDN for 60 s."""
     import time
-    now = time.monotonic()
-    if _cards_cache["trails"] is None or now - _cards_cache["at"] > _CARDS_TTL_S:
-        _cards_cache["trails"] = await _map_trails(10000, None)
-        _cards_cache["at"] = now
+
+    def fresh() -> bool:
+        return _cards_cache["trails"] is not None and time.monotonic() - _cards_cache["at"] <= _CARDS_TTL_S
+
+    if not fresh():
+        # Single flight: concurrent misses wait for the one build instead of each running it.
+        async with _cards_lock():
+            if not fresh():
+                _cards_cache["trails"] = await _map_trails(10000, None)
+                _cards_cache["at"] = time.monotonic()
     picks = pick_featured(_cards_cache["trails"], n)
     response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=300"
     return MapTrailsResponse(trails=picks, total=len(picks))

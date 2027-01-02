@@ -29,6 +29,21 @@ from backend.app.models.itinerary import (
 router = APIRouter(prefix="/api/itineraries", tags=["itineraries"])
 
 
+async def hide_unreliable_lengths(db, itineraries: list) -> list:
+    """Stored trail entries of low-confidence trails carry no length (unknown, not the raw number), so
+    itinerary totals never add it. One batched metrics query for all the entries; in place."""
+    from backend.app.services import trail_metrics as tm
+    ids = {t.get("trail_id") for i in itineraries for t in i.get("trails") or [] if t.get("trail_id")}
+    if not ids:
+        return itineraries
+    ms = await tm.metrics_by_id(db, ids)
+    for i in itineraries:
+        for t in i.get("trails") or []:
+            if t.get("trail_id") and "length" in tm.effective_hidden(ms.get(t["trail_id"])):
+                t["length_miles"] = None
+    return itineraries
+
+
 @router.post("", response_model=ItineraryResponse, status_code=201)
 async def create_itinerary(body: ItineraryCreate, user: dict = Depends(require_user)):
     """Create a new itinerary."""
@@ -43,6 +58,7 @@ async def create_itinerary(body: ItineraryCreate, user: dict = Depends(require_u
         "created_at": now,
         "updated_at": now,
     }
+    await hide_unreliable_lengths(db, [itinerary])
     await db.itineraries.insert_one(itinerary)
     return ItineraryResponse(**itinerary)
 
@@ -52,7 +68,7 @@ async def list_itineraries(user: dict = Depends(require_user)):
     """List all itineraries."""
     db = get_db()
     cursor = db.itineraries.find({"uid": user["uid"]}, {"_id": 0}).sort("created_at", -1)
-    items = await cursor.to_list(length=100)
+    items = await hide_unreliable_lengths(db, await cursor.to_list(length=100))
     return ItineraryListResponse(
         itineraries=[ItineraryResponse(**i) for i in items],
         total=len(items),
@@ -68,6 +84,7 @@ async def get_itinerary(itinerary_id: str, user: dict = Depends(require_user)):
     )
     if not item:
         raise HTTPException(status_code=404, detail="Itinerary not found")
+    await hide_unreliable_lengths(db, [item])
     return ItineraryResponse(**item)
 
 
@@ -79,6 +96,20 @@ async def delete_itinerary(itinerary_id: str, user: dict = Depends(require_user)
         {"itinerary_id": itinerary_id, "uid": user["uid"]})
     if result.deleted_count == 0:
         raise HTTPException(status_code=404, detail="Itinerary not found")
+
+
+async def itinerary_trail_list(db, trails: list) -> str:
+    """The trail lines of the generation prompt. Lengths of low-confidence trails are unknown, never
+    the raw listed number (one batched metrics query for the whole sample)."""
+    from backend.app.services import trail_metrics as tm
+    ms = await tm.metrics_by_id(db, [t.get("trail_id") for t in trails])
+    lines = []
+    for t in trails:
+        hidden = tm.effective_hidden(ms.get(t.get("trail_id")))
+        length = "length not reliable" if "length" in hidden else f"{t.get('length_miles', '?')} mi"
+        lines.append(f"- {t['name']} ({t.get('difficulty', '?')}, {length}, "
+                     f"near {t.get('nearby_city', '?')})")
+    return "\n".join(lines)
 
 
 class GenerateItineraryRequest(BaseModel):
@@ -109,13 +140,10 @@ async def generate_itinerary(req: GenerateItineraryRequest, request: Request,
     query: dict = {}
     if req.difficulty:
         query["difficulty"] = req.difficulty.lower()
-    pipeline = [{"$match": query}, {"$sample": {"size": 15}}, {"$project": {"_id": 0, "name": 1, "difficulty": 1, "length_miles": 1, "elevation_gain_ft": 1, "nearby_city": 1, "surface": 1}}]
+    pipeline = [{"$match": query}, {"$sample": {"size": 15}}, {"$project": {"_id": 0, "trail_id": 1, "name": 1, "difficulty": 1, "length_miles": 1, "elevation_gain_ft": 1, "nearby_city": 1, "surface": 1}}]
     sample_trails = await db.trails.aggregate(pipeline).to_list(length=15)
 
-    trail_list = "\n".join(
-        f"- {t['name']} ({t.get('difficulty','?')}, {t.get('length_miles','?')} mi, near {t.get('nearby_city','?')})"
-        for t in sample_trails
-    )
+    trail_list = await itinerary_trail_list(db, sample_trails)
 
     try:
         import httpx
@@ -126,7 +154,8 @@ async def generate_itinerary(req: GenerateItineraryRequest, request: Request,
             f"Region: {req.region or 'anywhere in Colorado'}\n"
             f"Interests: {req.interests or 'general hiking'}\n\n"
             f"Use ONLY trails from this list:\n{trail_list}\n\n"
-            "For each day, include: trail name, estimated time, what to pack, and a tip.\n"
+            "For each day, include: trail name, estimated time, what to pack, and a tip. "
+            "Give no length or time for a trail marked 'length not reliable'.\n"
             "Format with markdown. Be concise and practical."
         )
 

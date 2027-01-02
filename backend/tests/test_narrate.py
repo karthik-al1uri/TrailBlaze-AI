@@ -102,7 +102,9 @@ async def test_prompt_says_unknown_when_numbers_are_hidden(client, fake_llm):
         {"trail_id": EASY_ID}, {"$set": {"hidden_fields": ["length", "elevation", "time"]}})
     await client.post("/api/trails/narrate", json=_body())
     (prompt,) = fake_llm["calls"]
-    assert "Length: unknown" in prompt and "Elevation gain: unknown" in prompt
+    assert "Length: not reliable for this trail" in prompt
+    assert "Elevation gain: not reliable for this trail" in prompt
+    assert "Time: not reliable for this trail" in prompt
 
 
 @pytest.mark.asyncio

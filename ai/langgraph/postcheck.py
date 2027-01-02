@@ -4,7 +4,9 @@
   * a bolded trail name that is not a context trail is dropped with its line or sentence;
   * a length, elevation gain or difficulty stated for a context trail must match that
     trail's facts within rounding; a mismatch is fixed when one trail is meant, else the
-    sentence is removed.
+    sentence is removed;
+  * a length or elevation gain stated for a trail whose numbers are hidden (low confidence,
+    fact["hidden_fields"]) is always removed with its sentence: there is no number to fix it to.
 The result lists the context trails the answer names (in order): the structured trail ids
 the UI shows as cards.
 """
@@ -77,12 +79,16 @@ def _miles_ok(stated: float, decimals: int, fact: Dict[str, Any]) -> bool:
     allowed.append(fact.get("distance_from_place_mi"))
     allowed = [a for a in allowed if isinstance(a, (int, float))]
     if not allowed:
-        return True  # nothing on record to contradict
+        # Nothing on record to contradict, unless the length is hidden as unreliable: then a stated
+        # one is removed (never "corrected" to the hidden number).
+        return "length" not in (fact.get("hidden_fields") or [])
     tol = 0.5 * 10 ** (-decimals) + 0.005
     return any(abs(stated - a) <= tol for a in allowed)
 
 
 def _gain_ok(stated: float, fact: Dict[str, Any]) -> bool:
+    if "elevation" in (fact.get("hidden_fields") or []):
+        return False
     f = fact.get("elevation_gain_ft")
     if not isinstance(f, (int, float)):
         return True

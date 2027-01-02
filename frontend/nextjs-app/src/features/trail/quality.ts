@@ -29,6 +29,12 @@ export function displayLengthMi(t: QualityFields): number | null {
   return positive(t.mapped_length_miles) ? t.mapped_length_miles : null;
 }
 
+/** The small "moderate · 3.9 mi" line of a chat trail card; no length when the API hid it. */
+export function chatCardMeta(t: QualityFields & { difficulty?: string | null }): string {
+  const len = displayLengthMi(t);
+  return [t.difficulty, len !== null ? `${Math.round(len * 10) / 10} mi` : ""].filter(Boolean).join(" · ");
+}
+
 export function displayGainFt(t: QualityFields): number | null {
   if (isHidden(t, "elevation")) return null;
   return positive(t.elevation_gain_ft) ? t.elevation_gain_ft : null;

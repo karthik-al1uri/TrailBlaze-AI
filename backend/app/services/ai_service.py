@@ -461,6 +461,7 @@ def extract_trail_references(result: Dict[str, Any]) -> List[Dict[str, Any]]:
             "name": meta.get("name", "Unknown"),
             "difficulty": meta.get("difficulty"),
             "length_miles": meta.get("distance_miles"),
+            "hidden_fields": list(meta.get("hidden_fields") or []),
             "location": meta.get("location", ""),
             "nearby_city": meta.get("nearby_city", ""),
             "distance_from_place_mi": meta.get("distance_from_place_mi"),

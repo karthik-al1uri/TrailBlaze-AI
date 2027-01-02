@@ -23,6 +23,7 @@ class TrailReference(BaseModel):
     source: Optional[str] = None
     difficulty: Optional[str] = None
     length_miles: Optional[float] = None
+    hidden_fields: List[str] = []  # low-confidence trail: the client hides these numbers
     location: Optional[str] = None
     nearby_city: Optional[str] = None
     distance_from_place_mi: Optional[float] = None

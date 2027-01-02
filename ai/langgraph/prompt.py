@@ -47,8 +47,11 @@ def format_context_compact(documents: List[Document]) -> str:
             loc += f" (near {m['nearby_city']})"
         lines.append(loc)
         lines.append(f"  Difficulty: {_val(m.get('difficulty'))}")
-        lines.append(f"  Distance: {_val(m.get('distance_miles'), ' miles')}")
-        lines.append(f"  Elevation Gain: {_val(m.get('elevation_gain_ft'), ' ft')}")
+        hid = m.get("hidden_fields") or []
+        lines.append("  Distance: not reliable for this trail" if "length" in hid
+                     else f"  Distance: {_val(m.get('distance_miles'), ' miles')}")
+        lines.append("  Elevation Gain: not reliable for this trail" if "elevation" in hid
+                     else f"  Elevation Gain: {_val(m.get('elevation_gain_ft'), ' ft')}")
         text = doc.page_content or ""
         extras = []
         for label, rx in (("Type", _TYPE), ("Surface", _SURFACE)):
@@ -94,7 +97,8 @@ ANSWER_RULES = (
     "F. Follow-ups: use CONVERSATION and APP CONTEXT. 'The second one' means item 2 of the "
     "trails already shown. Use only facts from TRAIL FACTS for any trail you name; a trail "
     "that is not listed there does not exist for you. State a length, elevation gain or "
-    "difficulty only as written there.\n"
+    "difficulty only as written there. A length, time or elevation gain marked 'not reliable "
+    "for this trail' is never stated, estimated or compared; say that it is not reliable.\n"
 )
 
 
@@ -105,7 +109,8 @@ def system_prompt(language: str) -> str:
         "STRICT RULES:\n"
         "1. ONLY recommend trails in the Retrieved Context. Never invent trail names, "
         "locations or details.\n"
-        "2. Use the EXACT name, distance, difficulty, elevation and location from the context. "
+        "2. Use the EXACT name, distance, difficulty, elevation and location from the context "
+        "(a value marked 'not reliable for this trail' is not given: do not state or guess it). "
         "Do not change or embellish them, and never contradict them (an Easy 0.2 mi trail is "
         "not challenging).\n"
         "3. The Location line says where the trail really is; do not assume another area.\n"

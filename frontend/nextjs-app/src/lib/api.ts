@@ -28,6 +28,8 @@ export interface TrailReference {
   difficulty?: string;
   length_miles?: number;
   elevation_gain_ft?: number;
+  /** Low-confidence trail: these numbers ("length", "elevation", "time") are not shown. */
+  hidden_fields?: string[];
   surface?: string;
   location?: string;
   nearby_city?: string;

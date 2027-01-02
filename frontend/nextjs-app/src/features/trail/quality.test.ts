@@ -31,3 +31,11 @@ test("hidden numbers are never shown, even when the record still carries them", 
   assert.equal(displayRegion({ location: "Boulder", nearby_city: "Boulder", region: "Front Range" }), "Front Range");
   assert.equal(displayRegion({}), null);
 });
+
+test("chat trail cards show no length for a hidden one, even when the reference carries it", async () => {
+  const { chatCardMeta } = await import("./quality.ts");
+  assert.equal(chatCardMeta({ difficulty: "moderate", length_miles: 0.1, hidden_fields: ["length", "elevation", "time"] }), "moderate");
+  assert.equal(chatCardMeta({ difficulty: "easy", length_miles: 3.94, hidden_fields: [] }), "easy · 3.9 mi");
+  assert.equal(chatCardMeta({ difficulty: "easy", length_miles: 3.94 }), "easy · 3.9 mi");
+  assert.equal(chatCardMeta({ length_miles: 0.1, hidden_fields: ["length"] }), "");
+});

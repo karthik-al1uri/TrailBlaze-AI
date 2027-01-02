@@ -282,6 +282,9 @@ def missing_details(query: str, route: str, have_place: bool, have_trail_ref: bo
 # Trail facts (c)
 # ---------------------------------------------------------------------------
 
+NOT_RELIABLE = "not reliable for this trail"
+
+
 def _present(v: Any) -> bool:
     return v not in (None, "", "unknown", "Unknown", "N/A")
 
@@ -293,7 +296,7 @@ def fmt_miles(x: float) -> str:
 def trail_fact(doc, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
     """One trail's facts: the index metadata merged with the provider's extras."""
     m, extra = doc.metadata, extra or {}
-    hidden = set(extra.get("hidden_fields") or [])  # short fragments: the app hides these numbers
+    hidden = set(extra.get("hidden_fields") or [])  # the app hides these numbers (low confidence)
     listed = extra.get("listed_miles") or m.get("distance_miles")
     mapped = extra.get("mapped_miles")
     if "length" in hidden:
@@ -307,6 +310,7 @@ def trail_fact(doc, extra: Optional[Dict[str, Any]] = None) -> Dict[str, Any]:
         "miles": miles if _present(miles) else None,
         "mapped_miles": mapped if _present(mapped) else None,
         "listed_miles": listed if _present(listed) else None,
+        "hidden_fields": sorted(hidden),
         "time_min": None if "time" in hidden else extra.get("time_min"),
         "elevation_gain_ft": None if "elevation" in hidden else (
             extra.get("elevation_gain_ft") if extra.get("elevation_gain_ft") is not None
@@ -346,16 +350,23 @@ def format_fact(fact: Dict[str, Any], index: int) -> str:
         if fact.get("nearby_city"):
             loc += f" (near {fact['nearby_city']})"
         lines.append(loc)
-    if fact["mapped_miles"] is not None:
+    hidden = fact.get("hidden_fields") or []
+    if "length" in hidden:
+        lines.append(f"  Length: {NOT_RELIABLE}")
+    elif fact["mapped_miles"] is not None:
         length = f"  Length: {fmt_miles(fact['mapped_miles'])} mi (mapped route)"
         if fact["listed_miles"] is not None:
             length += f"; listed {fmt_miles(fact['listed_miles'])} mi"
         lines.append(length)
     elif fact["listed_miles"] is not None:
         lines.append(f"  Length: {fmt_miles(fact['listed_miles'])} mi (listed)")
-    if fact["time_min"]:
+    if "time" in hidden:
+        lines.append(f"  Time: {NOT_RELIABLE}")
+    elif fact["time_min"]:
         lines.append(f"  Time: about {_minutes(fact['time_min'])} (estimate)")
-    if fact["elevation_gain_ft"] is not None:
+    if "elevation" in hidden:
+        lines.append(f"  Elevation gain: {NOT_RELIABLE}")
+    elif fact["elevation_gain_ft"] is not None:
         lines.append(f"  Elevation gain: {fact['elevation_gain_ft']:g} ft")
     if fact["difficulty"]:
         lines.append(f"  Difficulty: {fact['difficulty']}")

@@ -4,7 +4,8 @@ Wraps FAISS similarity search and formats retrieved context for LLM consumption.
 Supports location-aware filtering when user mentions specific Colorado areas.
 """
 
-from typing import List, Optional
+import re
+from typing import Dict, List, Optional
 
 from langchain_core.documents import Document
 from langchain_community.vectorstores import FAISS
@@ -237,6 +238,39 @@ def retrieve_near(
     return out
 
 
+_LENGTH_TOKEN = re.compile(r"(?<![\w.])\d+(?:\.\d+)?\s?mi\b\s*", re.I)
+_GAIN_TOKEN = re.compile(r"(?<![\w.])\d[\d,]*(?:\.\d+)?\s?ft elevation\b\s*", re.I)
+
+
+def strip_hidden_numbers(text: str, hidden) -> str:
+    """Remove the index text tokens the indexer writes ("0.1mi", "450ft elevation") for hidden fields."""
+    hidden = hidden or []
+    if "length" in hidden:
+        text = _LENGTH_TOKEN.sub("", text)
+    if "elevation" in hidden:
+        text = _GAIN_TOKEN.sub("", text)
+    return text.strip()
+
+
+def mask_hidden_docs(documents: List[Document], hidden_by_id: Dict[str, List[str]]) -> List[Document]:
+    """Copies of the documents whose trail has hidden length/elevation: those metadata numbers are
+    None, the "0.1mi" / "450ft elevation" tokens are cut from page_content, and metadata.hidden_fields
+    carries the list. Other documents are returned as they are (the index is never changed)."""
+    out = []
+    for d in documents:
+        hid = [f for f in (hidden_by_id.get(d.metadata.get("trail_id")) or [])]
+        if not hid:
+            out.append(d)
+            continue
+        md = {**d.metadata, "hidden_fields": hid}
+        if "length" in hid:
+            md["distance_miles"] = None
+        if "elevation" in hid:
+            md["elevation_gain_ft"] = None
+        out.append(Document(page_content=strip_hidden_numbers(d.page_content or "", hid), metadata=md))
+    return out
+
+
 def format_context(documents: List[Document]) -> str:
     """
     Format retrieved documents into a single context string
@@ -273,9 +307,12 @@ def format_context(documents: List[Document]) -> str:
         if nearby:
             location += f" (near {nearby})"
         difficulty = f"  Difficulty: {meta.get('difficulty', 'N/A')}"
-        distance = f"  Distance: {meta.get('distance_miles', 'N/A')} miles"
-        elevation = f"  Elevation Gain: {meta.get('elevation_gain_ft', 'N/A')} ft"
-        detail = f"  Details: {doc.page_content.split('User reviews:', 1)[0].strip()}"
+        hid = meta.get("hidden_fields") or []
+        distance = ("  Distance: not reliable for this trail" if "length" in hid
+                    else f"  Distance: {meta.get('distance_miles', 'N/A')} miles")
+        elevation = ("  Elevation Gain: not reliable for this trail" if "elevation" in hid
+                     else f"  Elevation Gain: {meta.get('elevation_gain_ft', 'N/A')} ft")
+        detail = f"  Details: {strip_hidden_numbers(doc.page_content.split('User reviews:', 1)[0].strip(), hid)}"
         lines = [header]
         if source_line:
             lines.append(source_line)
