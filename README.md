@@ -21,7 +21,7 @@ A search-first trail guide for Colorado: find a hike in plain words, see it on a
 
 - **Data pipeline.** Loaders for COTREX, the US Forest Service, OpenStreetMap and the National Park Service normalize and deduplicate trails, assign stable trail IDs, and load MongoDB, including route geometry. A data-quality batch cleans the routes, computes mapped lengths and elevation gain, flags doubtful data and caches photos in separate collections.
 - **Search index.** Each trail is embedded with OpenAI `text-embedding-3-small` and stored in a FAISS index for similarity search (5,630 trails; the 84 without a believable Colorado location are left out).
-- **Question pipeline.** A LangGraph graph routes each question, retrieves trails near the place mentioned, adds weather when it matters, and writes an answer with `gpt-4o-mini`.
+- **Question pipeline.** A LangGraph graph routes each question, retrieves trails near the place mentioned, adds weather when it matters, and writes an answer with the configured chat model (`gpt-6-luna` by default, streamed as it is written).
 - **API.** A FastAPI backend verifies Google sign-in tokens, applies access levels, per-user quotas and rate limits, and serves live data such as weather and park alerts.
 - **App.** A Next.js frontend with a Leaflet map talks to the API.
 
@@ -33,7 +33,7 @@ The full design, with diagrams and an API reference, is in [docs/architecture.md
 |---|---|
 | Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS 4, Leaflet |
 | Backend | Python 3.11, FastAPI, Motor (async MongoDB) |
-| AI | LangGraph, FAISS, OpenAI `text-embedding-3-small` and `gpt-4o-mini` |
+| AI | LangGraph, FAISS, OpenAI `text-embedding-3-small`; chat model `gpt-6-luna` by default (`CHAT_PROVIDER` / `CHAT_MODEL`, see [setup](docs/setup.md)) |
 | Database | MongoDB |
 | Authentication | Firebase Authentication (Google sign-in) |
 | Testing | pytest, Playwright, axe-core |

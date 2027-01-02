@@ -57,7 +57,10 @@ There is exactly one env file: `.env` in the repository root. There is no templa
 | `ATLAS_MONGO_URI` | no; not read by code yet (kept for the Cloud Run deploy) | nothing |
 | `ANTHROPIC_API_KEY` | no; not read by code yet | nothing |
 | `MONGO_DB_NAME` | no (default `trailblaze`) | `backend/app/config.py`, `backend/scripts/*`, `ai/rag/rebuild_index.py` |
-| `OPENAI_CHAT_MODEL` | no (default `gpt-4o-mini`) | `ai/langgraph/agents.py`, `routes/narrate.py`, `routes/itineraries.py` |
+| `CHAT_PROVIDER` | no (`openai` default, or `gemini`; needs `GEMINI_API_KEY`) | `ai/llm_config.py` |
+| `CHAT_MODEL` | no (default `gpt-6-luna` for openai). Rollback until Jan 13, 2027: `CHAT_MODEL=gpt-4o-mini` (OpenAI shuts gpt-4o-mini down on Jan 14, 2027) | `ai/llm_config.py`, used by `ai/langgraph/agents.py`, `routes/narrate.py`, `routes/itineraries.py` |
+| `OPENAI_CHAT_MODEL` | no; legacy fallback, read only when `CHAT_MODEL` is unset and the provider is openai | `ai/llm_config.py` |
+| `CHAT_FALLBACK_PROVIDER`, `CHAT_FALLBACK_MODEL`, `CHAT_FALLBACK_TIMEOUT_S` | no; automatic fallback model, off unless `CHAT_FALLBACK_MODEL` is set (provider defaults to `openai`, timeout to 6 s) | `ai/llm_config.py` |
 | `OPENAI_EMBEDDING_MODEL` | no (default `text-embedding-3-small`; must match the model used to build `ai/index/`) | `backend/app/services/ai_service.py`, `ai/rag/rebuild_index.py`, `ai/vector_store/faiss_store.py` |
 | `NPS_API_KEY` | no (without it the park alerts endpoint returns an error message, and the photo batch skips NPS photos) | `backend/app/routes/nps.py`, `data_engineering/quality/photos_step.py` |
 | `MAPILLARY_TOKEN` | no (read-only token; without it the photo batch skips Mapillary images) | `data_engineering/quality/photos_step.py` only |

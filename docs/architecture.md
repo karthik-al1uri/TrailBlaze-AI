@@ -128,7 +128,7 @@ Retrieval-augmented generation: instead of relying only on what the language mod
 
 ### Nodes (`ai/langgraph/agents.py`) and routing (`ai/langgraph/graph.py`)
 
-**1. Router.** If the query contains one of these keywords, the route is `national_park` with `source_filter=["NPS"]` and `region_filter="Rocky Mountains"`, without an LLM call: `rocky mountain national park`, `rmnp`, `estes park`, `national park`, `bear lake`, `trail ridge`, `longs peak`, `hallett peak`. Otherwise GPT-4o-mini classifies the query as `trail`, `weather` or `both`, using the last 4 history messages (each cut to 200 characters). Any other reply becomes `both`.
+**1. Router.** If the query contains one of these keywords, the route is `national_park` with `source_filter=["NPS"]` and `region_filter="Rocky Mountains"`, without an LLM call: `rocky mountain national park`, `rmnp`, `estes park`, `national park`, `bear lake`, `trail ridge`, `longs peak`, `hallett peak`. Before the model is asked, a rule-based router (`ai/langgraph/router_rules.py`; `SPEED_ROUTER_RULES=0` turns it off) answers most questions without a model call. Otherwise the chat model (`gpt-6-luna` by default) classifies the query as `trail`, `weather` or `both`, using the last 4 history messages (each cut to 200 characters). Any other reply becomes `both`.
 
 **2. Vector agent.** Calls `retrieve_context()` in `ai/rag/retriever.py` with `top_k=3`:
 - With source/region filters (national park route): searches a pool of `min(top_k × 40, 300)` candidates and keeps the matching ones. If none match, it returns unfiltered results with a note prepended to the first document.
@@ -141,13 +141,13 @@ Retrieval-augmented generation: instead of relying only on what the language mod
 
 **3. Weather agent.** Looks for `lat`/`lng` in the retrieved documents' metadata and, if found, fetches current conditions and a 4-day Open-Meteo forecast for that point. **In the index rebuilt on 2027-01-01, all 5,630 documents have `lat` and `lng`** (trails without a believable Colorado location are not indexed), so the agent uses the first retrieved document's location when it has one, and otherwise falls back to `fetch_weather(query)` in `ai/services/weather.py`. That function matches a known Colorado place name in the query, defaulting to "Central Colorado" (39.55, -105.55), and returns today's conditions plus safety notes (lightning, rain, UV, wind gusts, freezing, heat). The 4-day forecast block runs only when the first document has coordinates.
 
-**4. Synthesizer.** GPT-4o-mini at temperature 0 (`OPENAI_CHAT_MODEL`, default `gpt-4o-mini`). The system prompt has 9 rules: only recommend trails from the retrieved context; use the exact name, distance, difficulty, elevation and location; be honest when results are in a different area than requested; warn about and advise against hazardous weather, with a `### Weather Conditions` section and specific numbers; use the history for follow-ups; format in markdown; stay concise; answer in the requested language (English or Spanish). The last 6 history messages (3 turns) are included.
+**4. Synthesizer.** The chat model from `ai/llm_config.py` (`CHAT_PROVIDER`, default `openai`; `CHAT_MODEL`, default `gpt-6-luna`; `OPENAI_CHAT_MODEL` is a legacy fallback). Per-model defaults: for `gpt-6-luna`, `reasoning_effort` none, no temperature sent (the model rejects values other than 1) and 400 output tokens; for the rollback model `gpt-4o-mini`, temperature 0 and 400 tokens. The answer is streamed (SSE, `POST /api/chat/stream`), then the post-check (`ai/langgraph/postcheck.py`) removes trail ids and bolded trail names that are not in the retrieved context and fixes or removes wrong lengths, elevation gains and difficulties; if it changes the text, a `replace` event swaps it in. An optional automatic fallback model (`CHAT_FALLBACK_PROVIDER`, `CHAT_FALLBACK_MODEL`, `CHAT_FALLBACK_TIMEOUT_S`; off by default) takes over on a 429, another error, or no first text within the timeout (default 6 s), only before any text was produced. The answering model is recorded in `ai_usage` and shown in `/admin`. The system prompt has 9 rules: only recommend trails from the retrieved context; use the exact name, distance, difficulty, elevation and location; be honest when results are in a different area than requested; warn about and advise against hazardous weather, with a `### Weather Conditions` section and specific numbers; use the history for follow-ups; format in markdown; stay concise; answer in the requested language (English or Spanish). The last 6 history messages (3 turns) are included.
 
 | Route | Trigger | Nodes run |
 |---|---|---|
-| `trail` | LLM classifies as trail question | router → vector → synthesizer |
-| `weather` | LLM classifies as weather only | router → weather → synthesizer |
-| `both` | LLM says both, or an unexpected reply | router → vector → weather → synthesizer |
+| `trail` | rules, else the model classifies a trail question | router → vector → synthesizer |
+| `weather` | rules, else the model classifies weather only | router → weather → synthesizer |
+| `both` | rules, else the model says both, or an unexpected reply | router → vector → weather → synthesizer |
 | `national_park` | keyword match | router → vector (NPS filter) → weather → synthesizer |
 
 ### After the graph
@@ -223,7 +223,7 @@ Configuration (`backend/app/config.py`) reads environment variables and loads th
 | GET | `/api/trails/search/{name}` | name search, paginated (`page`, `page_size`). |
 | GET | `/api/trails/surprise` | samples 5 random trails (optional `difficulty`) and returns the highest-scoring one, with the fixed tagline "Hidden gem picked just for you!". |
 | GET | `/api/trails/{cotrex_fid}` | one trail. Catch-all, registered last among single-segment trail routes. |
-| POST | `/api/trails/narrate` | the "Trail summary". Body `{trail_id, trail_name}`; `weather_summary` and `season` are accepted from old clients but ignored. The prompt is built only from server-side facts: difficulty, the corrected length and elevation gain from the database, live weather fetched on the server at the trail's coordinates and the server's season; it must not contradict them, and hidden numbers are told to the model as unknown. `max_tokens=120`, `temperature=0.4`. Returns `{narrative, summary, cached, cached_at}`. Each summary is cached per `trail_id` for 3 hours in `narrate_cache` (shared by all users, so no user data goes in; a request without a known `trail_id` is never cached). 503 `assistant_unavailable` when the AI is down; rate limited (group `auto`). (`routes/narrate.py`) |
+| POST | `/api/trails/narrate` | the "Trail summary". Body `{trail_id, trail_name}`; `weather_summary` and `season` are accepted from old clients but ignored. The prompt is built only from server-side facts: difficulty, the corrected length and elevation gain from the database, live weather fetched on the server at the trail's coordinates and the server's season; it must not contradict them, and hidden numbers are told to the model as unknown. Output capped at 120 tokens; `temperature=0.4` is sent only to models that accept it (not `gpt-6-luna`). Returns `{narrative, summary, cached, cached_at}`. Each summary is cached per `trail_id` for 3 hours in `narrate_cache` (shared by all users, so no user data goes in; a request without a known `trail_id` is never cached). 503 `assistant_unavailable` when the AI is down; rate limited (group `auto`). (`routes/narrate.py`) |
 | GET | `/api/trails/similar/{trail_ref}` | FAISS search for "trail similar to {name} Colorado hiking", excluding the trail itself. `limit` (default 5). Returns `{trail_name, similar_trails}`; 503 `assistant_unavailable` when the AI is down; rate limited (group `auto`). (`routes/similar.py`) |
 | GET | `/api/trailheads` | paginated trailheads. |
 | GET | `/api/trailheads/{cotrex_fid}` | one trailhead. |
@@ -242,7 +242,7 @@ Configuration (`backend/app/config.py`) reads environment variables and loads th
 |---|---|---|
 | GET / POST | `/api/itineraries` | signed in; list / save itineraries. |
 | GET / DELETE | `/api/itineraries/{itinerary_id}` | signed in; get / delete one. |
-| POST | `/api/itineraries/generate` | needs AI access and counts against the user's daily quota. Body `{days (default 3), difficulty, region, interests}`. Calls the OpenAI chat completions API directly (`max_tokens=600`, `temperature=0.5`). Returns `{itinerary, days}`; 503 `assistant_unavailable` when the AI is down. Not part of the LangGraph graph. |
+| POST | `/api/itineraries/generate` | needs AI access and counts against the user's daily quota. Body `{days (default 3), difficulty, region, interests}`. Calls the OpenAI chat completions API directly (600 output tokens; `temperature=0.5` is sent only to models that accept it, not `gpt-6-luna`). Returns `{itinerary, days}`; 503 `assistant_unavailable` when the AI is down. Not part of the LangGraph graph. |
 
 ### Data-quality fields (Stage 4.5a)
 
@@ -454,7 +454,7 @@ Trail fields returned by the API (`backend/app/models/trail.py`): `cotrex_fid, f
 
 | Service | Used for | Called from | Key |
 |---|---|---|---|
-| OpenAI | GPT-4o-mini (router, synthesizer, narrator, itineraries); `text-embedding-3-small` (index and queries) | `ai/langgraph/agents.py`, `ai_service.py`, `routes/narrate.py`, `routes/itineraries.py`, `ai/rag/rebuild_index.py` | `OPENAI_API_KEY` |
+| OpenAI | chat model `gpt-6-luna` by default, set in `ai/llm_config.py` (router fallback, synthesizer, narrator, itineraries); `text-embedding-3-small` (index and queries) | `ai/llm_config.py`, `ai/langgraph/agents.py`, `ai_service.py`, `routes/narrate.py`, `routes/itineraries.py`, `ai/rag/rebuild_index.py` | `OPENAI_API_KEY` |
 | Firebase Auth (Google) | sign-in popup (browser); ID tokens verified with Google's public certificates (backend) | `src/lib/firebaseClient.ts`, `services/auth.py` | public `NEXT_PUBLIC_FIREBASE_*` web config; `FIREBASE_PROJECT_ID` (no secret) |
 | MongoDB Atlas | primary database | `backend/app/database.py`, scripts | `MONGO_URI` |
 | Open-Meteo forecast | current weather, forecasts, best day, crowd | `routes/weather.py`, `routes/trails.py`, `ai/services/weather.py`, `ai/langgraph/agents.py` | none |
@@ -496,7 +496,7 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 | MongoDB Atlas | Trails, locations, geometry, photos, reviews, conditions, sessions, chat history, itineraries, client errors, feedback, users, AI quota, usage and feedback, access requests, trail views. |
 | FAISS | In-process similarity search over 5,630 vectors of 1,536 dimensions. |
 | LangGraph | The router → vector → weather → synthesizer state machine over a typed shared state. |
-| OpenAI | GPT-4o-mini for routing, answers, trail previews and itineraries; `text-embedding-3-small` for the index and queries. |
+| OpenAI | The chat model (`gpt-6-luna` by default) for routing fallback, answers, trail previews and itineraries; `text-embedding-3-small` for the index and queries. |
 | Open-Meteo | Temperature, wind, UV, snowfall and forecasts for any coordinate, with no API key. |
 | iNaturalist | Research-grade wildlife observations near a trail, with no API key. |
 | Nominatim | Turns a typed address into coordinates for the drive-time filter. |
@@ -522,7 +522,24 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 
 **Why multiple government sources instead of only OpenStreetMap?** OpenStreetMap coverage and land-manager attribution are incomplete in Colorado's backcountry; COTREX is the state's official trail database; NPS adds park-specific data and alerts.
 
-**Why GPT-4o-mini?** It is the default chat model in code (`OPENAI_CHAT_MODEL`). An earlier doc said it costs about a tenth of GPT-4o with sufficient accuracy (TODO: verify; not measured).
+**Why gpt-6-luna?** It won a 30-question comparison on Jan 1, 2027 (retriever: FAISS; latency excludes throttle waits; cost from reported token usage at list prices). Source: `.internal/progress/stage-4.6-eval/eval-run-20270101-140641.md` (local, git-ignored).
+
+| Metric | gpt-6-luna | gpt-4o-mini | gemma-4-31b-it |
+|---|---|---|---|
+| Hit@3 retrieval (same for all) | 63.2% | 57.9% | 50.0% |
+| Hit@3 answer (trails named) | 68.4% | 63.2% | 100.0% (answered 2 questions only) |
+| Grounded answers | 100% | 100% | 100% |
+| Invented ids/names; number fixes; answers the post-check changed | 0; 0; 0 | 0; 0; 0 | 0; 0; 0 |
+| Follow-up resolution | 9/10 | 9/10 | 2/2 |
+| Clarifying question on ambiguous | 5/5 | 2/5 | n/a |
+| Refusal correct | 5/5 | 5/5 | n/a |
+| Time to first text p50 / p95 (s) | 0.92 / 2.18 | 0.84 / 1.62 | 38.7 / 39.2 |
+| Full answer p50 / p95 (s) | 1.31 / 3.51 | 2.12 / 4.60 | 39.9 / 40.3 |
+| Tokens in / out | 30958 / 2121 | 30691 / 2759 | 2375 / 999 |
+| Cost per 1,000 questions (USD) | 0.1385 | 0.2086 | 0.0000 (free tier) |
+| Errors | 0 | 0 | 2 (stopped after 2 in a row) |
+
+Decision: Gemma 4 (free tier) fails the latency rule (p95 time to first text 39.2 s against a 4 s limit), so it cannot be the primary. gpt-6-luna is the default: better answer and retrieval hit rate, 5/5 clarifying questions against 2/5, and about a third less cost per question. The worst-case pilot (20 testers x 15 questions/day x 30 days = 9,000 questions) is about $1.25 per month. The sample is 30 questions, so small differences are not conclusive. Rollback until Jan 13, 2027: `CHAT_MODEL=gpt-4o-mini` (OpenAI shuts it down on Jan 14, 2027). Prices used for cost logging are in `backend/app/services/usage.py` (`gpt-6-luna` $0.10 in / $0.50 out per 1M tokens; the file marks the Gemini prices "TODO: verify").
 
 **Why Docker?** A container image runs the same in development and production. Until December 2026 it ran on AWS ECS Fargate; that pipeline was removed and a Google Cloud Run setup is being prepared (see [deployment.md](deployment.md)).
 
