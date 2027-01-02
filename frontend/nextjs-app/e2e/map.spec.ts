@@ -172,15 +172,44 @@ test.describe("map layers @ci", () => {
     await expect.poll(() => markerCount(page)).toBeGreaterThan(0);
   });
 
-  test("the Crowds chip toggles the estimated-crowds layer", async ({ page }, testInfo) => {
+  /** Serve the real trail list with every review_count set, so the Crowds layer does not depend on the dev DB. */
+  async function setReviewCounts(page: Page, count: number) {
+    await page.route("**/api/trails/featured**", async (route) => {
+      const res = await route.fetch();
+      const body = await res.json();
+      for (const t of body.trails ?? []) t.review_count = count;
+      await route.fulfill({ response: res, json: body });
+    });
+  }
+
+  test("the Crowds chip toggles the estimated-crowds layer when real reviews exist", async ({ page }, testInfo) => {
     const mobile = isMobile(testInfo);
+    await setReviewCounts(page, 5);
     await open(page);
     const dots = page.locator(".leaflet-overlay-pane path.crowd-dot");
+    const notice = page.getByTestId("crowds-empty");
     await expect(dots).toHaveCount(0);
+    await expect(notice).toHaveCount(0);
     await toggleOverlay(page, mobile, "crowds");
     await expect.poll(() => dots.count()).toBeGreaterThan(0);
+    await expect(notice).toHaveCount(0);
     await toggleOverlay(page, mobile, "crowds");
     await expect(dots).toHaveCount(0);
+  });
+
+  test("the Crowds chip shows an honest notice, and no dots, when no trail has real reviews", async ({ page }, testInfo) => {
+    const mobile = isMobile(testInfo);
+    await setReviewCounts(page, 0);
+    await open(page);
+    const dots = page.locator(".leaflet-overlay-pane path.crowd-dot");
+    const notice = page.getByTestId("crowds-empty");
+    await expect(notice).toHaveCount(0); // layer off: nothing to say
+    await toggleOverlay(page, mobile, "crowds");
+    await expect(notice).toBeVisible();
+    await expect(notice).toHaveText("No crowd reports here yet");
+    await expect(dots).toHaveCount(0);
+    await toggleOverlay(page, mobile, "crowds");
+    await expect(notice).toHaveCount(0);
   });
 
   test("the selection persists across a reload", async ({ page }, testInfo) => {
