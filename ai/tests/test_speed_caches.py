@@ -111,7 +111,7 @@ def test_weather_error_is_not_cached(monkeypatch):
 
 
 def test_geocode_cache_is_bounded():
-    assert isinstance(geocode._cache, TTLCache) and geocode._cache.maxsize == 512
+    assert isinstance(geocode._cache, TTLCache) and geocode._cache.maxsize == 2000
 
 
 def test_answer_cache_key_rules(monkeypatch):

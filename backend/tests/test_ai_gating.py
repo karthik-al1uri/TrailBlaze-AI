@@ -93,8 +93,9 @@ async def test_unavailable_refunds_user_and_ip_quota(client, monkeypatch):
     assert r.status_code == 503
     doc = await get_db().user_quota.find_one({"uid": "alice"})
     assert doc["count"] == 0
-    rl = await get_db().rate_limits.find_one({"_id": {"$regex": "^llm:"}})
-    assert rl["total"] == 0
+    from backend.tests.ratedocs import llm_view
+    rl = await llm_view()
+    assert rl["total"] == 0 and all(v == 0 for g in rl["ips"].values() for v in g.values())
 
 
 async def _false():

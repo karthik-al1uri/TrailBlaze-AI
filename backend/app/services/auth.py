@@ -121,11 +121,17 @@ async def _claims_from_request(request: Request) -> Optional[dict]:
 
 async def optional_user(request: Request) -> Optional[dict]:
     """Claims-only identity (no database access); None when signed out."""
+    header = request.headers.get("authorization")
+    cached = getattr(request.state, "optional_user_cache", None)
+    if cached is not None and cached[0] == header:  # verified earlier in this request
+        return cached[1]
     claims = await _claims_from_request(request)
     if claims is None:
         return None
-    return {"uid": claims["sub"], "name": claims.get("name"),
+    user = {"uid": claims["sub"], "name": claims.get("name"),
             "email": claims.get("email"), "photo_url": claims.get("picture")}
+    request.state.optional_user_cache = (header, user)  # only verified users are cached
+    return user
 
 
 async def require_user(request: Request) -> dict:

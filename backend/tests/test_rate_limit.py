@@ -8,6 +8,7 @@ import pytest_asyncio
 from httpx import ASGITransport, AsyncClient
 
 from backend.tests.authutil import login
+from backend.tests.ratedocs import llm_view
 from backend.app.config import settings
 from backend.app.database import close_db, connect_db, get_db
 from backend.app.main import app
@@ -58,8 +59,7 @@ async def _chat(client, ip="1.1.1.1", header="x-real-ip"):
 
 
 async def _today_doc():
-    return await get_db()["rate_limits"].find_one(
-        {"_id": f"llm:{datetime.now(timezone.utc):%Y-%m-%d}"})
+    return await llm_view()
 
 
 @pytest.mark.asyncio
@@ -173,7 +173,9 @@ async def test_doc_shape_no_raw_ip(client):
     doc = await _today_doc()
     assert doc["total"] == 1
     assert doc["ips"] == {"assistant": {_hash("203.0.113.5"): 1}}
-    assert "updated_at" in doc
+    raw = [d async for d in get_db()["rate_limits"].find({})]
+    assert len(raw) == 2 and all("expires_at" in d for d in raw)
+    assert all(len(str(d)) < 300 for d in raw)
     assert "203.0.113.5" not in str(doc)
 
 
@@ -252,6 +254,7 @@ async def test_global_total_counts_both_groups(client, monkeypatch):
     assert doc["total"] == 2
     assert doc["ips"] == {"assistant": {_hash("1.1.1.1"): 1},
                           "auto": {_hash("1.1.1.1"): 1}}
+    assert doc["auto_total"] == 0  # the client is signed in: not counted in the auto total
 
 
 @pytest.mark.asyncio

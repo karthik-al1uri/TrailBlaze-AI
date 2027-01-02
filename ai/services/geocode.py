@@ -2,7 +2,7 @@
 Place geocoding for place-aware retrieval ("trails near Leadville").
 
 Lookup order: built-in Colorado town table, then OpenStreetMap Nominatim
-(rate limited, cached in-process, failures return None).
+(rate limited, cached in-process, failures return None and are cached for 10 minutes).
 """
 
 import math
@@ -75,11 +75,19 @@ _PLACE_RE = re.compile(
     r"([A-Z][\w'.-]*(?:\s+[A-Z][\w'.-]*){0,3})"
 )
 
-# Bounded (512 places) and expiring (24 h), so the process cannot grow without limit.
-_cache = TTLCache(maxsize=512, ttl=86400)
+# Both caches are bounded (LRU, 2,000 places). A found place is kept 24 h; a failed lookup
+# (network error, no match) only 10 minutes, so one Nominatim hiccup does not hide a place
+# until the process restarts.
+CACHE_MAXSIZE = 2000
+FAILURE_TTL_S = 600
+_cache = TTLCache(maxsize=CACHE_MAXSIZE, ttl=86400)
+_fail_cache = TTLCache(maxsize=CACHE_MAXSIZE, ttl=FAILURE_TTL_S)
 _MISS = object()
+# Nominatim allows 1 request per second. The lock only hands out the next time slot; the
+# sleep and the HTTP call happen outside it, so lookups never queue behind one another's HTTP.
+_MIN_INTERVAL_S = 1.0
 _lock = threading.Lock()
-_last_request = 0.0
+_next_slot = 0.0
 
 
 def _find_town(text: str) -> Optional[str]:
@@ -100,41 +108,61 @@ def extract_place(query: str) -> Optional[str]:
     return m.group(1).strip() if m else None
 
 
+MAX_QUEUE_WAIT_S = 10.0
+
+
+def _reserve_slot() -> Optional[float]:
+    """Seconds to wait before this request may go out (1 request per _MIN_INTERVAL_S overall),
+    or None when the queue is already more than MAX_QUEUE_WAIT_S long (nothing is reserved)."""
+    global _next_slot
+    with _lock:
+        now = time.monotonic()
+        slot = max(now, _next_slot)
+        if slot - now > MAX_QUEUE_WAIT_S:
+            return None
+        _next_slot = slot + _MIN_INTERVAL_S
+        return slot - now
+
+
 def geocode(name: str) -> Optional[Tuple[float, float]]:
     """Resolve a place name to (lat, lng) in Colorado, or None."""
-    global _last_request
     if not name:
         return None
     key = name.strip().lower()
     if key in COLORADO_TOWNS:
         return COLORADO_TOWNS[key]
-    with _lock:
-        cached = _cache.get(key, _MISS)
-        if cached is not _MISS:
-            return cached
-        wait = 1.0 - (time.monotonic() - _last_request)
-        if wait > 0:
-            time.sleep(wait)
-        _last_request = time.monotonic()
+    cached = _cache.get(key, _MISS)
+    if cached is not _MISS:
+        return cached
+    if _fail_cache.get(key, _MISS) is not _MISS:
+        return None
+    wait = _reserve_slot()
+    if wait is None:  # too many lookups queued: answer "unavailable" now, do not cache it
+        return None
+    if wait > 0:
+        time.sleep(wait)
+    result = None
+    try:
+        resp = requests.get(
+            NOMINATIM_URL,
+            params={
+                "q": name, "format": "json", "limit": 1, "countrycodes": "us",
+                "viewbox": _VIEWBOX, "bounded": 1,
+            },
+            headers=NOMINATIM_HEADERS,
+            timeout=5,
+        )
+        resp.raise_for_status()
+        data = resp.json()
+        if data:
+            result = (float(data[0]["lat"]), float(data[0]["lon"]))
+    except Exception:
         result = None
-        try:
-            resp = requests.get(
-                NOMINATIM_URL,
-                params={
-                    "q": name, "format": "json", "limit": 1, "countrycodes": "us",
-                    "viewbox": _VIEWBOX, "bounded": 1,
-                },
-                headers=NOMINATIM_HEADERS,
-                timeout=5,
-            )
-            resp.raise_for_status()
-            data = resp.json()
-            if data:
-                result = (float(data[0]["lat"]), float(data[0]["lon"]))
-        except Exception:
-            result = None
+    if result is None:
+        _fail_cache.set(key, True)
+    else:
         _cache.set(key, result)
-        return result
+    return result
 
 
 def haversine_mi(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
