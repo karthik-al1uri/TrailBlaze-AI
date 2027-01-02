@@ -48,6 +48,10 @@ export interface ChatResponse {
 }
 
 export interface Trail {
+  est_time_min?: number | null;
+  low_confidence?: boolean;
+  hidden_fields?: string[];
+  region?: string;
   trail_id?: string;
   source?: string;
   cotrex_fid?: number;
@@ -342,6 +346,17 @@ export async function fetchFeaturedTrails(
   return apiFetch<MapTrailsResponse>(`${BASE}/api/trails/featured?${params}`, {
     isEmpty: (d) => !d?.trails?.length,
     timeoutMs: 30000,
+  });
+}
+
+/**
+ * The few trails of the home's Featured row (a few KB), so the row can draw before the full list
+ * (`fetchFeaturedTrails`, ~1.9 MB) has arrived. Old servers answer 404: the row then waits for the list.
+ */
+export async function fetchFeaturedCards(n = 12): Promise<ApiResult<MapTrailsResponse>> {
+  return apiFetch<MapTrailsResponse>(`${BASE}/api/trails/featured/cards?n=${n}`, {
+    isEmpty: (d) => !d?.trails?.length,
+    timeoutMs: 8000,
   });
 }
 
@@ -922,6 +937,10 @@ export interface SimilarTrail {
   location?: string;
   trailblaze_score?: number;
   surface?: string;
+  region?: string;
+  est_time_min?: number | null;
+  low_confidence?: boolean;
+  hidden_fields?: string[];
 }
 
 export async function fetchSimilarTrails(

@@ -7,6 +7,7 @@ import { trailRef } from "@/lib/api";
 import { pickFeatured } from "@/lib/search/engine";
 import RoutePreview from "@/features/map/RoutePreview";
 import { usePreviews } from "@/features/map/previews";
+import { lengthText } from "@/features/trail/quality";
 import { useAppStore } from "@/store/app";
 import { useRowTouch } from "./useRowTouch";
 
@@ -15,7 +16,7 @@ const SHOWN = 8;
 
 function FeaturedCard({ trail, onOpen, preview }: { trail: MapTrail; onOpen: (t: MapTrail) => void; preview: React.ReactNode }) {
   const meta = [
-    typeof trail.length_miles === "number" ? `${trail.length_miles.toFixed(1)} mi` : null,
+    lengthText(trail),
     trail.nearby_city || null,
   ].filter(Boolean);
   return (
@@ -50,11 +51,13 @@ function FeaturedCard({ trail, onOpen, preview }: { trail: MapTrail; onOpen: (t:
  */
 export default function FeaturedRow() {
   const trails = useAppStore((s) => s.trails);
-  const loading = useAppStore((s) => s.trailsLoad.state === "loading" && s.trails.length === 0);
+  const cards = useAppStore((s) => s.featuredCards);
+  const loading = useAppStore((s) => s.trailsLoad.state === "loading" && s.trails.length === 0 && s.featuredCards.length === 0);
   const hasDetail = useAppStore((s) => !!s.selectedTrail || !!s.detailPending);
   const selectTrail = useAppStore((s) => s.selectTrail);
   const rowTouch = useRowTouch();
-  const candidates = useMemo(() => pickFeatured(trails, 12), [trails]);
+  // The small /featured/cards answer when there is one (it draws before the full list); else the same pick from the full list.
+  const candidates = useMemo(() => (cards.length ? cards : pickFeatured(trails, 12)), [cards, trails]);
   const ids = useMemo(() => candidates.map((t) => t.trail_id).filter((x): x is string => !!x), [candidates]);
   // A shared trail link opens the trail first; the row loads its pictures when the home is on screen.
   const linked = typeof window !== "undefined" && /[?&]trail=/.test(window.location.search);

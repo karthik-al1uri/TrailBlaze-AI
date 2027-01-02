@@ -8,6 +8,7 @@ import { trailRef } from "@/lib/api";
 import { COPY } from "@/lib/copy";
 import { queryTags } from "@/lib/search/parse";
 import { useAppStore } from "@/store/app";
+import { lengthText } from "@/features/trail/quality";
 import { useFavorites } from "@/features/saved/useFavorites";
 import { useIsDesktop } from "@/features/shell/useMediaQuery";
 import { SORT_OPTIONS, type SortKey } from "./filters";
@@ -391,12 +392,12 @@ export default function ExploreTab() {
               <ul className="mt-2 space-y-2">
                 {outcome.candidates.map(({ trail: t, area }) => {
                   const ref = trailRef(t);
-                  const bits = [area, typeof t.length_miles === "number" ? `${t.length_miles.toFixed(1)} mi` : "Length not listed"];
+                  const bits = [area, lengthText(t) ?? (t.hidden_fields?.includes("length") ? null : "Length not listed")];
                   return (
                     <li key={ref}>
                       <TrailCard
                         trail={t}
-                        meta={bits.join(" · ")}
+                        meta={bits.filter(Boolean).join(" · ")}
                         saved={isFavorite(t)}
                         highlighted={hovered === ref}
                         onHoverChange={(h) => setHovered(h ? ref : null)}

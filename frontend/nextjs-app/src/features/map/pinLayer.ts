@@ -1,5 +1,6 @@
 import L from "leaflet";
 import { fetchGeometry, trailRef, type MapTrail } from "@/lib/api";
+import { lengthText } from "@/features/trail/quality";
 import { loadLines } from "./lineFetch";
 import { DIFFICULTY_LABEL, difficultyKey, type DifficultyKey } from "@/features/explore/filters";
 
@@ -76,14 +77,14 @@ function tooltipHtml(trail: MapTrail): string {
       <div style="font-size:12px;display:flex;gap:6px;flex-wrap:wrap;">
         ${trail.nearby_city ? `<span style="color:var(--color-muted)">${esc(trail.nearby_city)}</span>` : ""}
         <span style="color:var(${difficultyVar(key)});font-weight:600;">${DIFFICULTY_LABEL[key]}</span>
-        ${trail.length_miles ? `<span style="color:var(--color-muted)">${esc(String(trail.length_miles))} mi</span>` : ""}
+        ${lengthText(trail) ? `<span style="color:var(--color-muted)">${esc(lengthText(trail)!)}</span>` : ""}
       </div>
       ${trail.wildlife_alert ? `<div style="font-size:12px;color:var(--color-danger);margin-top:4px;font-weight:600;">Recent wildlife alert${trail.wildlife_alert_species?.length ? `: ${esc(trail.wildlife_alert_species.join(", "))}` : ""}</div>` : ""}
     </div>`;
 }
 
 export function lengthLabel(t: MapTrail): string | null {
-  return typeof t.length_miles === "number" && t.length_miles > 0 ? `${t.length_miles.toFixed(1)} mi` : null;
+  return lengthText(t);
 }
 
 /** Route paths already fetched for close zoom, by trail id (null = no route on file). */

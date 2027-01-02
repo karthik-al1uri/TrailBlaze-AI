@@ -170,16 +170,17 @@ async def get_gpx_data(
     geom = await _one(id, names)
     paths = geom["paths"]
     profile = geom["elevation_profile"]
+    hidden = geom.get("hidden_fields") or []  # low-confidence trails: no length or elevation numbers
+    stats = {} if "length" in hidden else {"distance_mi": round(total_length_mi(paths), 2)}
+    if "elevation" not in hidden:
+        stats.update(elevation_stats(profile))
+        if geom.get("elevation_gain_ft") is not None:
+            stats["elevation_gain_ft"] = geom["elevation_gain_ft"]
+    stats["waypoint_count"] = sum(len(p) for p in paths)
     return {
         "gpx": _gpx_xml(geom["name"], paths),
-        "stats": {
-            "distance_mi": round(total_length_mi(paths), 2),
-            **elevation_stats(profile),
-            **({"elevation_gain_ft": geom["elevation_gain_ft"]}
-               if geom.get("elevation_gain_ft") is not None else {}),
-            "waypoint_count": sum(len(p) for p in paths),
-        },
-        "elevation_profile": profile,
+        "stats": stats,
+        "elevation_profile": [] if "elevation" in hidden else profile,
     }
 
 

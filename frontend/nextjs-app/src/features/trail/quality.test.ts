@@ -18,3 +18,16 @@ test("no fallback when time or length is hidden, or the trail is low_confidence"
   assert.equal(displayTime({ length_miles: 3, est_time_min: null, low_confidence: true }), null);
   assert.equal(displayTime({ est_time_min: null }), null);
 });
+
+test("hidden numbers are never shown, even when the record still carries them", async () => {
+  const { lengthText, gainText, displayRegion } = await import("./quality.ts");
+  assert.equal(lengthText({ length_miles: 0.1, hidden_fields: ["length"] }), null);
+  assert.equal(gainText({ elevation_gain_ft: 20, hidden_fields: ["elevation"] }), null);
+  assert.equal(lengthText({ length_miles: 2.04 }), "2.0 mi");
+  assert.equal(gainText({ elevation_gain_ft: 1234.4 }), "1,234 ft gain");
+  assert.equal(displayTime({ length_miles: 0.1, est_time_min: 3, hidden_fields: ["length"] }), null);
+  assert.equal(displayRegion({ location: "Central Colorado Mountains, Glenwood Springs area", region: "Colorado" }), "Central Colorado Mountains, Glenwood Springs area");
+  assert.equal(displayRegion({ region: "Colorado" }), null);
+  assert.equal(displayRegion({ location: "Boulder", nearby_city: "Boulder", region: "Front Range" }), "Front Range");
+  assert.equal(displayRegion({}), null);
+});

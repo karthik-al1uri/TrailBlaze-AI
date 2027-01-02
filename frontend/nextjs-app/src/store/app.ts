@@ -179,6 +179,9 @@ interface AppState {
   openTrailRef: (ref: TrailReference) => void;
 
   setTrails: (trails: MapTrail[]) => void;
+  /** The home's Featured row trails, from the small /featured/cards answer (empty until it arrives). */
+  featuredCards: MapTrail[];
+  setFeaturedCards: (trails: MapTrail[]) => void;
   setTrailsLoad: (load: TrailsLoad, retry?: (() => void) | null) => void;
   setExploreText: (text: string) => void;
   setSearching: (searching: boolean) => void;
@@ -311,6 +314,8 @@ export const useAppStore = create<AppState>()((set, get) => ({
   },
 
   setTrails: (trails) => set({ trails }),
+  featuredCards: [],
+  setFeaturedCards: (featuredCards) => set({ featuredCards }),
   setTrailsLoad: (load, retry) =>
     set((s) => ({ trailsLoad: load, retryTrails: retry === undefined ? s.retryTrails : retry })),
   setExploreText: (exploreText) => set({ exploreText }),
