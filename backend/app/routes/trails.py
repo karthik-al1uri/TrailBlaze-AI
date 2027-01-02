@@ -1,9 +1,10 @@
 """Trail and Trailhead API routes."""
 
+import asyncio
 import re
 from typing import Optional, List
 import requests
-from fastapi import APIRouter, Query, HTTPException
+from fastapi import APIRouter, Query, HTTPException, Response
 from starlette.concurrency import run_in_threadpool
 from pydantic import BaseModel
 
@@ -61,6 +62,8 @@ class TrailByIdResponse(TrailResponse):
     lat: Optional[float] = None
     lng: Optional[float] = None
     resolved_from: Optional[str] = None  # set when the request used a legacy trail_id
+    location: Optional[str] = None  # the manager's area (same as /featured), for the region line
+    nearby_city: Optional[str] = None
 
 
 class MapTrailsResponse(BaseModel):
@@ -69,21 +72,11 @@ class MapTrailsResponse(BaseModel):
 
 
 def _with_trailblaze_score(trail_doc: dict) -> dict:
+    """Score from real review stats only. The embedded (synthetic) `reviews` list is never read:
+    a doc that was not enriched counts as having no reviews."""
     if trail_doc.get("trailblaze_score") is None:
-        if "review_count" in trail_doc:  # enriched: real reviews only
-            n = trail_doc.get("review_count") or 0
-            review_summary = {"average_rating": trail_doc.get("avg_rating") or 0, "total_reviews": n}
-        else:
-            embedded_reviews = trail_doc.get("reviews", [])
-            ratings = [
-                r.get("rating", 0)
-                for r in embedded_reviews
-                if isinstance(r, dict) and r.get("rating")
-            ]
-            review_summary = {
-                "average_rating": (sum(ratings) / len(ratings)) if ratings else 0,
-                "total_reviews": len(ratings),
-            }
+        n = trail_doc.get("review_count") or 0
+        review_summary = {"average_rating": (trail_doc.get("avg_rating") or 0) if n else 0, "total_reviews": n}
         trail_doc["trailblaze_score"] = calculate_trailblaze_score(
             trail_doc,
             reviews=review_summary,
@@ -125,22 +118,7 @@ def _trimmed_quality(t: dict) -> dict:
     return out
 
 
-@router.get("/featured", response_model=MapTrailsResponse, response_model_exclude_none=True)
-async def get_featured_trails(
-    limit: int = Query(10000, ge=1, le=10000),
-    difficulty: Optional[str] = Query(None),
-):
-    """Return ALL trails with coordinates, including unrated ones.
-
-    Trails whose difficulty is `unknown` (or missing) are returned too; the UI
-    shows them as "Unrated". `difficulty` filters to one value; `unrated` is an
-    alias for `unknown`.
-
-    The payload is trimmed to the fields the client reads (map pins, search engine, cards, detail):
-    null values are omitted, coordinates are rounded to 5 decimals, scores to 1 decimal, the
-    wildlife alert fields appear only when an alert is active, and `region` is omitted when it equals
-    `location`. Other fields are dropped because no client code reads them.
-    """
+async def _map_trails(limit: int, difficulty: Optional[str]) -> List[MapTrail]:
     from ai.services.geography import get_region_for_manager
 
     db = get_db()
@@ -208,7 +186,108 @@ async def get_featured_trails(
     # Filter to only trails that have coordinates
     trails = [t for t in trails if t.lat is not None]
 
+    return trails
+
+
+
+
+@router.get("/featured", response_model=MapTrailsResponse, response_model_exclude_none=True)
+async def get_featured_trails(
+    limit: int = Query(10000, ge=1, le=10000),
+    difficulty: Optional[str] = Query(None),
+):
+    """Return ALL trails with coordinates, including unrated ones.
+
+    Trails whose difficulty is `unknown` (or missing) are returned too; the UI
+    shows them as "Unrated". `difficulty` filters to one value; `unrated` is an
+    alias for `unknown`.
+
+    The payload is trimmed to the fields the client reads (map pins, search engine, cards, detail):
+    null values are omitted, coordinates are rounded to 5 decimals, scores to 1 decimal, the
+    wildlife alert fields appear only when an alert is active, and `region` is omitted when it equals
+    `location`. Other fields are dropped because no client code reads them.
+    """
+    trails = await _map_trails(limit, difficulty)
     return MapTrailsResponse(trails=trails, total=len(trails))
+
+
+# --- /featured/cards: the few trails of the home's Featured row, without the whole list ---
+
+_CARDS_TTL_S = 60
+_cards_cache: dict = {"at": 0.0, "trails": None}  # in-process, read-only: nothing is written anywhere
+_PLAIN_NAME = re.compile(r"\b(road|rd|route|county|cr|fr|fs|hwy|highway|bikeway|ditch|access|connector|spur|street)\b|\d{3,}", re.I)
+_SHARED_POINT = 6  # this many trails on one point = the region-center fallback, not a trail location
+_CO_BOX = (36.9, 41.1, -109.2, -101.9)
+
+
+_cards_lock_state: dict = {"loop": None, "lock": None}
+
+
+def _cards_lock() -> asyncio.Lock:
+    """The build lock of the cards cache (one per event loop: a lock is bound to the loop that uses it)."""
+    loop = asyncio.get_running_loop()
+    if _cards_lock_state["loop"] is not loop:
+        _cards_lock_state["loop"], _cards_lock_state["lock"] = loop, asyncio.Lock()
+    return _cards_lock_state["lock"]
+
+
+def _norm_name(s: str) -> str:
+    import unicodedata
+    s = unicodedata.normalize("NFD", s or "")
+    s = "".join(c for c in s if not unicodedata.combining(c)).lower().replace("&", " and ")
+    return re.sub(r"[^a-z0-9]+", " ", s).strip()
+
+
+def pick_featured(trails: List[MapTrail], n: int = 12) -> List[MapTrail]:
+    """Good, well spread trails (no roads or route numbers), best score first. The same rule as the
+    client's pickFeatured (src/lib/search/engine.ts): a real map point, length >= 1 mi, a known
+    difficulty, one trail per name and per half-degree cell."""
+    def in_co(t):
+        return t.lat is not None and t.lng is not None and _CO_BOX[0] <= t.lat <= _CO_BOX[1] and _CO_BOX[2] <= t.lng <= _CO_BOX[3]
+    key = lambda t: f"{t.lat:.4f},{t.lng:.4f}"
+    shared: dict = {}
+    for t in trails:
+        if in_co(t):
+            shared[key(t)] = shared.get(key(t), 0) + 1
+    pool = [t for t in trails
+            if in_co(t) and shared[key(t)] < _SHARED_POINT and not _PLAIN_NAME.search(t.name)
+            and isinstance(t.length_miles, (int, float)) and t.length_miles >= 1]
+    pool.sort(key=lambda t: (-(t.trailblaze_score if t.trailblaze_score is not None else -1), t.name))
+    cells, seen, out = set(), set(), []
+    for t in pool:
+        name = _norm_name(t.name)
+        if name in seen or (t.difficulty or "") == "unknown":
+            continue
+        cell = (round(t.lat * 2), round(t.lng * 2))
+        if cell in cells:
+            continue
+        cells.add(cell)
+        seen.add(name)
+        out.append(t)
+        if len(out) == n:
+            break
+    return out
+
+
+@router.get("/featured/cards", response_model=MapTrailsResponse, response_model_exclude_none=True)
+async def get_featured_cards(response: Response, n: int = Query(12, ge=1, le=24)):
+    """The trails for the home's Featured row: the best `n` (default 12), same record shape as
+    /featured but a few KB instead of the whole list. The list is built in process and reused for
+    60 s, so repeat calls are cheap; the answer is cacheable by the browser and CDN for 60 s."""
+    import time
+
+    def fresh() -> bool:
+        return _cards_cache["trails"] is not None and time.monotonic() - _cards_cache["at"] <= _CARDS_TTL_S
+
+    if not fresh():
+        # Single flight: concurrent misses wait for the one build instead of each running it.
+        async with _cards_lock():
+            if not fresh():
+                _cards_cache["trails"] = await _map_trails(10000, None)
+                _cards_cache["at"] = time.monotonic()
+    picks = pick_featured(_cards_cache["trails"], n)
+    response.headers["Cache-Control"] = "public, max-age=60, stale-while-revalidate=300"
+    return MapTrailsResponse(trails=picks, total=len(picks))
 
 
 @router.get("", response_model=TrailListResponse)
@@ -682,6 +761,10 @@ async def get_trail_by_id(trail_id: str):
     (trail,) = await _prepared(db, [trail])
     out = TrailResponse(**trail).model_dump()
     out["resolved_from"] = resolved_from
+    from ai.services.geography import get_region_for_manager
+    area = get_region_for_manager(trail.get("manager") or "")  # manager_fix already applied above
+    out["location"] = area[0] if area else None
+    out["nearby_city"] = area[1] if area else None
     out["lat"] = loc["lat"] if loc else None
     out["lng"] = loc["lng"] if loc else None
     return out

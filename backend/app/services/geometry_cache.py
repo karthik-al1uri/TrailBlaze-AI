@@ -291,7 +291,8 @@ async def _apply_quality(db, doc: dict) -> None:
         q.update(start=route.get("start"), end=route.get("end"),
                  length_mi=route.get("length_mi"), fragments_dropped=route.get("fragments_dropped", 0))
     if m:
-        hidden = list(m.get("hidden_fields") or [])
+        from backend.app.services.trail_metrics import effective_hidden
+        hidden = effective_hidden(m)
         q.update(low_confidence=bool(m.get("low_confidence")),
                  low_confidence_reasons=list(m.get("low_confidence_reasons") or []),
                  hidden_fields=hidden, exclude_from_map=bool(m.get("exclude_from_map")),
@@ -300,7 +301,7 @@ async def _apply_quality(db, doc: dict) -> None:
             q["length_mi"] = None
         if "elevation" in hidden:
             doc["elevation_profile"], doc["elevation_complete"] = [], True
-    if prof and prof.get("points") and "elevation" not in (m or {}).get("hidden_fields", []):
+    if prof and prof.get("points") and "elevation" not in (q.get("hidden_fields") or []):
         doc["elevation_profile"], doc["elevation_complete"] = prof["points"], True
     if q:
         doc["_quality"] = q

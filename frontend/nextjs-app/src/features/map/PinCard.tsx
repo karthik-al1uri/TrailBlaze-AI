@@ -6,6 +6,7 @@ import { Button, DifficultyBadge, ScoreRing } from "@/components/ui";
 import { trailRef } from "@/lib/api";
 import { useIsDesktop } from "@/features/shell/useMediaQuery";
 import { useAppStore } from "@/store/app";
+import { displayRegion, gainText, lengthText } from "@/features/trail/quality";
 import RoutePreview from "./RoutePreview";
 import { usePreviews } from "./previews";
 
@@ -56,9 +57,10 @@ export default function PinCard() {
 
   if (!trail || hidden || (!isDesktop && snap === "full")) return null;
   const meta = [
-    typeof trail.length_miles === "number" ? `${trail.length_miles.toFixed(1)} mi` : null,
-    typeof trail.elevation_gain_ft === "number" ? `${Math.round(trail.elevation_gain_ft).toLocaleString("en-US")} ft gain` : null,
+    lengthText(trail),
+    gainText(trail),
   ].filter(Boolean);
+  const region = displayRegion(trail);
   return (
     <aside
       ref={card}
@@ -96,6 +98,7 @@ export default function PinCard() {
             <DifficultyBadge difficulty={trail.difficulty} />
             {meta.length > 0 && <span className="text-sm text-muted">{meta.join(" · ")}</span>}
           </div>
+          {region && <p data-testid="pin-card-region" className="mt-1 line-clamp-1 text-xs text-muted">{region}</p>}
           {isDesktop && typeof trail.trailblaze_score === "number" && (
             <div className="mt-1 flex items-center gap-2">
               <ScoreRing score={trail.trailblaze_score} size={40} />

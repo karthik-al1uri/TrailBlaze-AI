@@ -79,6 +79,15 @@ def reset_client() -> None:
         _client, _down_until = None, 0.0
 
 
+def _effective_hidden(m: Dict[str, Any]) -> List[str]:
+    """The fields the API hides for this metrics doc (backend rule, computed at read time)."""
+    try:
+        from backend.app.services.trail_metrics import effective_hidden
+    except Exception:  # ai used without the backend package: the batch's own list
+        return list(m.get("hidden_fields") or [])
+    return effective_hidden(m)
+
+
 def _mongo_provider(ids: List[str]) -> Dict[str, Dict[str, Any]]:
     global _down_until
     if time.monotonic() < _down_until:
@@ -107,15 +116,19 @@ def _mongo_provider(ids: List[str]) -> Dict[str, Dict[str, Any]]:
                 f["listed_miles"] = t["length_miles"]
         for m in db.trail_metrics.find({"trail_id": {"$in": ids}}, {"_id": 0}):
             f = out[m["trail_id"]]
-            if m.get("mapped_length_mi"):
-                f["mapped_miles"] = m["mapped_length_mi"]
-            if m.get("length_mi") and "listed_miles" not in f:
-                f["listed_miles"] = m["length_mi"]
-            if m.get("hidden_fields"):
-                f["hidden_fields"] = list(m["hidden_fields"])
-            if m.get("est_time_min"):
+            hidden = _effective_hidden(m)
+            if hidden:
+                f["hidden_fields"] = hidden
+            if "length" in hidden:  # the app hides it: the model never gets it as a fact
+                f.pop("listed_miles", None)
+            else:
+                if m.get("mapped_length_mi"):
+                    f["mapped_miles"] = m["mapped_length_mi"]
+                if m.get("length_mi") and "listed_miles" not in f:
+                    f["listed_miles"] = m["length_mi"]
+            if m.get("est_time_min") and "time" not in hidden:
                 f["time_min"] = m["est_time_min"]
-            if m.get("elevation_gain_ft") is not None:
+            if m.get("elevation_gain_ft") is not None and "elevation" not in hidden:
                 f["elevation_gain_ft"] = m["elevation_gain_ft"]
         for tid in ids:
             f = out[tid]

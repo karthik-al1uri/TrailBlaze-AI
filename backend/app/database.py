@@ -58,3 +58,7 @@ async def ensure_indexes():
     await db.sessions.create_index("uid", name="sessions_uid")
     await db.health_hourly.create_index(
         "hour", expireAfterSeconds=HEALTH_HOURLY_TTL_SECONDS, name="health_hourly_ttl")
+    # Rate-limit counters (one small document per day/group/client plus one total per day)
+    # are deleted when `expires_at` passes. Only this collection; idempotent.
+    await db.rate_limits.create_index(
+        "expires_at", expireAfterSeconds=0, name="rate_limits_expires_ttl")

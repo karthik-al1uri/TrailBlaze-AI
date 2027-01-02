@@ -12,7 +12,10 @@ from backend.app.services import ai_service
 
 router = APIRouter(tags=["warmup"])
 
-WARMUP_TIMEOUT_S = 25
+# Hold the request open while the stack loads: Cloud Run gives CPU only during requests, so a
+# background load between requests is throttled (measured 180 s for imports on revision 00013).
+# Stays under the 60 s Cloud Run request timeout; the frontend waits a little longer (api.ts).
+WARMUP_TIMEOUT_S = 50
 
 
 @router.get("/api/warmup")

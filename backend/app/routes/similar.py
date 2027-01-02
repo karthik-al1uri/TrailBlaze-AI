@@ -77,4 +77,9 @@ async def get_similar_trails(trail_ref: str, request: Request, limit: int = 5):
         if len(results) >= limit:
             break
 
+    # Low-confidence trails lose their length / elevation numbers here too (same rules as /api/trails).
+    from backend.app.services import trail_metrics as tm
+    ms = await tm.metrics_by_id(db, [r["trail_id"] for r in results])
+    for r in results:
+        tm.apply_quality(r, ms.get(r["trail_id"]))
     return {"trail_id": self_id, "trail_name": trail_name, "similar_trails": results}

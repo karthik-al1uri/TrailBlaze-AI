@@ -1,5 +1,6 @@
 import { Heart } from "lucide-react";
 import type { MapTrail } from "@/lib/api";
+import { gainText, lengthText } from "@/features/trail/quality";
 import { cn } from "./cn";
 import { IconButton } from "./IconButton";
 
@@ -36,10 +37,10 @@ export function DifficultyBadge({ difficulty }: { difficulty?: string }) {
 /** "0.7 mi · 357 ft gain · Boulder". `place` replaces the town the record carries (which is often a whole region). */
 export function formatTrailMeta(trail: MapTrail, place?: string): string {
   const parts: string[] = [];
-  if (typeof trail.length_miles === "number") parts.push(`${trail.length_miles.toFixed(1)} mi`);
-  if (typeof trail.elevation_gain_ft === "number") {
-    parts.push(`${Math.round(trail.elevation_gain_ft).toLocaleString("en-US")} ft gain`);
-  }
+  const len = lengthText(trail);
+  if (len) parts.push(len);
+  const gain = gainText(trail);
+  if (gain) parts.push(gain);
   const where = place || trail.nearby_city || trail.location;
   if (where) parts.push(where);
   return parts.join(" · ");

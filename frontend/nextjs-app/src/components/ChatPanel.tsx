@@ -5,6 +5,7 @@ import { Send, Bot, User, Mic, MicOff, Globe, CalendarDays, TriangleAlert, WifiO
 import ReactMarkdown from "react-markdown";
 import { Button, Chip, IconButton } from "@/components/ui";
 import { COPY } from "@/lib/copy";
+import { chatCardMeta } from "@/features/trail/quality";
 import AnswerFeedback from "@/features/ask/AnswerFeedback";
 import { AiGateCard, quotaLine, useAiAccess, useResetChatOnAccountChange } from "@/features/ask/AiGate";
 import { useChatSend } from "@/features/ask/useChat";
@@ -190,9 +191,7 @@ export default function ChatPanel({ onPlanTrip }: ChatPanelProps) {
                     >
                       <span className="min-w-0 flex-1 truncate text-sm font-semibold text-text">{t.name}</span>
                       <span id={`chat-card-${i}-${n}`} aria-hidden="true" className="shrink-0 text-xs text-muted">
-                        {[t.difficulty, typeof t.length_miles === "number" ? `${Math.round(t.length_miles * 10) / 10} mi` : ""]
-                          .filter(Boolean)
-                          .join(" · ")}
+                        {chatCardMeta(t)}
                       </span>
                     </button>
                   ))}

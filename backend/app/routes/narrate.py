@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 
 from ai.llm_config import (acall_with_fallback, api_key as chat_api_key, chat_completions_url,
@@ -41,10 +41,10 @@ router = APIRouter(prefix="/api/trails", tags=["narrate"])
 
 
 class NarrateRequest(BaseModel):
-    trail_name: str
-    trail_id: Optional[str] = None
-    weather_summary: str = ""
-    season: str = ""
+    trail_name: str = Field(max_length=200)
+    trail_id: Optional[str] = Field(default=None, max_length=200)
+    weather_summary: str = Field(default="", max_length=300)
+    season: str = Field(default="", max_length=40)
 
 
 class NarrateResponse(BaseModel):
@@ -133,7 +133,8 @@ async def trail_facts(db, req: NarrateRequest) -> dict:
     diff = (trail.get("difficulty") or "").lower()
     return {"trail_id": trail["trail_id"], "name": trail.get("name") or req.trail_name,
             "difficulty": diff if diff in ("easy", "moderate", "hard") else None,
-            "length_mi": shown.get("length_miles"), "gain_ft": shown.get("elevation_gain_ft")}
+            "length_mi": shown.get("length_miles"), "gain_ft": shown.get("elevation_gain_ft"),
+            "hidden": list(shown.get("hidden_fields") or [])}
 
 
 def build_prompt(req: NarrateRequest, facts: dict, strict: bool = False) -> str:
@@ -142,11 +143,21 @@ def build_prompt(req: NarrateRequest, facts: dict, strict: bool = False) -> str:
     Only `facts` (server-side) is used; the request's own weather/season text is ignored.
     """
     diff = {"easy": "Easy", "moderate": "Moderate", "hard": "Hard"}.get(facts.get("difficulty") or "")
+    hidden = facts.get("hidden") or []
     length, gain = facts.get("length_mi"), facts.get("gain_ft")
+    if "length" in hidden:
+        length_line = "Length: not reliable for this trail"
+    else:
+        length_line = f"Length: {length:g} miles" if length else "Length: unknown"
+    if "elevation" in hidden:
+        gain_line = "Elevation gain: not reliable for this trail"
+    else:
+        gain_line = f"Elevation gain: {gain:,.0f} ft" if gain else "Elevation gain: unknown"
     lines = [
         f"Difficulty: {diff or 'unknown'}",
-        f"Length: {length:g} miles" if length else "Length: unknown",
-        f"Elevation gain: {gain:,.0f} ft" if gain else "Elevation gain: unknown",
+        length_line,
+        gain_line,
+        *(["Time: not reliable for this trail"] if "time" in hidden else []),
         f"Current conditions: {facts.get('weather') or 'unknown'}",
         f"Season: {facts.get('season') or 'unknown'}",
     ]
@@ -154,7 +165,7 @@ def build_prompt(req: NarrateRequest, facts: dict, strict: bool = False) -> str:
         "Use only these facts about the trail and never contradict them: do not call an Easy or "
         "short trail (under 1 mile) challenging, strenuous, difficult or demanding, do not call a Hard "
         "trail easy, and do not invent distances, gain or times. Say nothing about a number that is "
-        "unknown. "
+        "unknown or marked not reliable (give no length, gain or time for it). "
     )
     if strict:
         rules += "Do not use the words challenging, strenuous, difficult, demanding or grueling. "

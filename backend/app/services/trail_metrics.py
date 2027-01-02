@@ -18,6 +18,29 @@ QUALITY_FIELDS = (
 DEFAULT_LENGTH_SOURCE = "listed"
 DEFAULT_ELEVATION_SOURCE = "computed"
 
+# Low-confidence reasons (data_engineering/quality) and what they make untrustworthy. A reason that is
+# not listed here (a future one) hides the numbers: the safe default.
+#   short_geometry   route far shorter than the real trail       -> length, elevation, time
+#   merged_same_name route merges several same-name trails       -> length, elevation, time
+#   outside_colorado stored location outside Colorado, no fix    -> length, elevation, time
+#   no_location      no location and no route to fix it from     -> length, elevation, time
+#   suspect_manager  manager looks wrong (name/length are fine)  -> manager only (set by the batch)
+NUMBER_FIELDS = ("length", "elevation", "time")
+REASONS_KEEPING_NUMBERS = frozenset({"suspect_manager"})
+
+
+def effective_hidden(m: Optional[dict]) -> List[str]:
+    """hidden_fields from the batch, plus length/elevation/time for every low-confidence reason that
+    makes the numbers untrustworthy. Computed at read time; nothing is written."""
+    if not m:
+        return []
+    hidden = list(m.get("hidden_fields") or [])
+    reasons = m.get("low_confidence_reasons") or m.get("flags") or []
+    if any(r not in REASONS_KEEPING_NUMBERS for r in reasons):
+        hidden += [f for f in NUMBER_FIELDS if f not in hidden]
+    return hidden
+
+
 REGION_FOR_FIX = None  # resolved lazily (ai package import is heavy)
 
 
@@ -84,7 +107,7 @@ def apply_quality(trail: dict, m: Optional[dict]) -> dict:
         "exclude_from_map": False,
     }
     if m:
-        hidden = list(m.get("hidden_fields") or [])
+        hidden = effective_hidden(m)
         mapped = m.get("mapped_length_mi")
         out.update(
             listed_length_miles=m.get("listed_length_mi") or listed,
@@ -96,6 +119,7 @@ def apply_quality(trail: dict, m: Optional[dict]) -> dict:
         )
         if "length" in hidden:
             trail["length_miles"], out["length_source"] = None, None
+            out["listed_length_miles"] = out["mapped_length_miles"] = None
         elif m.get("length_mi"):
             trail["length_miles"] = m["length_mi"]
             out["length_source"] = m.get("length_primary")

@@ -123,9 +123,9 @@ async def test_feedback_minute_limit_retry_after_and_isolation(client, coll, mon
           "app_version": "v"}
     assert (await client.post(CLIENT_ERRORS_URL, json=ce, headers=h)).status_code == 204
     # LLM daily document untouched
-    assert await get_db()["rate_limits"].find_one({"_id": f"llm:{_today()}"}) is None
-    day_doc = await get_db()["rate_limits"].find_one({"_id": f"feedback:{_today()}"})
-    assert day_doc["ips"][hashlib.sha256(b"7.7.7.7").hexdigest()[:16]] == 2
+    from backend.tests.ratedocs import group_counts, llm_view
+    assert await llm_view() is None
+    assert (await group_counts("feedback"))[hashlib.sha256(b"7.7.7.7").hexdigest()[:16]] == 2
 
 
 @pytest.mark.asyncio
@@ -137,7 +137,8 @@ async def test_feedback_day_limit(client, coll, monkeypatch):
     assert resp.status_code == 429 and resp.json()["limit"] == "day"
     assert int(resp.headers["Retry-After"]) >= 1
     assert await coll.count_documents({}) == 1
-    assert await get_db()["rate_limits"].find_one({"_id": f"llm:{_today()}"}) is None
+    from backend.tests.ratedocs import llm_view
+    assert await llm_view() is None
 
 
 @pytest.mark.asyncio

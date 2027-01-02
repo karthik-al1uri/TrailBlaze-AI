@@ -75,6 +75,10 @@ There is exactly one env file: `.env` in the repository root. There is no templa
 | `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY` | no (default 10 and 100 per IP) for `POST /api/chat` and `POST /api/itineraries/generate` | `backend/app/config.py` |
 | `RATE_LIMIT_AUTO_PER_MINUTE`, `RATE_LIMIT_AUTO_PER_DAY` | no (default 30 and 300 per IP) for `POST /api/trails/narrate` and `GET /api/trails/similar/{ref}` | `backend/app/config.py` |
 | `LLM_DAILY_CAP` | no (default 1000 AI requests per UTC day, all clients together) | `backend/app/config.py` |
+| `LLM_AUTO_DAILY_CAP` | no (default 300 signed-out narrate/similar requests per UTC day; also counted in `LLM_DAILY_CAP`; signed-in callers are not counted or refused by it) | `backend/app/config.py` |
+| `RATE_LIMIT_MAX_INSTANCES` | no (default 2, the Cloud Run max instances). While MongoDB is failing, each process enforces the daily caps divided by this number | `backend/app/config.py` |
+| `PROXY_SHARED_SECRET` | no (default empty). Same value on the backend and on the Vercel project (server env). When set, the backend trusts `x-vercel-forwarded-for` only on requests that carry `x-tb-proxy` with this value (added by `frontend/nextjs-app/src/middleware.ts`), and otherwise uses the rightmost `x-forwarded-for`. Leave empty in dev and CI | `backend/app/config.py`, `backend/app/services/rate_limit.py`, `frontend/nextjs-app/src/middleware.ts` |
+| `AI_PIPELINE_WORKERS` | no (default 16 threads for non-streamed chat runs; about the Cloud Run concurrency of 20) | `backend/app/services/ai_service.py` |
 | `CLIENT_ERRORS_PER_MINUTE`, `CLIENT_ERRORS_PER_DAY` | no (default 20 and 200 per IP) for `POST /api/client-errors` | `backend/app/config.py` |
 | `FEEDBACK_PER_MINUTE`, `FEEDBACK_PER_DAY` | no (default 5 and 20 per IP) for `POST /api/feedback` | `backend/app/config.py` |
 | `FIREBASE_PROJECT_ID` | no (the code has a default project id; set it to your own Firebase project). Used to verify ID tokens (audience and issuer) | `backend/app/config.py`, `backend/app/services/auth.py` |

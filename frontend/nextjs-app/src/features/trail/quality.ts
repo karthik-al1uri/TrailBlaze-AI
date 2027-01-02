@@ -10,6 +10,9 @@ export interface QualityFields {
   review_count?: number | null;
   low_confidence?: boolean;
   hidden_fields?: string[];
+  region?: string | null;
+  location?: string | null;
+  nearby_city?: string | null;
 }
 
 const isHidden = (t: QualityFields, field: string) => !!t.hidden_fields?.includes(field);
@@ -24,6 +27,12 @@ export function displayLengthMi(t: QualityFields): number | null {
   if (isHidden(t, "length")) return null;
   if (positive(t.length_miles)) return t.length_miles;
   return positive(t.mapped_length_miles) ? t.mapped_length_miles : null;
+}
+
+/** The small "moderate · 3.9 mi" line of a chat trail card; no length when the API hid it. */
+export function chatCardMeta(t: QualityFields & { difficulty?: string | null }): string {
+  const len = displayLengthMi(t);
+  return [t.difficulty, len !== null ? `${Math.round(len * 10) / 10} mi` : ""].filter(Boolean).join(" · ");
 }
 
 export function displayGainFt(t: QualityFields): number | null {
@@ -45,4 +54,29 @@ export function displayTime(t: QualityFields): string | null {
 export function countedRating(t: QualityFields): { rating: number; count: number } | null {
   const count = typeof t.review_count === "number" ? t.review_count : 0;
   return positive(t.avg_rating) && count > 0 ? { rating: t.avg_rating, count } : null;
+}
+
+/**
+ * The trail's region for display: the manager's area (`location`) or the stored `region`, whichever is
+ * informative. Null (hide it) when unknown, just "Colorado", or the same as the nearby town.
+ */
+export function displayRegion(t: QualityFields): string | null {
+  const city = (t.nearby_city ?? "").trim().toLowerCase();
+  for (const v of [t.location, t.region]) {
+    const s = (v ?? "").trim();
+    if (s && !/^(colorado|co|unknown)$/i.test(s) && s.toLowerCase() !== city) return s;
+  }
+  return null;
+}
+
+/** "0.7 mi" for cards and pins, or null when the length is unknown or hidden as untrustworthy. */
+export function lengthText(t: QualityFields): string | null {
+  const mi = displayLengthMi(t);
+  return mi === null ? null : `${mi.toFixed(1)} mi`;
+}
+
+/** "357 ft gain", or null when unknown or hidden. */
+export function gainText(t: QualityFields): string | null {
+  const ft = displayGainFt(t);
+  return ft === null ? null : `${Math.round(ft).toLocaleString("en-US")} ft gain`;
 }
