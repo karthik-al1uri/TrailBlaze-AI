@@ -1,7 +1,7 @@
 "use client";
 
 import { useState } from "react";
-import { Dog, Footprints, Mountain, Ruler, Star, TrendingUp, Clock, Wind, Droplets, Sun, CloudSnow, TriangleAlert, type LucideIcon } from "lucide-react";
+import { Dog, Footprints, MapPin, Mountain, Ruler, Star, TrendingUp, Clock, Wind, Droplets, Sun, CloudSnow, TriangleAlert, type LucideIcon } from "lucide-react";
 import { Button, Card, DifficultyBadge, EmptyState, LoadingStatus, Skeleton } from "@/components/ui";
 import {
   fetchNearbyTrails,
@@ -21,7 +21,7 @@ import { displayManager } from "@/lib/manager";
 import { Section } from "./Section";
 import { useSessionApi } from "./sessionCache";
 import { useNarrative, useWeather } from "./useOverviewData";
-import { countedRating, displayGainFt, displayLengthMi, displayTime } from "./quality";
+import { countedRating, displayRegion, displayGainFt, displayLengthMi, displayTime } from "./quality";
 import ScoreRing from "./ScoreRing";
 import TrailPhotos from "./TrailPhotos";
 
@@ -225,6 +225,10 @@ function SimilarSection({ trail, inView }: { trail: MapTrail; inView: boolean })
                   difficulty: t.difficulty,
                   length_miles: t.length_miles,
                   elevation_gain_ft: t.elevation_gain_ft,
+                  hidden_fields: t.hidden_fields,
+                  low_confidence: t.low_confidence,
+                  est_time_min: t.est_time_min,
+                  region: t.region,
                   nearby_city: t.nearby_city,
                   location: t.location,
                   trailblaze_score: t.trailblaze_score,
@@ -275,6 +279,10 @@ function NearbySection({ trail, inView }: { trail: MapTrail; inView: boolean }) 
                     difficulty: t.difficulty,
                     length_miles: t.length_miles,
                     elevation_gain_ft: t.elevation_gain_ft,
+                  hidden_fields: t.hidden_fields,
+                  low_confidence: t.low_confidence,
+                  est_time_min: t.est_time_min,
+                  region: t.region,
                     manager: t.manager,
                     review_count: 0,
                   })
@@ -318,6 +326,7 @@ export default function OverviewTab({ trail, recordLoading }: { trail: MapTrail;
   const rating = countedRating(trail);
   const enabled = !recordLoading;
   const manager = displayManager(trail.manager);
+  const region = displayRegion(trail);
 
   return (
     <div className="space-y-4 px-4 pb-2 pt-4">
@@ -336,6 +345,7 @@ export default function OverviewTab({ trail, recordLoading }: { trail: MapTrail;
         {trail.surface && <Stat icon={Footprints} label="Surface" value={trail.surface} cap />}
         {trail.dogs && <Stat icon={Dog} label="Dogs" value={trail.dogs} cap />}
         {manager && <Stat icon={Mountain} label="Managed by" value={manager} />}
+        {region && <Stat icon={MapPin} label="Region" value={region} />}
       </dl>
 
       {rating && (

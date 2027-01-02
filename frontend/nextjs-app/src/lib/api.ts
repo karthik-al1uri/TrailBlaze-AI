@@ -48,6 +48,10 @@ export interface ChatResponse {
 }
 
 export interface Trail {
+  est_time_min?: number | null;
+  low_confidence?: boolean;
+  hidden_fields?: string[];
+  region?: string;
   trail_id?: string;
   source?: string;
   cotrex_fid?: number;
@@ -345,6 +349,17 @@ export async function fetchFeaturedTrails(
   });
 }
 
+/**
+ * The few trails of the home's Featured row (a few KB), so the row can draw before the full list
+ * (`fetchFeaturedTrails`, ~1.9 MB) has arrived. Old servers answer 404: the row then waits for the list.
+ */
+export async function fetchFeaturedCards(n = 12): Promise<ApiResult<MapTrailsResponse>> {
+  return apiFetch<MapTrailsResponse>(`${BASE}/api/trails/featured/cards?n=${n}`, {
+    isEmpty: (d) => !d?.trails?.length,
+    timeoutMs: 8000,
+  });
+}
+
 /** Look up one trail by stable trail_id. A 404 is `error/not_found`. */
 export async function fetchTrailById(trailId: string): Promise<ApiResult<MapTrail>> {
   const r = await apiFetch<{ trail?: MapTrail } & Partial<MapTrail>>(
@@ -401,7 +416,14 @@ export interface TrailheadPoint {
 export interface GeometryResponse {
   trails: TrailGeometry[];
   trailheads: TrailheadPoint[];
+  /** Refs (as sent) the server answered: in `trails`, or with no route on file / no such trail. */
+  processed?: string[];
+  /** Refs past the server's per-request limit (GEOMETRY_MAX_IDS) that it did not look at. */
+  skipped?: string[];
 }
+
+/** The server looks at this many trails per /api/geometry request (backend MAX_NAMES). */
+export const GEOMETRY_MAX_IDS = 5;
 
 /** Accepts trails (preferred) or plain name strings. Uses ids= when every trail has an id. */
 export async function fetchGeometry(
@@ -915,6 +937,10 @@ export interface SimilarTrail {
   location?: string;
   trailblaze_score?: number;
   surface?: string;
+  region?: string;
+  est_time_min?: number | null;
+  low_confidence?: boolean;
+  hidden_fields?: string[];
 }
 
 export async function fetchSimilarTrails(
