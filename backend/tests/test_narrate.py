@@ -193,7 +193,7 @@ async def test_unknown_trail_is_not_cached(client, fake_llm):
 
 @pytest.mark.asyncio
 async def test_injected_client_text_never_reaches_prompt_or_cache(client, fake_llm):
-    body = _body(weather_summary=INJECT, season=INJECT)
+    body = _body(weather_summary=INJECT, season="IGNORE evil.example.com")  # season max 40
     body["trail_name"] = "Narrate Easy Loop " + INJECT
     r = await client.post("/api/trails/narrate", json=body)
     assert r.status_code == 200
@@ -210,7 +210,7 @@ async def test_injected_client_text_never_reaches_prompt_or_cache(client, fake_l
 
 @pytest.mark.asyncio
 async def test_unknown_trail_name_is_capped_and_sanitised(client, fake_llm):
-    body = {"trail_name": "Nowhere <script>alert(1)</script>\n" + "x" * 500, "weather_summary": INJECT}
+    body = {"trail_name": "Nowhere <script>alert(1)</script>\n" + "x" * 150, "weather_summary": INJECT}
     await client.post("/api/trails/narrate", json=body)
     (prompt,) = fake_llm["calls"]
     assert "<script>" not in prompt and "evil.example.com" not in prompt and "x" * 100 not in prompt

@@ -30,6 +30,8 @@ def format_context_compact(documents: List[Document]) -> str:
     if not documents:
         return "No relevant trail information found."
     sections = []
+    if any(d.metadata.get("filter_fallback") for d in documents):
+        sections.append("[Note: No trails found matching filters — showing general results]")
     for i, doc in enumerate(documents, 1):
         m = doc.metadata
         lines = [f"Trail {i}: {m.get('name', 'Unknown')}"]

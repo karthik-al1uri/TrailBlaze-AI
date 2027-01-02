@@ -5,7 +5,9 @@ Three layers, checked in this order:
 Two groups with separate per-client buckets: "assistant" (chat, itineraries;
 RATE_LIMIT_PER_MINUTE / RATE_LIMIT_PER_DAY) and "auto" (narrate, similar, which
 the UI fires automatically on trail open; RATE_LIMIT_AUTO_PER_MINUTE /
-RATE_LIMIT_AUTO_PER_DAY). The global daily cap counts both groups.
+RATE_LIMIT_AUTO_PER_DAY). The global daily cap counts both groups; the "auto" group also has its own
+daily total (LLM_AUTO_DAILY_CAP) so signed-out traffic cannot use up the
+assistant's share of the global cap.
 
 1. Per-minute per-client: in-memory fixed 60 s window. Best-effort and
    per process (Cloud Run may run several instances), so it is a burst guard,
@@ -23,6 +25,7 @@ Settings are read at call time so tests can monkeypatch them.
 
 import asyncio
 import hashlib
+import hmac
 import logging
 import time
 from datetime import datetime, timedelta, timezone
@@ -63,15 +66,35 @@ def reset_state() -> None:
 
 
 def client_key(request: Request) -> tuple[str, str]:
-    """Return (hashed key, name of the source used)."""
+    """Return (hashed key, name of the source used).
+
+    With PROXY_SHARED_SECRET unset (dev, CI) every forwarding header is trusted
+    in the order of _IP_HEADERS. With it set, x-vercel-forwarded-for is trusted
+    only when x-tb-proxy equals the secret (the Vercel proxy adds it); x-real-ip
+    is ignored, and otherwise the rightmost x-forwarded-for entry (appended by
+    the platform front end, so the client can not forge it) or the socket peer
+    is used. TODO: verify on Cloud Run.
+    """
+    secret = settings.PROXY_SHARED_SECRET
     ip, via = "", "client"
-    for name in _IP_HEADERS:
-        value = request.headers.get(name, "").strip()
-        if name == "x-forwarded-for":
-            value = value.split(",")[0].strip()
-        if value:
-            ip, via = value, name
-            break
+    if not secret:
+        for name in _IP_HEADERS:
+            value = request.headers.get(name, "").strip()
+            if name == "x-forwarded-for":
+                value = value.split(",")[0].strip()
+            if value:
+                ip, via = value, name
+                break
+    else:
+        sent = request.headers.get("x-tb-proxy", "")
+        if hmac.compare_digest(sent.encode(), secret.encode()):
+            ip = request.headers.get("x-vercel-forwarded-for", "").strip()
+            if ip:
+                via = "x-vercel-forwarded-for"
+        if not ip:
+            ip = request.headers.get("x-forwarded-for", "").split(",")[-1].strip()
+            if ip:
+                via = "x-forwarded-for"
     if not ip:
         ip = request.client.host if request.client else "unknown"
     return hashlib.sha256(ip.encode()).hexdigest()[:16], via
@@ -130,14 +153,17 @@ def _seconds_to_midnight(now: datetime) -> int:
 
 
 async def _check_daily(group: str, key: str, per_day: int, now: datetime) -> str | None:
-    """Atomically count in Mongo; return 'day'/'global' if over, else None."""
+    """Atomically count in Mongo; return 'day'/'auto_global'/'global' if over, else None."""
     cap = settings.LLM_DAILY_CAP
     coll = get_db()[COLLECTION]
     doc_id = f"llm:{now:%Y-%m-%d}"
     field = f"ips.{group}.{key}"
+    inc = {"total": 1, field: 1}
+    if group == "auto":
+        inc["auto_total"] = 1
     doc = await coll.find_one_and_update(
         {"_id": doc_id},
-        {"$inc": {"total": 1, field: 1}, "$set": {"updated_at": now}},
+        {"$inc": inc, "$set": {"updated_at": now}},
         upsert=True,
         return_document=True,  # ReturnDocument.AFTER
     )
@@ -146,10 +172,12 @@ async def _check_daily(group: str, key: str, per_day: int, now: datetime) -> str
     kind = None
     if count > per_day:
         kind = "day"
+    elif group == "auto" and doc.get("auto_total", 0) > settings.LLM_AUTO_DAILY_CAP:
+        kind = "auto_global"
     elif total > cap:
         kind = "global"
     if kind:
-        await coll.update_one({"_id": doc_id}, {"$inc": {"total": -1, field: -1}})
+        await coll.update_one({"_id": doc_id}, {"$inc": {k: -v for k, v in inc.items()}})
     return kind
 
 
@@ -220,7 +248,8 @@ async def refund_quota(request: Request) -> None:
         now = q["now"]
         await get_db()[COLLECTION].update_one(
             {"_id": f"llm:{now:%Y-%m-%d}"},
-            {"$inc": {"total": -1, f"ips.{q['group']}.{q['key']}": -1}})
+            {"$inc": {"total": -1, f"ips.{q['group']}.{q['key']}": -1,
+                      **({"auto_total": -1} if q["group"] == "auto" else {})}})
     except Exception as exc:
         logger.warning("rate_limit refund failed: %s", type(exc).__name__)
 
@@ -312,6 +341,12 @@ def llm_rate_limit(group: str = "assistant"):
                 f"You've reached today's limit of {per_day} AI "
                 "requests. Trail search and maps still work \u2014 the assistant "
                 "will be back tomorrow.", _seconds_to_midnight(now))
+        if kind == "auto_global":
+            raise _reject(
+                "auto_global", group, key, via,
+                "Today's free AI trail summaries are used up. Trail search and "
+                "maps still work \u2014 sign in to keep using the assistant, or "
+                "try again tomorrow.", _seconds_to_midnight(now))
         if kind == "global":
             raise _reject(
                 "global", group, key, via,

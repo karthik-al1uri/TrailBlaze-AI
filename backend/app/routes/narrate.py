@@ -18,7 +18,7 @@ from datetime import datetime, timedelta, timezone
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Request
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 from dotenv import load_dotenv
 
 from ai.llm_config import (acall_with_fallback, api_key as chat_api_key, chat_completions_url,
@@ -41,10 +41,10 @@ router = APIRouter(prefix="/api/trails", tags=["narrate"])
 
 
 class NarrateRequest(BaseModel):
-    trail_name: str
-    trail_id: Optional[str] = None
-    weather_summary: str = ""
-    season: str = ""
+    trail_name: str = Field(max_length=200)
+    trail_id: Optional[str] = Field(default=None, max_length=200)
+    weather_summary: str = Field(default="", max_length=300)
+    season: str = Field(default="", max_length=40)
 
 
 class NarrateResponse(BaseModel):
