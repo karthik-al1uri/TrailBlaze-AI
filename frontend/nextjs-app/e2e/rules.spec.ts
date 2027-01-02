@@ -53,7 +53,7 @@ test.describe("data sources stay out of the trail UI @ci", () => {
 
   test("a source as manager hides the Managed by row", async ({ page }) => {
     await openWithManager(page, "OpenStreetMap Contributors");
-    await expect(page.getByTestId("trail-detail").getByText("Elevation gain").or(page.getByText("Listed length")).first()).toBeVisible();
+    await expect(page.getByTestId("trail-detail").getByText("Elevation gain").or(page.getByText("Length", { exact: true })).first()).toBeVisible();
     await expect(page.getByTestId("trail-detail").getByText("Managed by")).toHaveCount(0);
     await expect(page.getByTestId("trail-detail")).not.toContainText("OpenStreetMap Contributors");
   });

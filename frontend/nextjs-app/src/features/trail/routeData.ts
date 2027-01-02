@@ -9,6 +9,9 @@ export interface ProfilePoint {
   d: number;
   /** Feet. */
   e: number;
+  /** Where the point is, when known (the scrub dot on the map needs it). */
+  lat?: number;
+  lng?: number;
 }
 
 export interface ProfileSection {
@@ -125,7 +128,7 @@ async function profileAllSections(paths: LngLat[][]): Promise<{ sections: Profil
   let offset = 0;
   let idx = 0;
   usable.forEach((s, k) => {
-    const pts: ProfilePoint[] = sampled[k].map((pt) => ({ d: offset + pt.d, e: elev[idx++] }));
+    const pts: ProfilePoint[] = sampled[k].map((pt) => ({ d: offset + pt.d, e: elev[idx++], lat: pt.lat, lng: pt.lng }));
     sections.push({ points: pts });
     offset += s.len;
   });
@@ -141,13 +144,41 @@ export function gainOf(sections: ProfileSection[]): number {
 }
 
 /** gpx-data (one backend call) plus an all-sections elevation profile. */
-export async function loadRoute(trail: TrailRefLike): Promise<ApiResult<RouteData>> {
+export async function loadRoute(trail: TrailRefLike & { hidden_fields?: string[] }): Promise<ApiResult<RouteData>> {
   const res = await fetchGpxData(trail);
   if (res.status === "error") return res;
   const data: GpxDataResponse = res.data;
   const paths = parseGpxPaths(data.gpx ?? "");
   if (paths.length === 0) return apiError("not_found");
   const distanceMi = data.stats?.distance_mi ?? paths.reduce((t, p) => t + lengthMi(p), 0);
+
+  // Elevation the API flagged as untrustworthy (a route far shorter than the real trail): no chart at all.
+  if (trail.hidden_fields?.includes("elevation")) {
+    return {
+      status: "ok",
+      data: { distanceMi, sections: [], profileMi: 0, scope: "none", gainFt: null, minFt: null, maxFt: null, sectionCount: paths.length },
+    };
+  }
+
+  // The precomputed profile (30 to 200 points along the cleaned route, each with lat/lng): no browser elevation call.
+  const stored = (data.elevation_profile ?? []).filter((p) => Number.isFinite(p.distance_mi) && Number.isFinite(p.elev_ft));
+  if (stored.length >= 2 && stored.every((p) => Number.isFinite(p.lat) && Number.isFinite(p.lng))) {
+    const points: ProfilePoint[] = stored.map((p) => ({ d: p.distance_mi, e: p.elev_ft, lat: p.lat, lng: p.lng }));
+    const els = points.map((p) => p.e);
+    return {
+      status: "ok",
+      data: {
+        distanceMi,
+        sections: [{ points }],
+        profileMi: points[points.length - 1].d,
+        scope: "all",
+        gainFt: data.stats?.elevation_gain_ft ?? gainOf([{ points }]),
+        minFt: Math.min(...els),
+        maxFt: Math.max(...els),
+        sectionCount: 1,
+      },
+    };
+  }
 
   const all = await profileAllSections(paths);
   if (all) {

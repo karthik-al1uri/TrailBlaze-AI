@@ -1,24 +1,19 @@
 "use client";
 
 import { Clock, Download, Map as MapIcon, Ruler, TrendingUp } from "lucide-react";
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { Button, EmptyState, ErrorState, LoadingStatus, Skeleton, useToast } from "@/components/ui";
 import { trailRef, type MapTrail } from "@/lib/api";
 import { COPY } from "@/lib/copy";
 import { useIsDesktop } from "@/features/shell/useMediaQuery";
 import { useAppStore } from "@/store/app";
-import ElevationProfile from "./ElevationProfile";
+import ElevationProfile, { flattenSections } from "./ElevationProfile";
 import { estimateHikingTime } from "./format";
+import { pathsOf, useGeometry } from "./geometry";
+import { displayGainFt, displayTime } from "./quality";
+import RouteMiniMap from "./RouteMiniMap";
 import { downloadGpx, loadRoute, type RouteData } from "./routeData";
 import { useSessionApi } from "./sessionCache";
-
-/** The mapped route and the catalog length disagree when they differ by more than this share of the listed length. */
-export const LENGTH_MISMATCH = 0.25;
-
-export function lengthsDiffer(mapped: number | null | undefined, listed: number | null | undefined): boolean {
-  if (typeof mapped !== "number" || typeof listed !== "number" || !(mapped > 0) || !(listed > 0)) return false;
-  return Math.abs(mapped - listed) / listed > LENGTH_MISMATCH;
-}
 
 function Figure({ icon: Icon, label, value, hint }: { icon: typeof Ruler; label: string; value: string; hint?: string }) {
   return (
@@ -40,6 +35,8 @@ export default function RouteTab({ trail }: { trail: MapTrail }) {
   const setSheetSnap = useAppStore((s) => s.setSheetSnap);
   const requestRouteFit = useAppStore((s) => s.requestRouteFit);
   const [downloading, setDownloading] = useState(false);
+  const [active, setActive] = useState<number | null>(null);
+  const geometry = useGeometry(trail); // shared with the map and the Overview: no extra call
 
   const notFound = route.state === "error" && route.error?.kind === "not_found";
 
@@ -57,8 +54,16 @@ export default function RouteTab({ trail }: { trail: MapTrail }) {
   }
 
   const data = route.state === "ok" ? route.data : undefined;
-  const gain = data?.gainFt ?? trail.elevation_gain_ft ?? null;
-  const distance = data?.distanceMi ?? null;
+  const hidden = trail.hidden_fields ?? [];
+  const gain = hidden.includes("elevation") ? null : (displayGainFt(trail) ?? data?.gainFt ?? null);
+  const distance = hidden.includes("length") ? null : (data?.distanceMi ?? null);
+  const paths = geometry.state === "ok" ? pathsOf(geometry.data) : [];
+  const geo = geometry.state === "ok" ? geometry.data?.trails?.[0] : undefined;
+  const positions = useMemo(
+    () => (data ? flattenSections(data.sections).map((p) => (Number.isFinite(p.lat) && Number.isFinite(p.lng) ? { lat: p.lat as number, lng: p.lng as number } : null)) : []),
+    [data],
+  );
+  const canScrub = positions.some(Boolean);
 
   return (
     <div className="space-y-4 px-4 pb-2 pt-4">
@@ -81,28 +86,41 @@ export default function RouteTab({ trail }: { trail: MapTrail }) {
       {data && (
         <>
           <dl className="grid grid-cols-3 gap-2" aria-label="Route stats">
-            <Figure icon={Ruler} label="Mapped route" value={`${data.distanceMi.toFixed(1)} mi`} />
+            {distance !== null && <Figure icon={Ruler} label="Mapped route" value={`${distance.toFixed(1)} mi`} />}
             {gain !== null && gain > 0 && (
               <Figure icon={TrendingUp} label="Elevation gain" value={`${Math.round(gain).toLocaleString("en-US")} ft`} />
             )}
             {(() => {
-              const t = estimateHikingTime(distance, gain);
+              const t = typeof trail.est_time_min === "number" || trail.est_time_min === null || hidden.includes("time") ? displayTime(trail) : estimateHikingTime(distance, gain);
               return t ? <Figure icon={Clock} label="Estimated time" value={t} hint="from mapped route" /> : null;
             })()}
           </dl>
 
-          {lengthsDiffer(data.distanceMi, trail.length_miles) && (
-            <p data-testid="length-note" className="text-xs text-muted">
-              The mapped route ({data.distanceMi.toFixed(1)} mi) differs from the listed length ({(trail.length_miles as number).toFixed(1)} mi).
-              It may combine nearby sections with the same name.
-            </p>
+          {paths.length > 0 && (
+            <RouteMiniMap
+              name={trail.name}
+              paths={paths}
+              start={geo?.start}
+              end={geo?.end}
+              testId="route-scrub-map"
+              profile={canScrub ? positions : undefined}
+              activeIndex={active}
+              onActiveIndex={canScrub ? setActive : undefined}
+            />
           )}
 
           <section aria-label="Elevation profile" className="space-y-2">
             <h3 className="text-base font-semibold text-text">Elevation profile</h3>
             {data.scope !== "none" && data.minFt !== null && data.maxFt !== null ? (
               <>
-                <ElevationProfile sections={data.sections} totalMi={data.profileMi} minFt={data.minFt} maxFt={data.maxFt} />
+                <ElevationProfile
+                  sections={data.sections}
+                  totalMi={data.profileMi}
+                  minFt={data.minFt}
+                  maxFt={data.maxFt}
+                  activeIndex={active}
+                  onActiveIndex={canScrub ? setActive : undefined}
+                />
                 {data.scope === "all" && data.sectionCount > 1 && (
                   <p className="text-xs text-muted">
                     The route has {data.sectionCount} mapped sections. Dashed lines mark the gaps between them.
