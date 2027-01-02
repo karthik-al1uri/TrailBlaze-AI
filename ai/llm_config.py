@@ -84,11 +84,33 @@ def key_env_name() -> str:
     return "GEMINI_API_KEY" if chat_provider() == "gemini" else "OPENAI_API_KEY"
 
 
-def get_async_client():
-    """An openai.AsyncOpenAI pointed at the current provider."""
+# Client timeouts (CR-08). httpx's read timeout applies to each wait for data, not to the whole
+# response, so a long stream that keeps sending text is never cut; only a stalled one is.
+# Order of the waits in the fallback chain: CHAT_FALLBACK_TIMEOUT_S (6 s, first token)
+# < READ_TIMEOUT_S (20 s, idle) < _PRIMARY_HARD_TIMEOUT_S (30 s, abandoned primary).
+CONNECT_TIMEOUT_S = 5.0
+READ_TIMEOUT_S = 20.0
+MAX_RETRIES = 1
+
+
+def http_timeout(read: float = READ_TIMEOUT_S):
+    """openai.Timeout (the httpx Timeout the SDK uses): connect 5 s, per-read (idle) `read` s,
+    write 10 s, pool 5 s."""
+    from openai import Timeout
+
+    return Timeout(connect=CONNECT_TIMEOUT_S, read=read, write=10.0, pool=5.0)
+
+
+def _openai_client(provider: str):
     from openai import AsyncOpenAI
 
-    return AsyncOpenAI(**client_kwargs())
+    return AsyncOpenAI(timeout=http_timeout(), max_retries=MAX_RETRIES,
+                       **_client_kwargs_for(provider))
+
+
+def get_async_client():
+    """An openai.AsyncOpenAI pointed at the current provider."""
+    return _openai_client(chat_provider())
 
 
 def completion_params(max_tokens: int = None, temperature: float = None) -> Dict[str, Any]:
@@ -156,7 +178,8 @@ def _chat_llm_for(provider: str, model: str, **kwargs):
 
     d = model_defaults(model)
     opts: Dict[str, Any] = {"model": model, "stream_usage": True,
-                            "max_completion_tokens": d["max_tokens"]}
+                            "max_completion_tokens": d["max_tokens"],
+                            "timeout": http_timeout(), "max_retries": MAX_RETRIES}
     if d.get("temperature") is not None:
         opts["temperature"] = d["temperature"]
     if d.get("reasoning_effort"):
@@ -200,9 +223,7 @@ class ModelTarget:
 
     def client(self):
         """An openai.AsyncOpenAI pointed at this target's provider."""
-        from openai import AsyncOpenAI
-
-        return AsyncOpenAI(**_client_kwargs_for(self.provider))
+        return _openai_client(self.provider)
 
     def params(self, max_tokens: int = None, temperature: float = None) -> Dict[str, Any]:
         """Like completion_params(), for this target's model."""
@@ -348,7 +369,9 @@ def get_chat_llm_with_fallback(**kwargs):
         return get_chat_llm(**kwargs)
     primary = primary_target()
     return FallbackLLM(
-        primary.chat_llm(timeout=_PRIMARY_HARD_TIMEOUT_S, **kwargs), fb.chat_llm(**kwargs),
+        # No retry on the primary: the fallback is the retry, and an abandoned request must end.
+        primary.chat_llm(timeout=http_timeout(_PRIMARY_HARD_TIMEOUT_S), max_retries=0, **kwargs),
+        fb.chat_llm(**kwargs),
         primary.model, fb.model, fallback_timeout_s())
 
 

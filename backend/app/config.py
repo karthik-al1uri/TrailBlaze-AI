@@ -48,6 +48,14 @@ class Settings(BaseSettings):
     FEEDBACK_PER_MINUTE: int = int(os.getenv("FEEDBACK_PER_MINUTE", "5"))
     FEEDBACK_PER_DAY: int = int(os.getenv("FEEDBACK_PER_DAY", "20"))
     LLM_DAILY_CAP: int = int(os.getenv("LLM_DAILY_CAP", "1000"))
+    # Daily total for the "auto" group (narrate, similar), also counted in LLM_DAILY_CAP
+    LLM_AUTO_DAILY_CAP: int = int(os.getenv("LLM_AUTO_DAILY_CAP", "300"))
+    # Cloud Run max instances; the per-process daily fallback (used only while MongoDB is
+    # failing) gets each daily cap divided by this
+    RATE_LIMIT_MAX_INSTANCES: int = int(os.getenv("RATE_LIMIT_MAX_INSTANCES", "2"))
+    # Shared with the Vercel proxy (header x-tb-proxy); when set, forwarding headers
+    # are trusted only from requests that carry it. Empty in dev and CI.
+    PROXY_SHARED_SECRET: str = os.getenv("PROXY_SHARED_SECRET", "")
 
     # Accounts (Firebase Auth, Google sign-in only) and AI gating
     FIREBASE_PROJECT_ID: str = os.getenv(

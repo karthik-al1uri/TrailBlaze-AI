@@ -82,13 +82,8 @@ def _trail_to_text(trail: Dict[str, Any]) -> str:
     dogs = trail.get("dogs")
     if dogs and dogs != "unknown":
         parts.append(f"dogs {dogs}")
-    # Add reviews if present
-    reviews = trail.get("reviews", [])
-    for r in reviews[:2]:
-        if isinstance(r, dict) and r.get("text"):
-            parts.append(r["text"][:200])
-        elif isinstance(r, str):
-            parts.append(r[:200])
+    # No review text: the reviews embedded in trail records are synthetic (CR-06). Real
+    # reviews live in the `reviews` collection and are not part of the index.
     return " ".join(parts)
 
 

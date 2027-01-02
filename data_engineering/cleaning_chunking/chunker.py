@@ -69,13 +69,7 @@ def trail_to_text(trail: Dict[str, Any]) -> str:
     if manager:
         parts.append(f"Managed by: {manager}.")
 
-    # Include reviews if present
-    reviews = trail.get("reviews", [])
-    if reviews:
-        parts.append("User reviews:")
-        for review in reviews[:3]:  # Cap at 3 reviews per chunk
-            parts.append(f"  - {review}")
-
+    # No review text: embedded reviews are synthetic (CR-06).
     return " ".join(parts)
 
 

@@ -66,8 +66,8 @@ async def test_narrate_and_itineraries_503_without_key(client, monkeypatch):
 async def test_503_without_llm_call_refunds_quota(client, ai_failed):
     for _ in range(3):
         assert (await client.post("/api/chat", json={"query": "x"})).status_code == 503
-    doc = await get_db()["rate_limits"].find_one(
-        {"_id": f"llm:{datetime.now(timezone.utc):%Y-%m-%d}"})
+    from backend.tests.ratedocs import llm_view
+    doc = await llm_view()
     assert doc["total"] == 0
     assert all(v == 0 for g in doc["ips"].values() for v in g.values())
 
@@ -195,13 +195,10 @@ async def test_client_error_rate_limit_and_no_llm_count(client, errors_coll, mon
     assert (await client.post(URL, json=_payload(),
                               headers={"x-real-ip": "8.8.8.8"})).status_code == 204
     # LLM daily document untouched
-    llm = await get_db()["rate_limits"].find_one(
-        {"_id": f"llm:{datetime.now(timezone.utc):%Y-%m-%d}"})
-    assert llm is None
-    cap_doc = await get_db()["rate_limits"].find_one(
-        {"_id": f"client_errors:{datetime.now(timezone.utc):%Y-%m-%d}"})
+    from backend.tests.ratedocs import group_counts, llm_view
+    assert await llm_view() is None
     key = hashlib.sha256(b"7.7.7.7").hexdigest()[:16]
-    assert cap_doc["ips"][key] == 2
+    assert (await group_counts("client_errors"))[key] == 2
 
 
 @pytest.mark.asyncio

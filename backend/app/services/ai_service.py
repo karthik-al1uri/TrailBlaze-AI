@@ -10,6 +10,7 @@ import os
 import logging
 import threading
 import time
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from typing import Dict, Any, Optional, List
 
@@ -35,6 +36,32 @@ def _make_answer_cache():
 
 _answer_cache = _make_answer_cache()
 
+# Worker threads for the blocking LangGraph run (one thread per in-flight non-streamed chat).
+# The default loop executor has min(32, cpu+4) = 5 threads on Cloud Run's 1 vCPU, so a few slow
+# model calls would queue every other chat. The work is almost all waiting on the model, so the
+# pool is sized to the Cloud Run concurrency (20, docs/deployment.md) rather than to CPUs:
+# default 16 (a little under the concurrency, leaving the rest for non-AI requests); a request
+# beyond it waits in the pool queue. Env AI_PIPELINE_WORKERS overrides it. Streamed chats use
+# their own thread per stream (see run_query_stream).
+_pipeline_executor: Optional[ThreadPoolExecutor] = None
+_pipeline_executor_lock = threading.Lock()
+
+
+def _pipeline_workers() -> int:
+    try:
+        return max(1, int(os.getenv("AI_PIPELINE_WORKERS", "16")))
+    except ValueError:
+        return 16
+
+
+def _pipeline_pool() -> ThreadPoolExecutor:
+    global _pipeline_executor
+    with _pipeline_executor_lock:
+        if _pipeline_executor is None:
+            _pipeline_executor = ThreadPoolExecutor(
+                max_workers=_pipeline_workers(), thread_name_prefix="ai-graph")
+        return _pipeline_executor
+
 # Module-level singletons (initialized at startup)
 # Repository root (backend/app/services/ai_service.py -> repo root), independent of CWD
 _REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -53,8 +80,11 @@ def _get_embeddings():
     """Return OpenAI embeddings instance."""
     from langchain_openai import OpenAIEmbeddings
 
+    from ai.llm_config import MAX_RETRIES, http_timeout
+
     model = os.getenv("OPENAI_EMBEDDING_MODEL", "text-embedding-3-small")
-    return OpenAIEmbeddings(model=model)
+    # Same timeout and retry budget as the chat clients (the SDK default is 600 s, 2 retries).
+    return OpenAIEmbeddings(model=model, timeout=http_timeout(), max_retries=MAX_RETRIES)
 
 
 def _trail_to_text(trail: Dict[str, Any]) -> str:
@@ -91,15 +121,7 @@ def _trail_to_text(trail: Dict[str, Any]) -> str:
     if manager:
         parts.append(f"Managed by: {manager}.")
 
-    reviews = trail.get("reviews", [])
-    if reviews:
-        parts.append("User reviews:")
-        for r in reviews[:3]:
-            if isinstance(r, dict):
-                parts.append(f"  - {r.get('text', '')}")
-            else:
-                parts.append(f"  - {r}")
-
+    # No review text: embedded reviews are synthetic (CR-06); real ones are in `reviews`.
     return " ".join(parts)
 
 
@@ -147,8 +169,9 @@ def _initialize_ai_sync() -> None:
         # Load pre-built FAISS index from disk — never rebuild automatically
         faiss_dir = str(_INDEX_DIR)
         if os.path.exists(os.path.join(faiss_dir, "index.faiss")):
-            from ai.services.embedding_cache import CachedEmbeddings
-            embeddings = CachedEmbeddings(_get_embeddings())  # LRU of query embeddings
+            from ai.services.embedding_cache import CachedEmbeddings, LazyEmbeddings
+            # The OpenAI client is built on the first query, not during warm-up.
+            embeddings = CachedEmbeddings(LazyEmbeddings(_get_embeddings))  # LRU of query embeddings
             t_embed = time.perf_counter()
             _faiss_index = FAISS.load_local(
                 faiss_dir, embeddings, allow_dangerous_deserialization=True
@@ -338,10 +361,10 @@ async def run_query(
     ctx = contextvars.copy_context()
     ctx.run(usage_sink.set, sink)
     ctx.run(current_timings.set, tm)
-    loop = asyncio.get_event_loop()
+    loop = asyncio.get_running_loop()
     try:
         result = await loop.run_in_executor(
-            None, ctx.run, _compiled_graph.invoke, initial_state)
+            _pipeline_pool(), ctx.run, _compiled_graph.invoke, initial_state)
     except Exception as exc:
         exc.llm_usage = list(sink)  # type: ignore[attr-defined]
         exc.timings = tm.as_dict()  # type: ignore[attr-defined]

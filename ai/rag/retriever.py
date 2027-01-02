@@ -10,6 +10,15 @@ from langchain_core.documents import Document
 from langchain_community.vectorstores import FAISS
 
 
+FALLBACK_NOTE = "[Note: No trails found matching filters — showing general results]"
+FALLBACK_FLAG = "filter_fallback"
+
+
+def _copy(d: Document, **extra) -> Document:
+    """Shallow copy with its own metadata dict (FAISS returns the stored objects)."""
+    return Document(page_content=d.page_content, metadata={**d.metadata, **extra})
+
+
 def _key(d: Document):
     """De-duplication key: trail_id when present, else name."""
     md = d.metadata
@@ -41,7 +50,13 @@ def retrieve_context(
     to prioritize trails from those managers.
     If source_filter/region_filter provided, pre-filter FAISS candidates
     to only matching docs before ranking.
+    Returned documents are copies; the shared index is never modified.
     """
+    return [_copy(d) for d in _retrieve_context(
+        faiss_index, query, top_k, location_managers, source_filter, region_filter)]
+
+
+def _retrieve_context(faiss_index, query, top_k, location_managers, source_filter, region_filter):
     # --- source/region pre-filtering path ---
     if source_filter or region_filter:
         pool_size = min(top_k * 40, 300)
@@ -59,10 +74,10 @@ def retrieve_context(
         if not filtered:
             fallback = faiss_index.similarity_search(query, k=top_k)
             if fallback:
-                fallback[0].page_content = (
-                    "[Note: No trails found matching filters — showing general results]\n"
-                    + fallback[0].page_content
-                )
+                # Copy: the docs belong to the shared docstore and must never be mutated.
+                # The note travels as metadata and is rendered by the context formatters.
+                fallback = [_copy(d) for d in fallback]
+                fallback[0].metadata[FALLBACK_FLAG] = True
             return fallback
         # Partial match — return what we have
         return filtered[:top_k]
@@ -213,13 +228,12 @@ def retrieve_near(
 
     out = []
     for _s, doc, dist in scored[:top_k]:
-        doc.metadata = {
-            **doc.metadata,
-            "distance_from_place_mi": round(dist, 1),
-            "place_radius_mi": radius,
-            "place_name": place_name,
-        }
-        out.append(doc)
+        out.append(_copy(
+            doc,
+            distance_from_place_mi=round(dist, 1),
+            place_radius_mi=radius,
+            place_name=place_name,
+        ))
     return out
 
 
@@ -232,6 +246,8 @@ def format_context(documents: List[Document]) -> str:
         return "No relevant trail information found."
 
     sections = []
+    if any(d.metadata.get(FALLBACK_FLAG) for d in documents):
+        sections.append(FALLBACK_NOTE)
     for i, doc in enumerate(documents, 1):
         meta = doc.metadata
         header = f"Trail {i}: {meta.get('name', 'Unknown')}"
@@ -259,7 +275,7 @@ def format_context(documents: List[Document]) -> str:
         difficulty = f"  Difficulty: {meta.get('difficulty', 'N/A')}"
         distance = f"  Distance: {meta.get('distance_miles', 'N/A')} miles"
         elevation = f"  Elevation Gain: {meta.get('elevation_gain_ft', 'N/A')} ft"
-        detail = f"  Details: {doc.page_content}"
+        detail = f"  Details: {doc.page_content.split('User reviews:', 1)[0].strip()}"
         lines = [header]
         if source_line:
             lines.append(source_line)
@@ -288,4 +304,4 @@ def docs_for_ids(index: FAISS, trail_ids: List[str]) -> List[Document]:
                 by_id[tid] = d
         cached = (index, by_id)
         _ID_CACHE[key] = cached
-    return [cached[1][t] for t in trail_ids if t in cached[1]]
+    return [_copy(cached[1][t]) for t in trail_ids if t in cached[1]]
