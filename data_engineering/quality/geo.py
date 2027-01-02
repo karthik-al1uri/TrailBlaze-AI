@@ -19,6 +19,14 @@ FRAGMENT_MIN_DIST_MI = 0.5
 CONNECT_GAP_MI = 0.1
 # A segment joins the start-to-end chain only when its nearer end is within this gap of a chain end.
 LINK_GAP_MI = 0.25
+# Same-named trails merged by name: clusters of segments further apart than this are different trails.
+FAR_CLUSTER_GAP_MI = 1.0
+# The cluster at the trail's own location is decisive when it is this close to it and the runner-up
+# is at least ANCHOR_MARGIN_MI further away.
+ANCHOR_NEAR_MI = 1.0
+ANCHOR_MARGIN_MI = 1.0
+# A cluster chosen by listed length is trusted (not flagged) when within this share of it.
+LISTED_MATCH_SHARE = 0.25
 
 
 def haversine_mi(lat1: float, lng1: float, lat2: float, lng2: float) -> float:
@@ -198,17 +206,76 @@ def main_line(paths: List[Path]) -> List[int]:
     return sorted(members)
 
 
-def clean_route(raw_paths) -> Dict:
+def far_groups(segs: List[Path], gap_mi: float = FAR_CLUSTER_GAP_MI) -> List[List[int]]:
+    """Indexes of segments grouped into clusters: segments closer than gap_mi (transitively) share a group.
+
+    Gaps below CONNECT_GAP_MI are always inside one group, since gap_mi is larger. Groups are sorted
+    by their first segment index.
+    """
+    n = len(segs)
+    boxes = [_bbox(p) for p in segs]
+    parent = list(range(n))
+
+    def find(i):
+        while parent[i] != i:
+            parent[i] = parent[parent[i]]
+            i = parent[i]
+        return i
+    for i in range(n):
+        for j in range(i + 1, n):
+            if find(i) == find(j) or _bbox_gap_mi(boxes[i], boxes[j]) > gap_mi:
+                continue
+            if path_to_path_mi(segs[i], segs[j]) <= gap_mi:
+                parent[find(j)] = find(i)
+    groups: Dict[int, List[int]] = {}
+    for i in range(n):
+        groups.setdefault(find(i), []).append(i)
+    return sorted(groups.values(), key=lambda g: g[0])
+
+
+def choose_cluster(segs: List[Path], groups: List[List[int]], anchor: Optional[Tuple[float, float]],
+                   listed_mi: Optional[float]) -> Tuple[int, bool]:
+    """(index of the group to keep, ambiguous). anchor is (lat, lng) of the trail's own location.
+
+    1. The group nearest the anchor, when it is within ANCHOR_NEAR_MI and the runner-up is at least
+       ANCHOR_MARGIN_MI further away.
+    2. Else the group whose length is closest to the listed length (ambiguous unless within
+       LISTED_MATCH_SHARE of it).
+    3. Else the longest group (ambiguous).
+    """
+    lens = [sum(path_length_mi(segs[i]) for i in g) for g in groups]
+    if anchor is not None:
+        pt = [anchor[1], anchor[0]]
+        ds = [min(point_to_path_mi(pt, segs[i]) for i in g) for g in groups]
+        order = sorted(range(len(groups)), key=lambda k: ds[k])
+        if ds[order[0]] <= ANCHOR_NEAR_MI and ds[order[1]] - ds[order[0]] >= ANCHOR_MARGIN_MI:
+            return order[0], False
+    if isinstance(listed_mi, (int, float)) and listed_mi > 0:
+        k = min(range(len(groups)), key=lambda i: abs(lens[i] - listed_mi))
+        return k, abs(lens[k] - listed_mi) / listed_mi > LISTED_MATCH_SHARE
+    return max(range(len(groups)), key=lambda i: lens[i]), True
+
+
+def clean_route(raw_paths, anchor: Optional[Tuple[float, float]] = None,
+                listed_mi: Optional[float] = None) -> Dict:
     """Stitch and de-fragment a trail's segments.
 
-    Returns {paths, start, end, length_mi, fragments_dropped, changed}. `changed` is True when the
-    order or orientation of any segment differs from the input or a fragment was dropped.
+    Returns {paths, start, end, length_mi, fragments_dropped, changed, clusters_dropped,
+    dropped_length_mi, ambiguous_cluster}. `changed` is True when the order or orientation of any
+    segment differs from the input or a fragment or cluster was dropped.
     Start/end are {lat, lng} of the first point of the first segment and the last point of the last.
+
+    Routes matched by name can hold several different trails. When the segments form 2+ clusters more
+    than FAR_CLUSTER_GAP_MI apart, only one is kept: the one at `anchor` (lat, lng), else the one
+    closest to `listed_mi` (see choose_cluster). The others are counted in clusters_dropped. Nothing is
+    dropped when the whole route is within LISTED_MATCH_SHARE of `listed_mi` (a long trail with gaps).
     """
-    segs = clean_input(raw_paths)
+    orig = clean_input(raw_paths)
+    segs = orig
     if not segs:
         return {"paths": [], "start": None, "end": None, "length_mi": 0.0,
-                "fragments_dropped": 0, "changed": False}
+                "fragments_dropped": 0, "changed": False, "clusters_dropped": 0,
+                "dropped_length_mi": 0.0, "ambiguous_cluster": False}
     main = set(main_line(segs))
     keep_main, extras, dropped = [], [], 0
     for i, s in enumerate(segs):
@@ -219,6 +286,22 @@ def clean_route(raw_paths) -> Dict:
             dropped += 1
         else:
             extras.append(s)
+    clusters_dropped, dropped_len, ambiguous = 0, 0.0, False
+    kept = [s for i, s in enumerate(segs) if i in main or any(s is e for e in extras)]
+    if len(kept) > 1:
+        groups = far_groups(kept)
+        whole = paths_length_mi(kept)
+        whole_fits = isinstance(listed_mi, (int, float)) and listed_mi > 0 \
+            and abs(whole - listed_mi) / listed_mi <= LISTED_MATCH_SHARE
+        if len(groups) > 1 and not whole_fits:   # a long trail with gaps in the data is one trail
+            k, ambiguous = choose_cluster(kept, groups, anchor, listed_mi)
+            chosen = set(groups[k])
+            clusters_dropped = len(groups) - 1
+            dropped_len = sum(path_length_mi(kept[i]) for i in range(len(kept)) if i not in chosen)
+            kept = [kept[i] for i in sorted(chosen)]
+            main = set(main_line(kept))
+            keep_main = [s for i, s in enumerate(kept) if i in main]
+            extras = [s for i, s in enumerate(kept) if i not in main]
     ordered, side = stitch_chain(keep_main)
     first, last = ordered[0][0], ordered[-1][-1]  # real ends come from the end-to-end chain
     left = side + list(extras)
@@ -227,7 +310,7 @@ def clean_route(raw_paths) -> Dict:
         i = min(range(len(left)), key=lambda k: _end_gap(tail, left[k])[0])
         seg = left.pop(i)
         ordered.append(seg[::-1] if _end_gap(tail, seg)[1] else seg)
-    changed = dropped > 0 or ordered != segs
+    changed = dropped > 0 or clusters_dropped > 0 or ordered != orig
     return {
         "paths": ordered,
         "start": {"lat": first[1], "lng": first[0]},
@@ -235,6 +318,9 @@ def clean_route(raw_paths) -> Dict:
         "length_mi": paths_length_mi(ordered),
         "fragments_dropped": dropped,
         "changed": changed,
+        "clusters_dropped": clusters_dropped,
+        "dropped_length_mi": dropped_len,
+        "ambiguous_cluster": ambiguous,
     }
 
 

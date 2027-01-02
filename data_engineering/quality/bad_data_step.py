@@ -85,7 +85,7 @@ def run_bad_data(db, limit: Optional[int] = None, client=None) -> Dict:
         {}, {"_id": 0, "trail_id": 1, "name": 1, "source": 1, "manager": 1, "length_miles": 1})}
     locs = {l["trail_id"]: l for l in db.trail_locations.find({}, {"_id": 0})}
     routes = {r["trail_id"]: r for r in db[ROUTES].find({}, {"_id": 0, "trail_id": 1, "paths": 1,
-                                                             "length_mi": 1})}
+                                                             "length_mi": 1, "ambiguous_cluster": 1})}
     ids = sorted(trails)
     if limit is not None:
         ids = ids[:limit]
@@ -158,6 +158,9 @@ def run_bad_data(db, limit: Optional[int] = None, client=None) -> Dict:
                 fields["manager_fix"] = mc["fix"]
                 fields["manager_fix_method"] = mc.get("method")
                 stats["suspect_manager_fixed" if mc["fix"] else "suspect_manager_hidden"] += 1
+            if r and r.get("ambiguous_cluster"):   # set by the geometry step, kept across reruns
+                flags.append("merged_same_name")
+                stats["merged_same_name"] += 1
             fields["flags"] = flags
             stats["trails"] += 1
             updates[tid] = fields

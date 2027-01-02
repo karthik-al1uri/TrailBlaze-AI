@@ -53,14 +53,18 @@ def test_clean_route_drops_tiny_far_fragment_but_keeps_close_and_long_ones():
     main = line(-105.0, LAT0, 101)                       # about 5.4 mi... 0.1 deg lng
     dash = [[-105.0, LAT0 + 0.2], [-105.0005, LAT0 + 0.2]]  # tiny, about 13 mi away
     near_dash = [[-104.95, LAT0 + 0.0003], [-104.9505, LAT0 + 0.0003]]  # tiny but on the line
-    far_long = line(-105.0, LAT0 + 0.2, 21)              # far away but longer than 0.1 mi: kept
+    far_long = line(-105.0, LAT0 + 0.2, 21)              # 13 mi away, longer than 0.1 mi: another cluster
     r = geo.clean_route([dash, main, near_dash, far_long])
     assert r["fragments_dropped"] == 1
-    assert len(r["paths"]) == 3
+    assert r["clusters_dropped"] == 1 and r["ambiguous_cluster"]   # no anchor, no listed: longest kept
+    assert len(r["paths"]) == 2
     assert r["changed"] is True
-    # start/end sit on the real ends of the main line, not on the detached piece
+    # start/end sit on the real ends of the main line
     assert r["start"]["lng"] == pytest.approx(-105.0)
-    assert r["paths"][-1] in (far_long, far_long[::-1])
+    r = geo.clean_route([dash, main, near_dash, far_long], anchor=(LAT0 + 0.2, -104.99))
+    assert r["clusters_dropped"] == 1 and r["paths"] == [far_long]
+    r = geo.clean_route([dash, main, near_dash])
+    assert len(r["paths"]) == 2 and r["clusters_dropped"] == 0
     assert r["paths"][1] == [[-104.95, LAT0 + 0.0003], [-104.9505, LAT0 + 0.0003]]  # side piece after the chain
     assert r["end"]["lng"] == pytest.approx(-105.0 + 100 * 0.001)
 
@@ -114,3 +118,101 @@ def test_point_to_path():
     p = line(-105.0, LAT0, 11)
     d = geo.point_to_path_mi([-104.995, LAT0 + 0.001], p)
     assert d == pytest.approx(0.001 * MI_PER_DEG_LAT, rel=0.05)
+
+
+# ---- same-name merges: several far-apart clusters of one route ----
+
+def two_clusters():
+    """Cluster A: 2 connected segments near (-104.775, 38.88), about 0.7 mi. Cluster B: 3 segments
+    about 6 mi west, about 2.1 mi."""
+    a = [line(-104.775, 38.88, 6, dlng=0.002), line(-104.765, 38.88, 6, dlng=0.002)]
+    b = [line(-104.88, 38.85, 8, dlng=0.002), line(-104.866, 38.85, 8, dlng=0.002),
+         line(-104.852, 38.85, 8, dlng=0.002)]
+    return a, b
+
+
+def test_far_clusters_keep_the_one_at_the_trail_location():
+    a, b = two_clusters()
+    for anchor, want in (((38.8805, -104.77), a), ((38.8505, -104.87), b)):
+        r = geo.clean_route(b + a, anchor=anchor, listed_mi=0.7)
+        assert r["clusters_dropped"] == 1 and r["changed"] and not r["ambiguous_cluster"]
+        assert r["length_mi"] == pytest.approx(geo.paths_length_mi(want))
+        assert r["dropped_length_mi"] == pytest.approx(
+            geo.paths_length_mi(a + b) - geo.paths_length_mi(want))
+        xs = [p[0] for seg in r["paths"] for p in seg]
+        assert (max(xs) < -104.7 and min(xs) > -104.9)
+        assert len(r["paths"]) == len(want)
+        assert r["start"]["lng"] in (want[0][0][0], want[0][-1][0], want[1][0][0], want[1][-1][0],
+                                     want[-1][0][0], want[-1][-1][0])
+
+
+def test_far_clusters_tie_uses_listed_length():
+    a, b = two_clusters()
+    la, lb = geo.paths_length_mi(a), geo.paths_length_mi(b)
+    r = geo.clean_route(a + b, anchor=None, listed_mi=lb)
+    assert r["length_mi"] == pytest.approx(lb) and not r["ambiguous_cluster"]
+    r = geo.clean_route(a + b, anchor=(38.87, -104.82), listed_mi=la)   # anchor in between: undecided
+    assert r["length_mi"] == pytest.approx(la) and not r["ambiguous_cluster"]
+
+
+def test_far_clusters_ambiguous_when_listed_matches_neither():
+    a, b = two_clusters()
+    r = geo.clean_route(a + b, anchor=None, listed_mi=30.0)
+    assert r["clusters_dropped"] == 1 and r["ambiguous_cluster"]
+    r = geo.clean_route(a + b, anchor=None, listed_mi=None)   # no listed length: longest, flagged
+    assert r["length_mi"] == pytest.approx(geo.paths_length_mi(b)) and r["ambiguous_cluster"]
+
+
+def test_single_cluster_is_unchanged():
+    a, _ = two_clusters()
+    r = geo.clean_route(a, anchor=(38.88, -104.77), listed_mi=0.7)
+    assert r["clusters_dropped"] == 0 and r["dropped_length_mi"] == 0 and not r["ambiguous_cluster"]
+    assert r["length_mi"] == pytest.approx(geo.paths_length_mi(a))
+    # a gap under the far-cluster distance (0.5 mi) does not split the route
+    gap = [line(-104.775, 38.88, 6, dlng=0.002), line(-104.760, 38.88, 6, dlng=0.002)]
+    assert geo.clean_route(gap)["clusters_dropped"] == 0
+
+
+def test_run_geometry_recomputes_metrics_and_clears_stale_profile():
+    import uuid
+    from data_engineering.quality import routes_step
+    from data_engineering.quality.store import get_db
+    pymongo = pytest.importorskip("pymongo")
+    try:
+        db = get_db(name=f"test_routes_{uuid.uuid4().hex[:8]}")
+        db.client.admin.command("ping")
+    except Exception:
+        pytest.skip("no local MongoDB")
+    try:
+        a, b = two_clusters()
+        a_ = a
+        tid = "cotrex:1"
+        db.trails.insert_one({"trail_id": tid, "name": "Mesa Trail", "source": "COTREX", "length_miles": round(geo.paths_length_mi(a_), 2)})
+        db.trail_locations.insert_one({"trail_id": tid, "lat": 38.8805, "lng": -104.77})
+        db.trail_geometry.insert_one({"trail_id": tid, "source": "COTREX", "name": "Mesa Trail", "paths": b + a})
+        # state before the fix: both clusters summed, stale profile and computed gain
+        whole = round(geo.paths_length_mi(a + b), 3)
+        db.trail_routes.insert_one({"trail_id": tid, "length_mi": whole, "paths": a + b})
+        db.trail_profiles.insert_one({"trail_id": tid, "points": [{"distance_mi": 0}]})
+        db.trail_metrics.insert_one({"trail_id": tid, "listed_length_mi": round(geo.paths_length_mi(a), 2), "mapped_length_mi": whole,
+                                     "elevation_gain_ft_computed": 900.0, "profile_points": 30})
+        st = routes_step.run_geometry(db, force=True)
+        m = db.trail_metrics.find_one({"trail_id": tid})
+        want = round(geo.paths_length_mi(a), 3)
+        assert st["with_clusters_dropped"] == 1 and st["stale_profiles_cleared"] == 1
+        assert m["mapped_length_mi"] == want and m["clusters_dropped"] == 1
+        assert m["length_primary"] == "listed" and m["length_mi"] == round(geo.paths_length_mi(a), 2)
+        assert m["elevation_gain_ft_computed"] is None and m["est_time_min"] is not None
+        assert m["start"]["lng"] >= -104.78 and m["end"]["lng"] >= -104.78
+        assert "merged_same_name" not in m["low_confidence_reasons"]
+        assert db.trail_profiles.count_documents({}) == 0
+        assert db.trail_routes.find_one({"trail_id": tid})["dropped_length_mi"] > 0
+    finally:
+        db.client.drop_database(db.name)
+
+
+def test_long_trail_with_a_data_gap_is_kept_whole_when_the_listed_length_fits():
+    a, b = two_clusters()
+    whole = geo.paths_length_mi(a + b)
+    r = geo.clean_route(a + b, anchor=(38.8805, -104.77), listed_mi=round(whole, 1))
+    assert r["clusters_dropped"] == 0 and r["length_mi"] == pytest.approx(whole)

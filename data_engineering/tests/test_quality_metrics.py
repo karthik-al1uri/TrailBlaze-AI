@@ -134,3 +134,13 @@ def test_neighbour_vote_fallback():
     rows.append({"trail_id": "odd", "manager": "San Juan NF", "lat": 40.05, "lng": -106.0})
     out = _neighbour_vote(rows)
     assert out["odd"]["fix"] == "Routt NF" and len(out) == 1
+
+
+def test_primary_length_follows_the_kept_cluster():
+    # Mesa Trail case: listed 0.7, both clusters summed 3.98 (mapped wins), kept cluster 0.72 (listed wins)
+    assert metrics.choose_length(0.7, 3.98) == {"length_primary": "mapped", "length_mi": 3.98}
+    assert metrics.choose_length(0.7, 0.72) == {"length_primary": "listed", "length_mi": 0.7}
+    out = metrics.compose({"listed_length_mi": 0.7, "mapped_length_mi": 0.72, "flags": ["merged_same_name"]})
+    assert out["length_mi"] == 0.7 and out["est_time_min"] == metrics.naismith_minutes(0.7, None)
+    assert out["low_confidence"] and "merged_same_name" in out["low_confidence_reasons"]
+    assert out["hidden_fields"] == []
