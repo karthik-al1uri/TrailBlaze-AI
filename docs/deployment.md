@@ -229,7 +229,7 @@ Verify (the service URL is printed by the deploy, or fetch it):
 export URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
 
 curl -s -i "$URL/health"
-# expect: HTTP 200, status "healthy", mongo ok, index loaded (5,714 vectors), graph true
+# expect: HTTP 200, status "healthy", mongo ok, index loaded (5,630 vectors with the Stage 4.5a index), graph true
 # 200 "starting" (index.state "loading"): the AI stack is still warming up, see below
 # 503 "degraded": MongoDB is unreachable (Atlas network access, wrong MONGO_URI) or the AI init failed
 
@@ -264,11 +264,13 @@ The AI stack (langchain, langgraph, openai, faiss, numpy) loads lazily. The life
 
 | Response | Meaning |
 |---|---|
-| 200 `healthy` | MongoDB ok, index and graph loaded |
+| 200 `healthy` | MongoDB ok, index and graph loaded (`index.vectors` is the number of vectors in the loaded index: 5,630 for the current index) |
 | 200 `starting`, `index.state` `loading` | AI init still running; chat and similar wait up to 45 s for it before answering 503 `assistant_unavailable` |
 | 503 `degraded` | MongoDB is down, or the AI init failed (`index.error` is the exception type only). While degraded, chat, narrate, similar and itinerary generation answer 503 `{"reason": "assistant_unavailable"}` (Stage 3; revision 00004 answers the old canned reply) |
 
 With request-based billing, Cloud Run gives CPU only while a request is handled, so the background warm-up only progresses during requests. Right after a deploy or cold start `/health` can show `starting`. The first chat after a cold start completes the warm-up (20.0 s for the first chat after the cold start: about 12 s finishing the AI warm-up (CPU is only allocated during requests) plus a normal ~8 s chat; live pipeline, no warm-up warnings in the logs). A failed init stays failed until the instance restarts (scale to zero bounds this).
+
+`GET /api/health/deep` (used by the uptime check and the smoke test, see [monitoring.md](monitoring.md)) adds checks for the database, the index and a sample search. The index check passes when the loaded index has vectors, its vector count equals its document count, and the count equals the expected number. The expected number is the environment variable `EXPECTED_INDEX_VECTORS` when it is set to a whole number, else the index's own document count (`expected_from` in the response says which). **Set `EXPECTED_INDEX_VECTORS` to the vector count of the index you deploy (5,630 for the index committed on 2027-01-01, the value `index.faiss` reports as `ntotal`) and update it whenever the index is rebuilt.** Then a deploy that carries an old index (5,714 vectors) or a truncated one turns the deep check red instead of passing silently. Without the variable the check can not tell an old index from a new one. Set it as a plain variable: `gcloud run services update trailblaze-api --region us-central1 --update-env-vars EXPECTED_INDEX_VECTORS=5630`, the same form as the `LLM_DAILY_CAP` command below.
 
 ### `/api/warmup`
 
@@ -310,7 +312,7 @@ Request body (`backend/app/models/chat.py`): `query` (1 to 1000 chars, required)
 
 ## 5. Atlas data load
 
-The committed FAISS index (5,714 vectors) was built from the **local** database (`trails`, `trail_locations`, `trail_geometry`, `trail_centroids`; trail ids from `add_trail_ids`). Atlas must hold the same data, or retrieved `trail_id`s will not match the database.
+The committed FAISS index (5,630 vectors since 2027-01-01; it was 5,714 until Stage 4.5a) was built from the **local** database (`trails`, `trail_locations`, `trail_geometry`, `trail_centroids` and, since Stage 4.5a, `trail_metrics`; trail ids from `add_trail_ids`). Atlas must hold the same data, or retrieved `trail_id`s will not match the database. The index leaves out the 84 trails without a believable Colorado location; the other 5,630 are in both. See [Stage 4.5a data release](#stage-45a-data-release).
 
 ### Create the cluster and user
 
@@ -394,6 +396,19 @@ gcloud secrets versions access latest --secret=MONGO_URI | \
 | chat_history | 0 |
 
 Then `/health` and the chat test in section 4 are the end-to-end check.
+
+### Stage 4.5a data release
+
+What changes in the data and what the deployer has to do. Nothing here has been run against Atlas (TODO: verify after the release; Atlas was not touched while this was written).
+
+1. **New collections** (all computed locally by `python -m data_engineering.quality.run`, see [data-pipeline.md](data-pipeline.md#data-quality-batch-stage-45a)). Local sizes on 2027-01-01, while the elevation and photo batches were still running, so they will grow: `trail_metrics` 5,714 documents (4 MB data, 2 MB on disk), `trail_routes` 5,678 (95 MB data, 72 MB on disk), `trail_profiles` 2,836 (8 MB, 7 MB), `trail_photos_v2` 2,587 (34 MB, 18 MB). `narrate_cache` (3 hour TTL, filled by the backend on use) is live data: create nothing and do not restore it. `trail_geometry` alone takes 50 MB on disk locally and the four computed collections add about 99 MB (summed from the sizes above), so check the Atlas M0 limit (512 MB) with `db.stats()` before the restore (TODO: verify Atlas usage).
+2. **Without the new collections the API still works**: a trail with no `trail_metrics` row behaves as before (listed length, no quality flags, old elevation profile), so the code can be deployed first. The trail summary cache (`narrate_cache`) and its TTL index are created by the backend on first use.
+3. **Re-sync with the rules in the next section**, adding `trail_metrics`, `trail_routes`, `trail_profiles` and `trail_photos_v2` to the restored reference collections (back up Atlas first; single-threaded flags). Do this only after the batches have finished (the last run's coverage report is TODO: verify), then deploy the image that carries the matching index (5,630 vectors).
+4. **Set `EXPECTED_INDEX_VECTORS=5630`** on the Cloud Run service (see `/health` states above).
+5. **Re-run the photo step before Mapillary links expire.** Mapillary image URLs are signed and stop working about 3 weeks after the batch ran (TODO: verify the exact lifetime). The API hides an expired photo, so nothing breaks, but the photo count drops. Re-run `python -m data_engineering.quality.run --steps photos` locally and re-sync `trail_photos_v2` within 3 weeks of each run.
+6. **The elevation step is not finished in one day.** OpenTopoData's free tier allows 1,000 calls a day and the batch stops at 950, so it completes over several days; re-run it daily and re-sync `trail_profiles` and `trail_metrics` at the end. Rebuild the index after it finishes so that computed gains are embedded (TODO: verify the final count).
+7. **`/api/trails/featured` is smaller.** It leaves out the 84 excluded trails (5,630 are returned instead of 5,714) and omits quality fields that equal their defaults (commit `5f3f109` measured 2.01 MB raw and 217 KB gzipped, against 2.39 MB and 241 KB before the trim; the live size is TODO: verify). The older numbers in this file (198 KB gzip) describe the earlier payload.
+8. **Deploy order**: back up Atlas, restore the reference collections and the four computed ones, deploy the backend (new image with the new index and `EXPECTED_INDEX_VECTORS`), check `/health` (5,630 vectors) and `/api/health/deep`, then deploy the frontend. The new frontend needs the new backend fields for the satellite mini-map, elevation scrub and photos but degrades when they are missing.
 
 ### Re-sync Atlas after a local data change (Stage 2.6)
 

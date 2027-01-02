@@ -61,7 +61,7 @@ Example questions it is designed for:
 │ trail_locations,│   │  router → vector →     │   │ sunrise-sunset.org,   │
 │ reviews, ...    │   │  weather → synthesizer │   │ OpenRouteService,     │
 └─────────────────┘   │ FAISS index (ai/index/)│   │ COTREX ArcGIS,        │
-                      │ 5,714 vectors          │   │ OpenAI                │
+                      │ 5,630 vectors          │   │ OpenAI                │
                       └────────────────────────┘   └───────────────────────┘
 ```
 
@@ -139,7 +139,7 @@ Retrieval-augmented generation: instead of relying only on what the language mod
 
 **2b. Place-aware retrieval.** When the query names a place ("trails near Leadville"), `ai/services/geocode.py` resolves it from a built-in Colorado town table, else Nominatim (Colorado viewbox, 1 request/s, cached). `retrieve_near()` in `ai/rag/retriever.py` keeps only docs whose metadata `lat`/`lng` are within 25 miles (widened once to 50 if none), runs FAISS search restricted to those, and ranks by `0.7 * relevance + 0.3 * proximity`, where relevance is `1 - rank/n` and proximity is `1 - distance/radius`. Results carry `distance_from_place_mi`. If nothing is nearby, the agent falls back to the previous retrieval path and sets `place_no_nearby`. Docs without coordinates are never returned by this path. Queries without a place are unchanged.
 
-**3. Weather agent.** Looks for `lat`/`lng` in the retrieved documents' metadata and, if found, fetches current conditions and a 4-day Open-Meteo forecast for that point. **In the index rebuilt on 2026-12-22, 5,144 of 5,714 documents have `lat` and `lng` (570 are `None`)**, so the agent uses the first retrieved document's location when it has one, and otherwise falls back to `fetch_weather(query)` in `ai/services/weather.py`. That function matches a known Colorado place name in the query, defaulting to "Central Colorado" (39.55, -105.55), and returns today's conditions plus safety notes (lightning, rain, UV, wind gusts, freezing, heat). The 4-day forecast block runs only when the first document has coordinates.
+**3. Weather agent.** Looks for `lat`/`lng` in the retrieved documents' metadata and, if found, fetches current conditions and a 4-day Open-Meteo forecast for that point. **In the index rebuilt on 2027-01-01, all 5,630 documents have `lat` and `lng`** (trails without a believable Colorado location are not indexed), so the agent uses the first retrieved document's location when it has one, and otherwise falls back to `fetch_weather(query)` in `ai/services/weather.py`. That function matches a known Colorado place name in the query, defaulting to "Central Colorado" (39.55, -105.55), and returns today's conditions plus safety notes (lightning, rain, UV, wind gusts, freezing, heat). The 4-day forecast block runs only when the first document has coordinates.
 
 **4. Synthesizer.** GPT-4o-mini at temperature 0 (`OPENAI_CHAT_MODEL`, default `gpt-4o-mini`). The system prompt has 9 rules: only recommend trails from the retrieved context; use the exact name, distance, difficulty, elevation and location; be honest when results are in a different area than requested; warn about and advise against hazardous weather, with a `### Weather Conditions` section and specific numbers; use the history for follow-ups; format in markdown; stay concise; answer in the requested language (English or Spanish). The last 6 history messages (3 turns) are included.
 
@@ -205,13 +205,14 @@ Configuration (`backend/app/config.py`) reads environment variables and loads th
 ### Health
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/health` | reports `{status, app, version, mongo, index: {loaded, vectors, state}, graph}`. It pings MongoDB (2 s timeout) and reads the AI state. **200** `healthy` (MongoDB ok, index loaded) or `starting` (MongoDB ok, AI still loading); **503** `degraded` (MongoDB down or AI init failed; `index.error` holds the exception type only). |
+| GET | `/health` | reports `{status, app, version, mongo, index: {loaded, vectors, state}, graph}` (`vectors` is 5,630 for the committed index). It pings MongoDB (2 s timeout) and reads the AI state. **200** `healthy` (MongoDB ok, index loaded) or `starting` (MongoDB ok, AI still loading); **503** `degraded` (MongoDB down or AI init failed; `index.error` holds the exception type only). |
+| GET | `/api/health/deep` | for the uptime check and smoke test: database query, index check and a sample search that reuses a stored vector (no embedding call), and which model settings are present (names only). 200 when all pass, else 503. The index check compares the loaded vector count with `EXPECTED_INDEX_VECTORS` (set it to the index's vector count in production; without it the index's own document count is used, so an old index would still pass). |
 | GET | `/api/warmup` | waits up to 25 s for the AI stack to load and returns `{state, ready, waited_ms}` (plus `error` on failure), `Cache-Control: no-store`. No LLM call, no database access, not rate limited. The frontend calls it once on page load. |
 
 ### Trails (`routes/trails.py`)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/trails/featured` | every trail for the map and list, **including unrated ones** (`difficulty` is `unknown` or missing; the UI shows "Unrated"). `limit` (default 10000, max 10000), `difficulty` (`unrated` is an alias for `unknown`). Positions come from `trail_locations`, falling back to the manager's region center; adds TrailBlaze Score and region. 5,703 of 5,714 local trails are returned: 11 OSM trails have neither a location nor a region. |
+| GET | `/api/trails/featured` | every trail for the map and list, **including unrated ones** (`difficulty` is `unknown` or missing; the UI shows "Unrated"). `limit` (default 10000, max 10000), `difficulty` (`unrated` is an alias for `unknown`). Positions come from `trail_locations` falling back to the manager's region center; adds TrailBlaze Score, region and the data-quality fields below. Trails the batch marked `exclude_from_map` (84 locally: no believable Colorado location) are not returned, so 5,630 of 5,714 are. To keep the payload small, a field that equals its default is omitted: `mapped_length_miles` and `listed_length_miles` when equal to `length_miles`, `length_source` when `listed`, `elevation_gain_source` when `computed` (measured in commit `5f3f109`: 2.01 MB raw, 217 KB gzipped; live size TODO: verify). |
 | GET | `/api/trails/by-id/{trail_id}` | one trail by its stable `trail_id` (for example `cotrex:28996873`), with `lat`/`lng` from `trail_locations`. Old ids resolve through `legacy_trail_ids` and the response carries `resolved_from`. 404 when unknown. This is what shared links use. |
 | GET | `/api/trails` | paginated list. `page`, `page_size` (default 20, max 100), `difficulty` (easy/moderate/hard/unknown), plus other filters. |
 | GET | `/api/trails/best-day/{trail_ref}` | scores the next 7 days from an Open-Meteo forecast. Returns `trail_name, best_date, score, reason, daily_scores`. |
@@ -222,7 +223,7 @@ Configuration (`backend/app/config.py`) reads environment variables and loads th
 | GET | `/api/trails/search/{name}` | name search, paginated (`page`, `page_size`). |
 | GET | `/api/trails/surprise` | samples 5 random trails (optional `difficulty`) and returns the highest-scoring one, with the fixed tagline "Hidden gem picked just for you!". |
 | GET | `/api/trails/{cotrex_fid}` | one trail. Catch-all, registered last among single-segment trail routes. |
-| POST | `/api/trails/narrate` | body `{trail_name, weather_summary, season}`. GPT-4o-mini, `max_tokens=120`, `temperature=0.4`. Returns `{narrative}`; 503 `assistant_unavailable` when the AI is down; rate limited (group `auto`). (`routes/narrate.py`) |
+| POST | `/api/trails/narrate` | the "Trail summary". Body `{trail_id, trail_name}`; `weather_summary` and `season` are accepted from old clients but ignored. The prompt is built only from server-side facts: difficulty, the corrected length and elevation gain from the database, live weather fetched on the server at the trail's coordinates and the server's season; it must not contradict them, and hidden numbers are told to the model as unknown. `max_tokens=120`, `temperature=0.4`. Returns `{narrative, summary, cached, cached_at}`. Each summary is cached per `trail_id` for 3 hours in `narrate_cache` (shared by all users, so no user data goes in; a request without a known `trail_id` is never cached). 503 `assistant_unavailable` when the AI is down; rate limited (group `auto`). (`routes/narrate.py`) |
 | GET | `/api/trails/similar/{trail_ref}` | FAISS search for "trail similar to {name} Colorado hiking", excluding the trail itself. `limit` (default 5). Returns `{trail_name, similar_trails}`; 503 `assistant_unavailable` when the AI is down; rate limited (group `auto`). (`routes/similar.py`) |
 | GET | `/api/trailheads` | paginated trailheads. |
 | GET | `/api/trailheads/{cotrex_fid}` | one trailhead. |
@@ -243,17 +244,34 @@ Configuration (`backend/app/config.py`) reads environment variables and loads th
 | GET / DELETE | `/api/itineraries/{itinerary_id}` | signed in; get / delete one. |
 | POST | `/api/itineraries/generate` | needs AI access and counts against the user's daily quota. Body `{days (default 3), difficulty, region, interests}`. Calls the OpenAI chat completions API directly (`max_tokens=600`, `temperature=0.5`). Returns `{itinerary, days}`; 503 `assistant_unavailable` when the AI is down. Not part of the LangGraph graph. |
 
+### Data-quality fields (Stage 4.5a)
+
+Added to `/api/trails/by-id/{id}`, `/featured`, the list, search, by-region, nearby and surprise responses. A trail with no `trail_metrics` row simply lacks them. The full contract is in `.internal/stage45a-api-contract.md` (local, git-ignored). Fields:
+
+| Field | Meaning |
+|---|---|
+| `length_miles` | the length to show: the mapped length of the cleaned route when it differs from the listed length by more than 25% (or is the only one), else the listed length; null when hidden |
+| `length_source`, `listed_length_miles`, `mapped_length_miles` | which one it is, and both values (kept in the data; the UI shows only "Length") |
+| `elevation_gain_ft`, `elevation_gain_source` | computed gain (OpenTopoData `ned10m`), else the listed value, else null |
+| `est_time_min` | Naismith time from the primary length and the gain; null when the length is hidden |
+| `low_confidence`, `low_confidence_reasons`, `hidden_fields` | doubtful data. Reasons: `short_geometry`, `outside_colorado`, `no_location`, `merged_same_name`. For `short_geometry` the API nulls `length`, `elevation` and `time` and lists them in `hidden_fields`. Clients must show unknown reasons generically |
+| `exclude_from_map` | no believable Colorado location; such trails are left out of `/featured` and the index and open only by id |
+| `manager`, `region` | for 1,373 USFS trails the forest comes from the USFS forest boundary polygons, and the region follows it |
+| `avg_rating`, `review_count` | only reviews that count (signed-in author, not hidden, not a sample); null and 0 when there are none. The embedded synthetic `reviews` array is empty on trail responses |
+
+Locally on 2027-01-01: 221 trails are `low_confidence` (`short_geometry` 136, `outside_colorado` 73, `no_location` 11, `merged_same_name` 1) and 741 use the mapped length as primary. How they are computed is in [data-pipeline.md](data-pipeline.md#data-quality-batch-stage-45a).
+
 ### Geometry and GPX (`routes/geometry.py`)
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/geometry` | `ids` (comma-separated trail_ids, up to 5) or legacy `names` (resolved to a trail_id). Returns `trails[]` with `trail_id`, `source`, `paths` (one per segment), `coordinates` (all paths flattened, for old clients) and `elevation_profile`, plus `trailheads`. Geometry is read from `trail_geometry` (keyed by `trail_id`); if missing it is fetched once from the trail's own source (COTREX layer 2 by name AND manager, or the USFS EDW layer by name; NPS/OSM have no on-demand source) and cached. A 10-point Open-Meteo elevation profile (longest path) and COTREX trailheads (layer 0, COTREX trails only) are computed lazily and stored. No features is cached as not found for 24 h. Trails without a route are left out; 502 when a source is unreachable and nothing could be returned. |
+| GET | `/api/geometry` | `ids` (comma-separated trail_ids, up to 5) or legacy `names` (resolved to a trail_id). Returns `trails[]` with `trail_id`, `source`, `paths` (one per segment), `coordinates` (all paths flattened, for old clients), `elevation_profile`, `start`, `end`, `length_mi`, `fragments_dropped` and the quality fields above, plus `trailheads`. When `trail_routes` has the trail, `paths` is the cleaned route (segments stitched in order and oriented, stray fragments and far same-name clusters dropped) and `start`/`end` are its real ends; when `trail_profiles` has it, `elevation_profile` is the precomputed profile of 30 to 200 points `{distance_mi, elev_ft, lat, lng}`, read with no external call. Otherwise the old behaviour applies. Geometry is read from `trail_geometry` (keyed by `trail_id`); if missing it is fetched once from the trail's own source (COTREX layer 2 by name AND manager, or the USFS EDW layer by name; NPS/OSM have no on-demand source) and cached. A 10-point Open-Meteo elevation profile (longest path) and COTREX trailheads (layer 0, COTREX trails only) are computed lazily and stored. No features is cached as not found for 24 h. Trails without a route are left out; 502 when a source is unreachable and nothing could be returned. |
 | GET | `/api/geometry/gpx` | `id` (or legacy `names`). Returns a GPX 1.1 file, one `<trkseg>` per path, with `Content-Disposition: attachment`. 404 when there is no route, 502 when the source is unreachable. |
 | GET | `/api/geometry/gpx-data` | `id` (or legacy `names`). Returns `{gpx, stats: {distance_mi (sum of path lengths, no jumps between segments), elevation_gain_ft, elevation_loss_ft, min_elevation_ft, max_elevation_ft, waypoint_count (total points)}, elevation_profile}`. |
 
 ### Other routes
 | Method | Path | Notes |
 |---|---|---|
-| GET | `/api/photos` | `name`, `location`. Reads cached photos from the `trail_photos` collection (filled by the Unsplash cache script). Returns an empty list if none are cached. |
+| GET | `/api/photos` | `trail_id` (or legacy `name`). Reads up to 6 cached photos from `trail_photos_v2` (Wikimedia Commons, Mapillary, NPS; reusable licences only; within 300 m of the route for Commons and 50 m for Mapillary), each with `credit`, `license`, `license_url`, `source`, `source_page_url` and `distance_m`, and the label "Photo near this trail". Falls back to the legacy Unsplash cache `trail_photos`. Makes no external call. Mapillary links expire about 3 weeks after the batch ran; the API drops expired ones, so re-run the photo batch (TODO: verify the lifetime). Returns an empty list when there are none. |
 | GET | `/api/weather` | `lat`, `lng`, `location`. Open-Meteo current conditions and 4-day forecast. Returns `{location, current, forecast, safety_notes, hiking_advisory}`. |
 | POST | `/api/conditions/report` | signed in. Body `{trail_name, condition, note}`. `condition` must be one of Clear, Muddy, Snow, Icy, Downed Tree, Washed Out. |
 | GET | `/api/conditions/recent` | latest reports across all trails. `limit` (default 15). `reported_at` is UTC with a `Z` suffix. |
@@ -344,8 +362,8 @@ src/store/app.ts    the zustand store
 **Me tab.** Fitness profile (level, max distance, max elevation gain, pace, surface; stored as `trailblaze_fitness`; the Explore list can dim or hide trails above it), Settings with Theme (System, Light or Dark, stored as `trailblaze_theme`, applied before first paint) and the Ski-style difficulty switch (stored in the browser), About (version and the full data and map credits), "Report a problem" (`POST /api/feedback`), and a sign-in placeholder. There is no dark toggle in the header.
 
 **Trail detail** (`features/trail/`). Opens from a card, a pin, a chat chip or a link (`?trail=<trail_id>`; an old `?trail=<name>` link resolves and the URL is rewritten to the id). Header: back, save, share (copies the link and shows a toast), compare, report a problem. Four tabs:
-- **Overview:** route thumbnail, distance, elevation gain, estimated time, surface, dogs, manager, TrailBlaze Score, the AI summary (`POST /api/trails/narrate`), weather and 4-day forecast, and, only after "Show similar and nearby trails" is pressed, Similar trails (`/api/trails/similar`), Nearby trails and Photos.
-- **Route:** distance, elevation gain and time computed from the route, the elevation profile (dashed lines mark gaps between segments), **Download GPX** (`GET /api/geometry/gpx`) and **Show on map**.
+- **Overview:** a satellite mini-map of the route (Esri World Imagery like the main map, with the topo and street maps as fallbacks, the route in the accent colour and start and end markers on the real ends of the route), Length, elevation gain and estimated time from the data-quality fields (rows listed in `hidden_fields` are hidden, and a neutral note says "Route data for this trail is limited" for a `low_confidence` trail), surface, dogs, manager (only a real land manager, never a data source), the TrailBlaze Score as a ring with a whole number and a "What's this?" explainer, a rating only when reviews count, the **Trail summary** (`POST /api/trails/narrate`, server-side facts only, cached 3 hours per trail), weather and 4-day forecast, and, only after "Show similar and nearby trails" is pressed, Similar trails (`/api/trails/similar`) and Nearby trails. **Photos** (`/api/photos`, labelled "Photo near this trail" with credit and licence under each photo) are shown when the trail has any.
+- **Route:** distance, elevation gain and time computed from the route, the elevation profile (dashed lines mark gaps between segments) with **elevation scrub**: dragging or touching the chart moves a dot along the route on the mini-map (and hovering the route highlights the chart), using the `lat`/`lng` of the precomputed profile points; the dot is hidden when a trail has only the old profile without positions, and reduced motion is respected, **Download GPX** (`GET /api/geometry/gpx`) and **Show on map**.
 - **Conditions:** recent reports and a report form (disabled when offline), best day this week, expected crowds, best months, daylight, park alerts (NPS trails only) and wildlife nearby (iNaturalist, from the browser).
 - **Reviews:** rating summary, accuracy counts, latest reviews (shown as "Verified hiker") and a write-a-review form for signed-in users (rating, condition tags, accuracy checks). Your own review can be edited or deleted, and others' reviews can be reported.
 
@@ -365,7 +383,7 @@ Opening a trail makes 4 detail requests: `GET /api/trails/by-id/{id}` (only when
 
 ### A. Opening a trail
 1. A card, a pin, a chat chip or a link (`?trail=<trail_id>`) sets the selected trail in the store (`store/app.ts`). From a link the detail first fetches `GET /api/trails/by-id/{id}` (`useTrailRecord`, `useDeepLink`); an old name link is resolved and the URL rewritten to the id.
-2. `TrailDetail` mounts and the Overview tab requests the weather and the AI summary (`POST /api/trails/narrate`); the route is loaded once (`GET /api/geometry`) and shared by the map, the thumbnail and the Route tab. That is 4 requests on open (3 from a card). Similar trails, Nearby trails and Photos wait for the "Show similar and nearby trails" button; the Conditions and Reviews tabs fetch when opened.
+2. `TrailDetail` mounts and the Overview tab requests the weather and the Trail summary (`POST /api/trails/narrate`); the route is loaded once (`GET /api/geometry`) and shared by the map, the thumbnail and the Route tab. That is 4 requests on open (3 from a card). Similar trails, Nearby trails and Photos wait for the "Show similar and nearby trails" button; the Conditions and Reviews tabs fetch when opened.
 3. `TrailMap` shows the selected pin, draws the route and trailheads, and fits the map clear of the panel or sheet.
 
 ### B. Asking the chat
@@ -406,7 +424,12 @@ Database name from `MONGO_DB_NAME` (default `trailblaze`). Collections used in c
 | `trail_centroids` | `backend/scripts/cache_trail_centroids.py` and the loaders (by name, one per name) | the data load that builds `trail_locations`, the legacy name fallback in `routes/trails.py`, the wildlife cache, `ai/rag/rebuild_index.py` |
 | `trail_geometry` | the data load (origin `load`) and `services/geometry_cache.py` (on-demand fetch, elevation, trailheads), keyed by `trail_id` | `/api/geometry` and its GPX endpoints |
 | `trailheads` | `mongo_loader.py` | trailhead routes |
-| `trail_photos` | `backend/scripts/cache_trail_photos.py` | `/api/photos` |
+| `trail_photos` | `backend/scripts/cache_trail_photos.py` (legacy Unsplash cache; 0 documents locally) | `/api/photos` (fallback) |
+| `trail_metrics` | `python -m data_engineering.quality.run` (5,714 documents): lengths, gain, time, flags, manager and location fixes | `routes/trails.py`, `routes/geometry.py`, `routes/narrate.py`, `ai/rag/rebuild_index.py` |
+| `trail_routes` | the same batch (5,678): cleaned routes, `clusters_dropped`, `dropped_length_mi`, `ambiguous_cluster` | `/api/geometry` and its GPX endpoints |
+| `trail_profiles` | the same batch, elevation step (2,836 so far, still running): precomputed profiles | `/api/geometry` |
+| `trail_photos_v2` | the same batch, photo step (2,587 trails searched so far, 117 with photos, still running) | `/api/photos` |
+| `narrate_cache` | `POST /api/trails/narrate` (one summary per trail, 3 hour TTL on `created_at`) | `POST /api/trails/narrate` |
 | `reviews` | `/api/reviews`, `backend/scripts/seed_reviews.py` (sample reviews, no `uid`). Real reviews add `uid`, `condition_tags`, `accuracy`, `report_count`, `reported_by`, `hidden`, `is_sample`, `updated_at` | review routes, admin routes, seasonal analyzer |
 | `conditions` | `/api/conditions/report`, `backend/scripts/seed_conditions.py` | condition routes |
 | `client_errors` | `POST /api/client-errors` (30-day TTL) | read by the owner in MongoDB |
@@ -421,7 +444,7 @@ Database name from `MONGO_DB_NAME` (default `trailblaze`). Collections used in c
 | `ai_access_requests` | `POST /api/me/ai-access-request`, admin decisions (`_id` is the uid; `status` pending, approved or denied) | `/api/me`, admin routes, backup export |
 | `trail_views` | `POST /api/trails/narrate` (one count per trail per UTC day, for real trails only) | admin top trails |
 
-Document counts noted in earlier docs (TODO: verify against the production database; it was not reachable during the cleanup): `trails` 5,661 (earlier docs; local MongoDB is 5,714 on 2026-12-22); `trail_photos` 4,977; storage about 4 MB on an Atlas M0 (512 MB) cluster; 92 trails without coordinates (locally 11 on 2026-12-23). The `trail_centroids` count of 19,103 was reproduced on 2026-12-19 by running `cache_trail_centroids.py` against COTREX into a local database.
+Document counts noted in earlier docs (TODO: verify against the production database; it was not reachable during the cleanup): `trails` 5,661 (earlier docs; local MongoDB is 5,714 on 2027-01-01); `trail_photos` 4,977 (0 locally); storage about 4 MB on an Atlas M0 (512 MB) cluster; 92 trails without coordinates (locally 11 on 2026-12-23). The `trail_centroids` count of 19,103 was reproduced on 2026-12-19 by running `cache_trail_centroids.py` against COTREX into a local database.
 
 Trail fields returned by the API (`backend/app/models/trail.py`): `cotrex_fid, feature_id, name, trail_type, surface, difficulty, length_miles, min_elevation_ft, max_elevation_ft, elevation_gain_ft, hiking, horse, bike, motorcycle, atv, dogs, access, manager, region, url, winter_activities, reviews, source, hp_rating, hp_summary, hp_condition, hp_url, osm_id, nps_id, trailblaze_score, wildlife_alert, wildlife_alert_species`. Trails may also carry a `sentiment_summary` written by the sentiment script.
 
@@ -442,8 +465,12 @@ Trail fields returned by the API (`backend/app/models/trail.py`): `cotrex_fid, f
 | OpenRouteService | drive-time isochrones | `routes/isochrone.py` | `ORS_API_KEY` (optional) |
 | Nominatim (OpenStreetMap) | geocoding for the drive-time filter | `geocodeAddress()` in `src/lib/api.ts` (browser) | none |
 | COTREX ArcGIS | trail ingestion, route geometry, trailheads, centroids | `data_engineering/connectors/cotrex_api.py`, `routes/geometry.py`, `backend/scripts/cache_trail_centroids.py` | none |
-| Open-Meteo elevation | elevation profiles (one request per trail, cached) | `services/geometry_cache.py` | none |
-| Unsplash | trail photos (cache script only) | `backend/scripts/cache_trail_photos.py` | `UNSPLASH_ACCESS_KEY` |
+| Open-Meteo elevation | the old on-demand 10-point profile (one request per trail, cached) for trails without a precomputed profile | `services/geometry_cache.py` | none |
+| OpenTopoData `ned10m` | elevation gain and profiles (batch only, 100 points per call, 950 calls a day) | `data_engineering/quality/elevation_step.py` | none |
+| Wikimedia Commons | trail photos near the route (batch only) | `data_engineering/quality/photos_step.py` | none |
+| Mapillary | street-level photos within 50 m of the route (batch only; links expire after about 3 weeks) | `data_engineering/quality/photos_step.py` | `MAPILLARY_TOKEN` |
+| NPS API (photos) | photos for NPS trails (batch only) | `data_engineering/quality/photos_step.py` | `NPS_API_KEY` |
+| Unsplash | legacy trail photos (cache script only) | `backend/scripts/cache_trail_photos.py` | `UNSPLASH_ACCESS_KEY` |
 | Tile servers | OpenStreetMap (Map), OpenTopoMap (Topo, default), Esri World Imagery (Satellite), Waymarked Trails (Routes overlay) | `TrailMap.tsx`, `features/map/layers.ts` | none |
 
 Base URLs in the code: `https://api.open-meteo.com/v1/forecast`, `https://archive-api.open-meteo.com/v1/archive`, `https://api.inaturalist.org/v1/observations`, `https://developer.nps.gov/api/v1/alerts`, `https://api.sunrise-sunset.org/json`, `https://api.heigit.org/openrouteservice/v2/isochrones/driving-car`, `https://nominatim.openstreetmap.org/search`, `https://api.open-meteo.com/v1/elevation`, `https://api.openai.com/v1/chat/completions` (narrator and itineraries), `https://api.unsplash.com`, and the COTREX FeatureServer `https://services3.arcgis.com/0jWpHMuhmHsukKE3/arcgis/rest/services/CPW_Trails_08222024/FeatureServer`. Earlier docs also listed Lorem Picsum and Wikimedia Commons as photo sources; neither appears in the code.
@@ -467,7 +494,7 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 | Uvicorn | ASGI server. The Docker image runs a single process (no `--workers`). |
 | Motor | Async MongoDB driver (see below). |
 | MongoDB Atlas | Trails, locations, geometry, photos, reviews, conditions, sessions, chat history, itineraries, client errors, feedback, users, AI quota, usage and feedback, access requests, trail views. |
-| FAISS | In-process similarity search over 5,714 vectors of 1,536 dimensions. |
+| FAISS | In-process similarity search over 5,630 vectors of 1,536 dimensions. |
 | LangGraph | The router → vector → weather → synthesizer state machine over a typed shared state. |
 | OpenAI | GPT-4o-mini for routing, answers, trail previews and itineraries; `text-embedding-3-small` for the index and queries. |
 | Open-Meteo | Temperature, wind, UV, snowfall and forecasts for any coordinate, with no API key. |
@@ -477,13 +504,13 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 | Docker | Packages the backend and the FAISS index into one image. |
 | Vercel | Hosts the Next.js app. Earlier docs mention a global CDN and automatic HTTPS; those are Vercel platform features, not settings in this repository. |
 
-**Why RAG instead of sending all trail data to the model?** Sending all 5,714 trails would far exceed a single prompt and cost much more per request. Retrieval sends only the 3 most relevant trails, and the synthesizer is told to use only those, which limits invented trails.
+**Why RAG instead of sending all trail data to the model?** Sending all 5,630 indexed trails would far exceed a single prompt and cost much more per request. Retrieval sends only the 3 most relevant trails, and the synthesizer is told to use only those, which limits invented trails.
 
 **Why LangGraph instead of one function with if/else routing?** History, retrieved documents, weather, filters, language and the answer all flow between steps. LangGraph makes each agent a function over a typed shared state, with routing as graph edges; adding an agent means one node and one edge.
 
 **Why MongoDB instead of PostgreSQL?** Trails from different sources have different fields (COTREX has geometry IDs, NPS has park codes, others have neither). Documents hold exactly the fields each trail has. The nearby-trails query uses a latitude/longitude bounding box on `trail_locations` plus a haversine check, not a geospatial index.
 
-**Why FAISS instead of a hosted vector database?** 5,714 vectors at 1,536 dimensions fit in memory (`ai/index/index.faiss` is 34 MB on disk), run in-process with no network hop, and cost nothing. Query latency has not been measured (an earlier doc said under 10 ms; TODO: verify).
+**Why FAISS instead of a hosted vector database?** 5,630 vectors at 1,536 dimensions fit in memory (`ai/index/index.faiss` is 35 MB on disk), run in-process with no network hop, and cost nothing. Query latency has not been measured (an earlier doc said under 10 ms; TODO: verify).
 
 **Why a pre-built index loaded from disk?** Re-embedding every trail at startup would be slow and cost API calls. The index is built offline with `python -m ai.rag.rebuild_index` and loaded by `initialize_ai()`. (An earlier doc estimated a 60+ second cold start otherwise; TODO: verify.)
 
@@ -505,7 +532,7 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 
 ## How it differs from AllTrails
 
-- **Natural-language search.** AllTrails uses keyword filters. TrailBlaze answers plain-English questions from 5,714 indexed trails and adds weather context.
+- **Natural-language search.** AllTrails uses keyword filters. TrailBlaze answers plain-English questions from 5,630 indexed trails and adds weather context.
 - **Wildlife.** AllTrails mentions wildlife inside reviews. TrailBlaze shows recent research-grade iNaturalist observations near the trail, with photos and dates, and flags bear, mountain lion and moose sightings on map pins.
 - **Government data.** COTREX for trail geometry and the NPS API for park alerts.
 - **TrailBlaze Score.** Quality-oriented scoring instead of a popularity-weighted star average.
@@ -515,11 +542,12 @@ Rate limits and prices noted in earlier docs, **TODO: verify** (none are enforce
 
 ## Known limitations
 
-- The FAISS index has coordinates for 5,144 of 5,714 documents (570 empty: the name's centroid belongs to another source), but retrieval does not use them. The weather agent reads the first retrieved document's `lat`/`lng`, or falls back to a place name in the question or a central-Colorado default. "Trails near Leadville" still returns USFS trails 48-126 mi away (no Leadville alias).
+- Every document in the FAISS index (5,630) has coordinates, and the index leaves out the 84 trails without a believable Colorado location. Place-aware retrieval uses them; the rest of retrieval does not. The weather agent reads the first retrieved document's `lat`/`lng`, or falls back to a place name in the question or a central-Colorado default. "Trails near Leadville" still returns USFS trails 48-126 mi away (no Leadville alias).
 - Seeded reviews are synthetic (`review_generator.py`, `seed_reviews.py`) and hidden by default (`SHOW_SAMPLE_REVIEWS`); condition reports can also be seeded (`seed_conditions.py`).
 - Route geometry is stored per trail (`trail_geometry`); a trail with no stored route is fetched once from its own source, and NPS or OSM trails without a stored route have no route. The Route tab says so.
-- The distance in the Overview tab comes from the trail record and the Route tab sums the stored route, so the two can differ: for 341 of 5,351 trails with both values (272 of 1,180 COTREX trails) the route is more than 1.5 times or under two thirds of the recorded length (counted on the local database on 2026-12-23). Likely root cause: a COTREX record is one segment while the stored route is every segment with that name (TODO: verify); the data fix is Stage 4.5. Until then the UI labels the two honestly ("Listed length" on the Overview, "Mapped route" on the Route tab, each with an estimated time computed from its own distance) and the Route tab adds a note when they differ by more than 25%.
-- 11 OSM trails have no position and no region, so `/api/trails/featured` omits them (5,703 of 5,714).
+- The listed and the mapped length can differ (COTREX geometry is matched by name, so a route can hold every segment with that name). Stage 4.5a computes the mapped length from the cleaned route, splits routes that merge same-named trails more than 1 mi apart, and shows the mapped length as "Length" when it differs from the listed one by more than 25% (741 trails locally). 136 trails whose geometry is far shorter than the real trail hide length, gain and time instead. One route (`usfs:920`) has an ambiguous same-name cluster and is flagged `merged_same_name`. The mapped lengths have not been checked on the ground (TODO: verify).
+- 84 trails (82 OSM, 2 USFS) have no believable Colorado location (73 outside Colorado, 11 with no coordinates) and are left out of `/api/trails/featured` (5,630 of 5,714 are returned) and the index; they open only by id.
+- Until the elevation and photo batches finish (they run over several days), some trails still show the listed elevation gain or none, and most trails have no photo (117 of 2,587 searched so far). Mapillary photo links expire after about 3 weeks.
 - The production backend (revision 00004) predates this stage: until the post-merge deploy, production still has the canned chat fallback, no `/api/feedback` and no `/api/client-errors`, and `/featured` still omits unrated trails.
 - The Hiking Project fields (`hp_*`) are mostly empty; earlier docs say the Hiking Project API shut down in December 2020 (TODO: verify).
 

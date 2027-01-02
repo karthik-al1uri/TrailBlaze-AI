@@ -59,9 +59,11 @@ There is exactly one env file: `.env` in the repository root. There is no templa
 | `MONGO_DB_NAME` | no (default `trailblaze`) | `backend/app/config.py`, `backend/scripts/*`, `ai/rag/rebuild_index.py` |
 | `OPENAI_CHAT_MODEL` | no (default `gpt-4o-mini`) | `ai/langgraph/agents.py`, `routes/narrate.py`, `routes/itineraries.py` |
 | `OPENAI_EMBEDDING_MODEL` | no (default `text-embedding-3-small`; must match the model used to build `ai/index/`) | `backend/app/services/ai_service.py`, `ai/rag/rebuild_index.py`, `ai/vector_store/faiss_store.py` |
-| `NPS_API_KEY` | no (without it the park alerts endpoint returns an error message) | `backend/app/routes/nps.py` |
+| `NPS_API_KEY` | no (without it the park alerts endpoint returns an error message, and the photo batch skips NPS photos) | `backend/app/routes/nps.py`, `data_engineering/quality/photos_step.py` |
+| `MAPILLARY_TOKEN` | no (read-only token; without it the photo batch skips Mapillary images) | `data_engineering/quality/photos_step.py` only |
 | `ORS_API_KEY` | no (without it a circle approximation is used for drive time) | `backend/app/routes/isochrone.py` |
-| `UNSPLASH_ACCESS_KEY` | no | `backend/scripts/cache_trail_photos.py` only |
+| `UNSPLASH_ACCESS_KEY` | no (legacy photo cache; the Stage 4.5a photo batch does not use it) | `backend/scripts/cache_trail_photos.py` only |
+| `EXPECTED_INDEX_VECTORS` | no (whole number; the vector count the deep health check expects, default: the index's own document count; set it in production, see [deployment.md](deployment.md#health-states)) | `backend/app/routes/health.py` (`/api/health/deep`) |
 | `CORS_ORIGINS` | no (default `http://localhost:3000`, comma-separated) | `backend/app/config.py` |
 | `DEBUG` | no (default `false`) | `backend/app/config.py` |
 | `NEXT_PUBLIC_API_BASE_URL` | no (default `http://localhost:8000`) | `frontend/nextjs-app/next.config.ts` (`/api/*` rewrite) |
@@ -97,10 +99,10 @@ cd ../..
 
 ## 5. FAISS index
 
-The index is committed in `ai/index/` (`index.faiss`, 34 MB, and `index.pkl`, 2 MB), so a fresh clone can run chat without rebuilding. Check it:
+The index is committed in `ai/index/` (`index.faiss`, 35 MB, and `index.pkl`, 2.4 MB), so a fresh clone can run chat without rebuilding. Check it:
 
 ```bash
-python -c "import faiss; print(faiss.read_index('ai/index/index.faiss').ntotal)"   # 5714
+python -c "import faiss; print(faiss.read_index('ai/index/index.faiss').ntotal)"   # 5630
 ```
 
 To rebuild it from the `trails` collection (needs `MONGO_URI` and `OPENAI_API_KEY`; makes embedding API calls for every trail):
@@ -112,17 +114,27 @@ python -m ai.rag.rebuild_index --source NPS    # embed one source and merge into
 
 It prints, among other lines: `Loading trails from MongoDB...`, `Generating embeddings in batches of 100...`, `Saving index to ai/index/...`, a per-source breakdown, and `FAISS rebuild complete. AI chat now covers all N trails.`
 
+The rebuild applies the data-quality corrections from `trail_metrics` (managers, regions, mapped lengths, computed elevation gain) and leaves out trails without a believable Colorado location, so run the data-quality batch first (below); `--dry-run` shows what would change without embedding calls. The committed index has 5,630 vectors (the 5,714 trails minus 84 excluded), built on 2027-01-01. After a rebuild, set `EXPECTED_INDEX_VECTORS` in production to the new vector count.
+
 ## 6. Optional data scripts
 
 These write to MongoDB. Details are in [data-pipeline.md](data-pipeline.md).
 
 ```bash
 python -m backend.scripts.cache_trail_centroids         # trail_centroids from COTREX (map pins, nearby)
-python -m backend.scripts.cache_trail_photos --dry-run  # preview; drop --dry-run to cache Unsplash photos
+python -m backend.scripts.cache_trail_photos --dry-run  # legacy: preview; drop --dry-run to cache Unsplash photos
 python -m backend.scripts.cache_wildlife_alerts         # bear/lion/moose alerts on map pins (--max-trails N)
 python -m backend.scripts.seed_reviews                  # sample reviews
 python -m backend.scripts.seed_conditions               # sample condition reports
 ```
+
+The Stage 4.5a data-quality batch (cleaned routes, mapped lengths, computed elevation gain, bad-data flags, photos) is one command. It needs network access to OpenTopoData, Wikimedia, Mapillary (`MAPILLARY_TOKEN`) and NPS (`NPS_API_KEY`), writes only new collections, and can be stopped and re-run:
+
+```bash
+python -m data_engineering.quality.run --steps geometry,lengths,bad_data,elevation,photos   # any subset
+```
+
+The elevation step stops at its daily budget (950 OpenTopoData calls), so the full run takes several days. Mapillary photo links expire after about 3 weeks: re-run `--steps photos` before then. Details are in [data-pipeline.md](data-pipeline.md#data-quality-batch-stage-45a).
 
 An earlier doc said the photo cache takes about 2 minutes (TODO: verify).
 
@@ -161,7 +173,7 @@ Open http://localhost:3000. API docs (Swagger) are at http://localhost:8000/docs
 
 | Check | Command | Expected |
 |---|---|---|
-| Backend health | `curl http://localhost:8000/health` | HTTP 200 and `{"status":"healthy","app":"TrailBlaze AI","version":"0.1.0","mongo":"ok","index":{"loaded":true,"vectors":5714,"state":"ready"},"graph":true}`. `"status":"starting"` (still 200) while the AI stack loads; HTTP 503 `"degraded"` when MongoDB is down or the AI failed to start. |
+| Backend health | `curl http://localhost:8000/health` | HTTP 200 and `{"status":"healthy","app":"TrailBlaze AI","version":"0.1.0","mongo":"ok","index":{"loaded":true,"vectors":5630,"state":"ready"},"graph":true}`. `"status":"starting"` (still 200) while the AI stack loads; HTTP 503 `"degraded"` when MongoDB is down or the AI failed to start. |
 | Frontend | open http://localhost:3000 | the Explore home (search box, quick chips, region cards, Featured trails) beside the Colorado map |
 | Trail search | `curl "http://localhost:8000/api/trails/search/Bear?page_size=3"` | JSON with trails |
 | Chat | open Ask AI and ask a question | an answer with trail chips; if the AI is down you get "The assistant is unavailable right now" with Retry (HTTP 503), never a made-up answer |
@@ -234,7 +246,7 @@ npm run shots        # screenshots; set SHOTS_DIR=<folder> (skipped without it)
 | Chat says "The assistant is unavailable right now" | the backend answered 503 `assistant_unavailable`: AI initialization failed, has not finished loading, or the pipeline raised an error. Check `curl localhost:8000/health` (`index`, `graph`), `OPENAI_API_KEY`, that `ai/index/` exists, and the backend log. |
 | The map and list say "Can't reach TrailBlaze" | the frontend cannot reach the backend: start it (`bash scripts/start.sh`) and press Retry. |
 | Chat finds nothing useful | rebuild the index: `python -m ai.rag.rebuild_index` |
-| The Photos section of a trail is empty | the photo cache is empty: run `python -m backend.scripts.cache_trail_photos` (needs `UNSPLASH_ACCESS_KEY`). Trail cards and the Overview show a route thumbnail drawn from the stored route, not a photo. |
+| The Photos section of a trail is empty | most trails have no photo: only trails with a reusable photo near the route get one (117 of the 2,587 trails searched so far, TODO: verify after the batch finishes). To fill the cache run `python -m data_engineering.quality.run --steps photos` (needs network; `MAPILLARY_TOKEN` and `NPS_API_KEY` for those sources). Mapillary photos vanish about 3 weeks after the batch ran, so re-run it. The Overview always shows a satellite map of the route instead. |
 | Drive-time filter says "Using distance approximation" | set `ORS_API_KEY` |
 | NPS alerts missing | set `NPS_API_KEY` |
 | Port conflict | `bash scripts/stop.sh`, then `bash scripts/start.sh` |
