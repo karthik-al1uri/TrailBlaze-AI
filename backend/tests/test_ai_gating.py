@@ -153,11 +153,14 @@ async def test_narrate_open_logs_usage_and_view(client, monkeypatch):
                 "create": staticmethod(lambda **k: _async(_Completion()))})()})()
 
     monkeypatch.setattr(openai, "AsyncOpenAI", _Client)
+    await get_db().narrate_cache.delete_many({})  # summaries are cached per trail for 3 hours
     payload = {"trail_name": "Mesa Trail", "trail_id": "cotrex:28996873"}
     r = await client.post("/api/trails/narrate", json=payload)  # signed out
     assert r.status_code == 200 and r.json()["narrative"] == "A fine day."
+    assert r.json()["cached"] is False
+    await get_db().narrate_cache.delete_many({})  # second visitor gets a fresh call here
     r = await client.post("/api/trails/narrate", json=payload, headers=login("alice", ai=False))
-    assert r.status_code == 200
+    assert r.status_code == 200 and r.json()["cached"] is False
     rows = await get_db().ai_usage.find({"route": "narrate"}).sort("created_at", 1).to_list(5)
     assert [x["uid"] for x in rows] == [None, "alice"]
     assert rows[0]["input_tokens"] == 200 and rows[0]["estimated"] is False

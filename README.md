@@ -10,7 +10,7 @@ A search-first trail guide for Colorado: find a hike in plain words, see it on a
 
 - **Search-first Explore.** One search box understands plain words such as "easy dog-friendly near Boulder", forgives typos in trail names, finds places, and suggests trails nearby.
 - **Map.** Pins are colored by difficulty, and trail routes are drawn on the map, with Map, Topo and Satellite base layers.
-- **Trail details.** An overview, the route with an elevation profile and a GPX download, conditions and weather, and reviews.
+- **Trail details.** An overview with a satellite map of the route, a score ring, a short Trail summary and photos taken near the trail (with credit and licence); the route with an elevation profile you can scrub along and a GPX download; conditions and weather; and reviews.
 - **Ask AI (invite-only).** Questions are answered from the trail data, with the trails used shown alongside the answer.
 - **Reliability reviews.** Hikers rate a trail and answer "Was the trail info accurate?" so listings improve over time.
 - **Google sign-in.** Browsing and search are open to everyone; reviews, condition reports and AI access need an account.
@@ -19,9 +19,9 @@ A search-first trail guide for Colorado: find a hike in plain words, see it on a
 
 ## How it works
 
-- **Data pipeline.** Loaders for COTREX, the US Forest Service, OpenStreetMap and the National Park Service normalize and deduplicate trails, assign stable trail IDs, and load MongoDB, including route geometry.
-- **Search index.** Each trail is embedded with OpenAI `text-embedding-3-small` and stored in a FAISS index for similarity search.
-- **Question pipeline.** A LangGraph graph routes each question, retrieves trails near the place mentioned, adds weather when it matters, and writes an answer with `gpt-4o-mini`.
+- **Data pipeline.** Loaders for COTREX, the US Forest Service, OpenStreetMap and the National Park Service normalize and deduplicate trails, assign stable trail IDs, and load MongoDB, including route geometry. A data-quality batch cleans the routes, computes mapped lengths and elevation gain, flags doubtful data and caches photos in separate collections.
+- **Search index.** Each trail is embedded with OpenAI `text-embedding-3-small` and stored in a FAISS index for similarity search (5,630 trails; the 84 without a believable Colorado location are left out).
+- **Question pipeline.** A LangGraph graph routes each question, retrieves trails near the place mentioned, adds weather when it matters, and writes an answer with the configured chat model (`gpt-6-luna` by default, streamed as it is written).
 - **API.** A FastAPI backend verifies Google sign-in tokens, applies access levels, per-user quotas and rate limits, and serves live data such as weather and park alerts.
 - **App.** A Next.js frontend with a Leaflet map talks to the API.
 
@@ -33,7 +33,7 @@ The full design, with diagrams and an API reference, is in [docs/architecture.md
 |---|---|
 | Frontend | Next.js 15, React 19, TypeScript, Tailwind CSS 4, Leaflet |
 | Backend | Python 3.11, FastAPI, Motor (async MongoDB) |
-| AI | LangGraph, FAISS, OpenAI `text-embedding-3-small` and `gpt-4o-mini` |
+| AI | LangGraph, FAISS, OpenAI `text-embedding-3-small`; chat model `gpt-6-luna` by default (`CHAT_PROVIDER` / `CHAT_MODEL`, see [setup](docs/setup.md)) |
 | Database | MongoDB |
 | Authentication | Firebase Authentication (Google sign-in) |
 | Testing | pytest, Playwright, axe-core |
@@ -47,7 +47,7 @@ The full design, with diagrams and an API reference, is in [docs/architecture.md
 | [OpenStreetMap](https://www.openstreetmap.org/copyright) | Trails and routes | © OpenStreetMap contributors, ODbL |
 | [National Park Service](https://www.nps.gov/subjects/developer/) | Park trails and alerts | US public domain |
 
-Weather and elevation come from Open-Meteo. The full list of services, map tile credits and licenses is in [docs/architecture.md](docs/architecture.md#external-services).
+Weather comes from Open-Meteo, elevation gain from OpenTopoData (USGS 10 m data), and photos from Wikimedia Commons, Mapillary and the National Park Service, each shown with its credit and licence. The full list of services, map tile credits and licenses is in [docs/architecture.md](docs/architecture.md#external-services).
 
 ## Getting started
 

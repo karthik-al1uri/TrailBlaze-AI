@@ -313,6 +313,18 @@ export interface MapTrail {
   trailblaze_score?: number;
   wildlife_alert?: boolean;
   wildlife_alert_species?: string[];
+  /** Stage 4.5a quality fields. Every one is optional: /featured leaves out values equal to length_miles or the default source. */
+  length_source?: "mapped" | "listed" | null;
+  listed_length_miles?: number | null;
+  mapped_length_miles?: number | null;
+  elevation_gain_source?: "computed" | "listed" | null;
+  /** Naismith estimate in minutes. null = unknown or hidden; undefined = the server does not send it. */
+  est_time_min?: number | null;
+  low_confidence?: boolean;
+  low_confidence_reasons?: string[];
+  /** Fields the API nulled because they cannot be trusted: "length", "elevation", "time", "manager". */
+  hidden_fields?: string[];
+  exclude_from_map?: boolean;
 }
 
 export interface MapTrailsResponse {
@@ -350,6 +362,9 @@ export async function fetchTrailById(trailId: string): Promise<ApiResult<MapTrai
 export interface ElevationPoint {
   distance_mi: number;
   elev_ft: number;
+  /** Sampled position; missing on the old on-demand profile. */
+  lat?: number;
+  lng?: number;
 }
 
 export interface TrailGeometry {
@@ -362,6 +377,12 @@ export interface TrailGeometry {
   /** Flattened coordinates [lng, lat][] (legacy; prefer paths). */
   coordinates: [number, number][];
   elevation_profile?: ElevationPoint[];
+  /** The real ends of the stitched route. */
+  start?: { lat: number; lng: number } | null;
+  end?: { lat: number; lng: number } | null;
+  length_mi?: number | null;
+  low_confidence?: boolean;
+  hidden_fields?: string[];
 }
 
 /** Non-empty [lng, lat][] paths for a geometry: `paths` when present, else flattened `coordinates`. */
@@ -415,13 +436,20 @@ export interface TrailPhoto {
   url: string;
   thumb_url: string;
   description: string;
-  /** Not sent by the API yet; shown when it is. */
   credit?: string;
   license?: string;
+  license_url?: string | null;
+  source?: "wikimedia" | "mapillary" | "nps" | string;
+  source_page_url?: string | null;
+  width?: number;
+  height?: number;
+  distance_m?: number;
 }
 
 export interface PhotoResponse {
   trail_name: string;
+  /** "Photo near this trail" */
+  label?: string;
   photos: TrailPhoto[];
 }
 
@@ -803,14 +831,21 @@ export async function fetchNPSAlerts(
   );
 }
 
+export interface NarrativeResponse {
+  narrative: string;
+  /** ISO UTC time the text was generated (shared 3 hour cache). */
+  cached_at?: string;
+  cached?: boolean;
+}
+
 /** A 429 keeps the server's friendly text in `message`. */
 export async function fetchNarrative(
   trailName: string,
   weatherSummary: string = "",
   season: string = "",
   trailId?: string
-): Promise<ApiResult<{ narrative: string }>> {
-  return apiFetch<{ narrative: string }>(`${BASE}/api/trails/narrate`, {
+): Promise<ApiResult<NarrativeResponse>> {
+  return apiFetch<NarrativeResponse>(`${BASE}/api/trails/narrate`, {
     method: "POST",
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({
@@ -859,6 +894,8 @@ export interface GpxStats {
 export interface GpxElevationPoint {
   distance_mi: number;
   elev_ft: number;
+  lat?: number;
+  lng?: number;
 }
 
 export interface GpxDataResponse {

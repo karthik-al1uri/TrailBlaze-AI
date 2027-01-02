@@ -6,16 +6,13 @@ import {
   fetchWeather,
   trailRef,
   type MapTrail,
+  type NarrativeResponse,
   type PhotoResponse,
   type WeatherResponse,
 } from "@/lib/api";
 import { apiError, type ApiResult } from "@/lib/apiFetch";
 import { isPlaceholderNarrative } from "./format";
 import { sessionFetch, useSessionApi } from "./sessionCache";
-
-const MONTHS = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
-/** Narrate waits this long for the weather result so the summary can mention it; then it goes without. */
-const WEATHER_WAIT_MS = 2000;
 
 const hasPosition = (t: MapTrail) => Number.isFinite(t.lat) && Number.isFinite(t.lng);
 
@@ -39,23 +36,15 @@ export function usePhotos(trail: MapTrail, enabled: boolean) {
 }
 
 /**
- * Opening call: the AI summary. One call per trail per session: the session cache shares the
+ * Opening call: the trail summary. One call per trail per session: the session cache shares the
  * in-flight request, so strict-mode double effects, re-renders and tab switches never repeat it.
- * Placeholder text from the server counts as unavailable, never as a summary.
+ * The server builds the summary from its own facts (and live weather) and caches it per trail for all
+ * users, so the client sends only the trail id. Placeholder text counts as unavailable, never as a summary.
  */
 export function useNarrative(trail: MapTrail, enabled: boolean) {
   const ref = trailRef(trail);
-  return useSessionApi<{ narrative: string }>(enabled ? `narrate:${ref}` : null, async () => {
-    let summary = "";
-    if (hasPosition(trail)) {
-      const w = await Promise.race([
-        loadWeather(trail),
-        new Promise<null>((resolve) => setTimeout(() => resolve(null), WEATHER_WAIT_MS)),
-      ]);
-      const cur = w && w.status !== "error" ? w.data?.current : undefined;
-      if (cur) summary = `${Math.round(cur.temp_f)}°F, ${cur.weather_desc}, wind ${Math.round(cur.wind_mph)}mph`;
-    }
-    const res = await fetchNarrative(trail.name, summary, MONTHS[new Date().getMonth()], trail.trail_id);
+  return useSessionApi<NarrativeResponse>(enabled ? `narrate:${ref}` : null, async () => {
+    const res = await fetchNarrative(trail.name, "", "", trail.trail_id);
     if (res.status === "error") return res;
     const text = (res.data?.narrative ?? "").trim();
     if (!text || isPlaceholderNarrative(text)) return apiError("unavailable", "");

@@ -162,7 +162,7 @@ def rag_pipeline():
         ("Router", ["picks trail, weather,", "park or both"]),
         ("Retrieval", ["FAISS, place-aware,", "25 mile radius"]),
         ("Weather agent", ["live forecast", "for the area"]),
-        ("Answer synthesis", ["gpt-4o-mini writes", "the grounded answer"]),
+        ("Answer synthesis", ["the chat model writes", "the grounded answer"]),
         ("Quality checks", ["run after the graph", "in the chat route"]),
     ]
     for x, (t, s) in zip(cx, names):

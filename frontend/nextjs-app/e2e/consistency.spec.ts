@@ -13,33 +13,24 @@ test.beforeEach(async ({ page }) => {
 const miles = (text: string | null) => Number((text ?? "").match(/([\d.]+)\s*mi/)?.[1]);
 
 test.describe("distance labels @ci", () => {
-  test("Overview says Listed length, Route says Mapped route, and the note appears iff they differ by more than 25%", async ({ page }) => {
+  test("Overview says Length (never Listed length), Route says Mapped route, and they agree", async ({ page }) => {
     await openTrail(page);
     const overview = page.getByTestId("detail-panel-overview");
-    await expect(overview.getByText("Listed length", { exact: true })).toBeVisible();
+    await expect(overview.getByText("Length", { exact: true })).toBeVisible();
+    await expect(overview.getByText("Listed length")).toHaveCount(0);
+    await expect(overview.getByText("from listed length")).toHaveCount(0);
     await expect(overview.getByText("Distance", { exact: true })).toHaveCount(0);
-    const listed = miles(await overview.locator("dt", { hasText: "Listed length" }).locator("xpath=following-sibling::dd[1]").textContent());
-    await expect(overview.getByText("from listed length")).toBeVisible();
+    const length = miles(await overview.locator("dt", { hasText: /^Length$/ }).locator("xpath=following-sibling::dd[1]").textContent());
 
     await detailTab(page, "route").click();
     const route = page.getByTestId("detail-panel-route");
     await expect(route.getByText("Mapped route", { exact: true })).toBeVisible({ timeout: 20_000 });
     await expect(route.getByText("Distance", { exact: true })).toHaveCount(0);
     await expect(route.getByText("from mapped route")).toBeVisible();
+    await expect(route.getByTestId("length-note")).toHaveCount(0);
     const mapped = miles(await route.locator("dt", { hasText: "Mapped route" }).locator("xpath=following-sibling::dd[1]").textContent());
-    expect(listed).toBeGreaterThan(0);
+    expect(length).toBeGreaterThan(0);
     expect(mapped).toBeGreaterThan(0);
-
-    const note = route.getByTestId("length-note");
-    // Compared on the rounded values shown; the app compares the unrounded ones (a borderline case could differ by 0.05 mi).
-    const differs = Math.abs(mapped - listed) / listed > 0.25;
-    if (differs) {
-      await expect(note).toHaveText(
-        `The mapped route (${mapped.toFixed(1)} mi) differs from the listed length (${listed.toFixed(1)} mi). It may combine nearby sections with the same name.`,
-      );
-    } else if (Math.abs(Math.abs(mapped - listed) / listed - 0.25) > 0.05) {
-      await expect(note).toHaveCount(0);
-    }
   });
 });
 

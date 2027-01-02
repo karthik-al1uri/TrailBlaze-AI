@@ -147,7 +147,12 @@ test.describe("explore search", () => {
     await expect(card).toBeVisible();
     await expect(page.getByTestId("pin-card-title")).toHaveText("Mesa Trail");
     await expect(card.getByTestId("difficulty-badge")).toHaveText("Easy");
-    await expect(card).toContainText("0.7 mi");
+    // The card shows the trail's own length, as the API sends it (the mapped length can differ from the listed one on
+    // the full database; the CI seed has 0.7 mi), formatted like the app does: one decimal.
+    const ref = await card.getAttribute("data-ref");
+    const own = (await realTrails(page)).find((t) => t.trail_id === ref);
+    expect(typeof own?.length_miles, "Mesa Trail has a length in /api/trails/featured").toBe("number");
+    await expect(card).toContainText(`${own!.length_miles!.toFixed(1)} mi`);
     await expect(card.getByTestId("score-ring")).toBeVisible();
     // The little route picture is on the desktop card only: on a phone the card is compact so the real route stays readable above the sheet.
     if (testInfo.project.name !== "mobile") {

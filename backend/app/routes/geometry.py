@@ -39,6 +39,13 @@ MAX_NAMES = 5
 class ElevationPoint(BaseModel):
     distance_mi: float
     elev_ft: float
+    lat: Optional[float] = None  # present on batch profiles (the elevation scrub dot)
+    lng: Optional[float] = None
+
+
+class LatLng(BaseModel):
+    lat: float
+    lng: float
 
 
 class TrailGeometry(BaseModel):
@@ -48,6 +55,16 @@ class TrailGeometry(BaseModel):
     paths: List[List[List[float]]]  # one [[lng, lat], ...] per segment
     coordinates: List[List[float]]  # all paths flattened, for old clients
     elevation_profile: List[ElevationPoint] = []
+    # Stage 4.5a (contract section 2); all optional, absent without batch data
+    start: Optional[LatLng] = None
+    end: Optional[LatLng] = None
+    length_mi: Optional[float] = None
+    fragments_dropped: int = 0
+    low_confidence: bool = False
+    low_confidence_reasons: List[str] = []
+    hidden_fields: List[str] = []
+    exclude_from_map: bool = False
+    elevation_gain_ft: Optional[float] = None
 
 
 class TrailheadPoint(BaseModel):
@@ -145,6 +162,8 @@ async def get_gpx_data(
         "stats": {
             "distance_mi": round(total_length_mi(paths), 2),
             **elevation_stats(profile),
+            **({"elevation_gain_ft": geom["elevation_gain_ft"]}
+               if geom.get("elevation_gain_ft") is not None else {}),
             "waypoint_count": sum(len(p) for p in paths),
         },
         "elevation_profile": profile,
@@ -238,6 +257,11 @@ async def get_previews(ids: Optional[str] = Query(None, description="Comma-separ
         {"_id": 0, "trail_id": 1, "paths": 1},
     ).to_list(length=len(refs))
     by_id = {d["trail_id"]: d for d in docs}
+    cleaned = await get_db().trail_routes.find(  # stitched routes from the quality batch, when present
+        {"trail_id": {"$in": refs}}, {"_id": 0, "trail_id": 1, "paths": 1}).to_list(length=len(refs))
+    for c in cleaned:
+        if c["trail_id"] in by_id and c.get("paths"):
+            by_id[c["trail_id"]]["paths"] = c["paths"]
     previews = []
     for ref in refs:  # keep the order asked for
         doc = by_id.get(ref)

@@ -118,8 +118,11 @@ async def test_featured_payload_is_trimmed(api, db):
     await db.trails.insert_one(_trail(
         "osm:rich", "osm", name="Rich Trail", length_miles=3.14159, trailblaze_score=77.777,
         hiking=True, hp_rating=4.5, hp_condition="Dry", hp_summary=None, dogs=None,
-        wildlife_alert=False, wildlife_alert_species=[],
-        reviews=[{"rating": 4}, {"rating": 5}, {"rating": 4}]))
+        wildlife_alert=False, wildlife_alert_species=[]))
+    # Stage 4.5a: stats come from reviews that count (real users), not embedded reviews.
+    await db.reviews.insert_many([
+        {"trail_id": "osm:rich", "uid": f"u{i}", "rating": r, "text": "x", "hidden": False}
+        for i, r in enumerate([4, 5, 4])])
     await db.trail_locations.insert_one(
         {"trail_id": "osm:rich", "source": "osm", "name": "Rich Trail", "lat": 39.123456789, "lng": -105.987654321})
     body = (await api.get("/api/trails/featured")).json()
@@ -132,6 +135,9 @@ async def test_featured_payload_is_trimmed(api, db):
     allowed = {"trail_id", "name", "difficulty", "length_miles", "elevation_gain_ft", "manager", "region",
                "source", "location", "nearby_city", "lat", "lng", "dogs", "surface", "avg_rating",
                "review_count", "hp_summary", "trailblaze_score", "wildlife_alert", "wildlife_alert_species"}
+    # Stage 4.5a data-quality fields are part of the contract (sent only when set)
+    allowed |= {"length_source", "listed_length_miles", "mapped_length_miles", "elevation_gain_source",
+                "est_time_min", "low_confidence", "low_confidence_reasons", "hidden_fields"}
     for t in body["trails"]:
         assert set(t) <= allowed
         assert None not in t.values()

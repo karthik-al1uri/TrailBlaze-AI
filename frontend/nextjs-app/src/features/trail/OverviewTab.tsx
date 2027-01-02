@@ -14,12 +14,16 @@ import {
 } from "@/lib/api";
 import { COPY } from "@/lib/copy";
 import { useAppStore } from "@/store/app";
-import { estimateHikingTime, formatDay } from "./format";
+import { timeAgo } from "@/lib/time";
+import { formatDay } from "./format";
 import RouteThumbnail from "./RouteThumbnail";
 import { displayManager } from "@/lib/manager";
 import { Section } from "./Section";
 import { useSessionApi } from "./sessionCache";
-import { useNarrative, usePhotos, useWeather } from "./useOverviewData";
+import { useNarrative, useWeather } from "./useOverviewData";
+import { countedRating, displayGainFt, displayLengthMi, displayTime } from "./quality";
+import ScoreRing from "./ScoreRing";
+import TrailPhotos from "./TrailPhotos";
 
 function Stat({ icon: Icon, label, value, cap, hint }: { icon: LucideIcon; label: string; value: string; cap?: boolean; hint?: string }) {
   return (
@@ -34,70 +38,27 @@ function Stat({ icon: Icon, label, value, cap, hint }: { icon: LucideIcon; label
   );
 }
 
-/** "Photo: Unsplash" from the image host, when the API gives no credit. */
-function sourceHost(url: string): string | null {
-  try {
-    const host = new URL(url).hostname.replace(/^(www|images|source|cdn)\./, "");
-    return /unsplash/i.test(host) ? "Unsplash" : host;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Photos are secondary: fetched only after "Show similar and nearby trails" is clicked. A photo whose image
- * fails to load is dropped (never a broken image), and with none left the section disappears.
- * Every shown photo carries a credit; the licence is shown when the API sends one.
- * TODO: verify: the photos API has no credit or licence field yet, so the credit falls back to the
- * image host and the licence is missing. Stage 4.5 builds the real photo pipeline.
- */
-function PhotosSection({ trail, inView }: { trail: MapTrail; inView: boolean }) {
-  const photos = usePhotos(trail, inView);
-  const [failed, setFailed] = useState<Set<string>>(() => new Set());
-  const shown = (photos.data?.photos ?? []).filter((p) => !failed.has(p.thumb_url || p.url)).slice(0, 3);
-  if (shown.length === 0) return null;
-  return (
-    <section aria-label={shown.length === 1 ? "Photo near this trail" : "Photos near this trail"} className="space-y-2">
-      <h3 className="text-base font-semibold text-text">{shown.length === 1 ? "Photo near this trail" : "Photos near this trail"}</h3>
-      {shown.map((photo) => {
-        const src = photo.thumb_url || photo.url;
-        const host = sourceHost(photo.url);
-        const credit = photo.credit || (host ? `Photo: ${host}` : null);
-        return (
-          <figure key={src} data-testid="trail-photo" className="overflow-hidden rounded-lg border border-border bg-surface-2">
-            {/* eslint-disable-next-line @next/next/no-img-element -- third-party photo URLs, not optimizable here */}
-            <img
-              src={src}
-              alt={photo.description || `Photo near ${trail.name}`}
-              loading="lazy"
-              onError={() => setFailed((f) => new Set(f).add(src))}
-              className="h-40 w-full object-cover"
-            />
-            <figcaption className="px-3 py-1 text-xs text-muted">
-              {[credit, photo.license].filter(Boolean).join(" · ")}
-            </figcaption>
-          </figure>
-        );
-      })}
-    </section>
-  );
-}
-
 function SummaryCard({ trail, enabled }: { trail: MapTrail; enabled: boolean }) {
   const api = useNarrative(trail, enabled);
   const loading = !enabled || api.state === "idle" || api.state === "loading";
   const ok = api.state === "ok" && api.data?.narrative;
+  const updated = ok && api.data?.cached_at ? timeAgo(api.data.cached_at) : "";
   return (
     <Card data-testid="ai-summary" aria-busy={loading || undefined} className="space-y-2">
-      <h3 className="text-base font-semibold text-text">AI summary</h3>
+      <h3 className="text-base font-semibold text-text">Trail summary</h3>
       {loading && (
         <div>
-          <LoadingStatus>Writing the AI summary…</LoadingStatus>
+          <LoadingStatus>Writing the trail summary…</LoadingStatus>
           <Skeleton className="mb-2 h-4 w-full" />
           <Skeleton className="h-4 w-2/3" />
         </div>
       )}
       {ok && <p className="text-sm text-text">{api.data?.narrative}</p>}
+      {ok && updated && (
+        <p data-testid="summary-updated" className="text-xs text-muted">
+          Updated {updated}
+        </p>
+      )}
       {!loading && !ok && (
         <div role="status" className="space-y-2">
           <p className="text-sm font-semibold text-text">Summary unavailable</p>
@@ -328,7 +289,7 @@ function NearbySection({ trail, inView }: { trail: MapTrail; inView: boolean }) 
 }
 
 /**
- * Similar trails, Nearby trails and photos load only after an explicit click, so nothing beyond the
+ * Similar trails and Nearby trails load only after an explicit click, so nothing beyond the
  * four opening calls fires on its own, however short the Overview is. Cached per trail afterwards.
  */
 function MoreTrails({ trail }: { trail: MapTrail }) {
@@ -344,7 +305,6 @@ function MoreTrails({ trail }: { trail: MapTrail }) {
         <>
           <SimilarSection trail={trail} inView />
           <NearbySection trail={trail} inView />
-          <PhotosSection trail={trail} inView />
         </>
       )}
     </div>
@@ -352,10 +312,10 @@ function MoreTrails({ trail }: { trail: MapTrail }) {
 }
 
 export default function OverviewTab({ trail, recordLoading }: { trail: MapTrail; recordLoading: boolean }) {
-  const est = estimateHikingTime(trail.length_miles, trail.elevation_gain_ft);
-  const hasLength = typeof trail.length_miles === "number" && trail.length_miles > 0;
-  const hasGain = typeof trail.elevation_gain_ft === "number" && trail.elevation_gain_ft > 0;
-  const rated = typeof trail.avg_rating === "number" && trail.avg_rating > 0;
+  const lengthMi = displayLengthMi(trail);
+  const gainFt = displayGainFt(trail);
+  const time = displayTime(trail);
+  const rating = countedRating(trail);
   const enabled = !recordLoading;
   const manager = displayManager(trail.manager);
 
@@ -363,32 +323,32 @@ export default function OverviewTab({ trail, recordLoading }: { trail: MapTrail;
     <div className="space-y-4 px-4 pb-2 pt-4">
       <RouteThumbnail trail={trail} />
 
+      {trail.low_confidence && (
+        <p data-testid="limited-data" role="note" className="rounded-sm bg-surface-2 px-3 py-2 text-sm text-text">
+          Route data for this trail is limited.
+        </p>
+      )}
+
       <dl className="grid grid-cols-2 gap-2" aria-label="Key stats">
-        {hasLength && <Stat icon={Ruler} label="Listed length" value={`${trail.length_miles?.toFixed(1)} mi`} />}
-        {hasGain && <Stat icon={TrendingUp} label="Elevation gain" value={`${Math.round(trail.elevation_gain_ft as number).toLocaleString("en-US")} ft`} />}
-        {est && <Stat icon={Clock} label="Estimated time" value={est} hint={hasLength ? "from listed length" : undefined} />}
+        {lengthMi !== null && <Stat icon={Ruler} label="Length" value={`${lengthMi.toFixed(1)} mi`} />}
+        {gainFt !== null && <Stat icon={TrendingUp} label="Elevation gain" value={`${Math.round(gainFt).toLocaleString("en-US")} ft`} />}
+        {time && <Stat icon={Clock} label="Estimated time" value={time} />}
         {trail.surface && <Stat icon={Footprints} label="Surface" value={trail.surface} cap />}
         {trail.dogs && <Stat icon={Dog} label="Dogs" value={trail.dogs} cap />}
         {manager && <Stat icon={Mountain} label="Managed by" value={manager} />}
       </dl>
 
-      {(rated || typeof trail.trailblaze_score === "number") && (
-        <p className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-text">
-          {rated && (
-            <span className="inline-flex items-center gap-1">
-              <Star className="size-4 text-warning" fill="currentColor" aria-hidden="true" />
-              <span className="font-semibold">{trail.avg_rating?.toFixed(1)}</span>
-              <span className="text-muted">({trail.review_count} reviews)</span>
-            </span>
-          )}
-          {typeof trail.trailblaze_score === "number" && (
-            <span>
-              <span className="font-semibold">{trail.trailblaze_score.toFixed(1)}</span>{" "}
-              <span className="text-muted">TrailBlaze score</span>
-            </span>
-          )}
+      {rating && (
+        <p data-testid="rating" className="flex items-center gap-1 text-sm text-text">
+          <Star className="size-4 text-warning" fill="currentColor" aria-hidden="true" />
+          <span className="font-semibold">{rating.rating.toFixed(1)}</span>
+          <span className="text-muted">
+            ({rating.count} {rating.count === 1 ? "review" : "reviews"})
+          </span>
         </p>
       )}
+
+      {typeof trail.trailblaze_score === "number" && <ScoreRing score={trail.trailblaze_score} />}
 
       <SummaryCard trail={trail} enabled={enabled} />
 
@@ -399,6 +359,8 @@ export default function OverviewTab({ trail, recordLoading }: { trail: MapTrail;
       )}
 
       <WeatherSection trail={trail} enabled={enabled} />
+
+      <TrailPhotos trail={trail} ready={enabled} />
 
       <MoreTrails trail={trail} />
     </div>

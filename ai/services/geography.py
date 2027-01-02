@@ -49,6 +49,36 @@ MANAGER_REGIONS: Dict[str, Tuple[str, str, float, float]] = {
         "Northwest Colorado, Meeker and White River National Forest area",
         "Meeker", 40.04, -107.91,
     ),
+    # USFS national forests (names used by trail_metrics.manager_fix). lat/lng are the median
+    # trail_locations of the trails corrected to each forest (local DB, Dec 2026).
+    "Arapaho & Roosevelt NF": (
+        "Northern Front Range, Boulder, Fort Collins and Indian Peaks area",
+        "Nederland", 40.12, -105.71,
+    ),
+    "Pike & San Isabel NF": (
+        "Southern Front Range, Pikes Peak, Woodland Park and Sangre de Cristo area",
+        "Woodland Park", 39.01, -105.28,
+    ),
+    "Rio Grande NF": (
+        "South-central Colorado, San Luis Valley and upper Rio Grande area",
+        "Del Norte", 37.69, -106.59,
+    ),
+    "Routt NF": (
+        "Northern Colorado, Steamboat Springs and Park Range area",
+        "Steamboat Springs", 40.58, -106.77,
+    ),
+    "White River NF": (
+        "Central Colorado, Flat Tops and Roaring Fork Valley area",
+        "Glenwood Springs", 39.52, -107.29,
+    ),
+    "Grand Mesa / Uncompahgre / Gunnison NF": (
+        "West-central Colorado, Grand Mesa, North Fork Valley and Gunnison area",
+        "Paonia", 38.71, -107.28,
+    ),
+    "San Juan NF": (
+        "Southwest Colorado, San Juan Mountains, Durango and Pagosa Springs area",
+        "Durango", 37.58, -107.34,
+    ),
     # USFS Ranger Districts
     "USFS Aspen-Sopris Ranger District": (
         "Central Colorado, Aspen and Maroon Bells area",

@@ -295,6 +295,8 @@ export default function TrailMap({
     layersRef.current = layers;
   });
   const isDesktop = useIsDesktop();
+  /** True when any trail in view has real reviews, so the Crowds layer has something to draw. */
+  const hasCrowdData = trails.some((t) => t.lat && t.lng && (t.review_count ?? 0) > 0);
   /** The element inside Leaflet's top-right corner that the layer bar renders into. */
   const [controlsHost, setControlsHost] = useState<HTMLElement | null>(null);
   const isoLayerRef = useRef<L.GeoJSON | null>(null);
@@ -850,6 +852,15 @@ export default function TrailMap({
         className="w-full flex-1 isolate"
       />
       {controlsHost && createPortal(<MapControls />, controlsHost)}
+      {layers.crowds && !hasCrowdData && (
+        <p
+          role="status"
+          data-testid="crowds-empty"
+          className="pointer-events-none absolute right-2.5 top-28 z-map-controls rounded-sm bg-surface px-3 py-1.5 text-xs text-muted shadow-1 md:top-16"
+        >
+          No crowd reports here yet
+        </p>
+      )}
       {/* Mobile: the top row, above the controls (which are moved down 32px in globals.css) and of the sheet and nav at the bottom. */}
       {!isDesktop && (
         <MapAttribution

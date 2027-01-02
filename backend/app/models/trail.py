@@ -54,6 +54,18 @@ class TrailResponse(BaseModel):
     trailblaze_score: Optional[float] = None
     wildlife_alert: Optional[bool] = None
     wildlife_alert_species: Optional[List[str]] = None
+    # Stage 4.5a data quality (see .internal/stage45a-api-contract.md); neutral without a metrics row
+    length_source: Optional[str] = None
+    listed_length_miles: Optional[float] = None
+    mapped_length_miles: Optional[float] = None
+    elevation_gain_source: Optional[str] = None
+    est_time_min: Optional[int] = None
+    low_confidence: bool = False
+    low_confidence_reasons: List[str] = []
+    hidden_fields: List[str] = []
+    exclude_from_map: bool = False
+    avg_rating: Optional[float] = None
+    review_count: int = 0
 
     model_config = ConfigDict(from_attributes=True)
 

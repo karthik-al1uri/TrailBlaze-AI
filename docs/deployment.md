@@ -134,10 +134,11 @@ Run the binding loop after the secrets exist (next step). To grant on the whole 
 
 ### Create the secrets
 
-Backend variables read in code (`backend/app/config.py`, `backend/app/routes/nps.py`): `MONGO_URI`, `MONGO_DB_NAME`, `OPENAI_API_KEY`, `OPENAI_CHAT_MODEL`, `OPENAI_EMBEDDING_MODEL`, `ORS_API_KEY`, `NPS_API_KEY`, `CORS_ORIGINS`, `DEBUG`, plus the rate-limit settings `RATE_LIMIT_ENABLED`, `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`, `RATE_LIMIT_AUTO_PER_MINUTE`, `RATE_LIMIT_AUTO_PER_DAY`, `LLM_DAILY_CAP`, `CLIENT_ERRORS_PER_MINUTE`, `CLIENT_ERRORS_PER_DAY`, `FEEDBACK_PER_MINUTE`, `FEEDBACK_PER_DAY` (the last four are Stage 3, not on revision 00004; see "Rate limits" in section 4). Accounts add `FIREBASE_PROJECT_ID`, `ADMIN_EMAILS`, `USER_AI_DAILY_QUOTA` and `SHOW_SAMPLE_REVIEWS` (see "Accounts" in section 4). None of them is a secret, so they are plain env vars, not Secret Manager entries.
+Backend variables read in code (`backend/app/config.py`, `backend/app/routes/nps.py`): `MONGO_URI`, `MONGO_DB_NAME`, `OPENAI_API_KEY`, `CHAT_PROVIDER`, `CHAT_MODEL`, `CHAT_FALLBACK_PROVIDER`, `CHAT_FALLBACK_MODEL`, `CHAT_FALLBACK_TIMEOUT_S`, `OPENAI_CHAT_MODEL` (legacy), `OPENAI_EMBEDDING_MODEL`, `ORS_API_KEY`, `NPS_API_KEY`, `CORS_ORIGINS`, `DEBUG`, plus the rate-limit settings `RATE_LIMIT_ENABLED`, `RATE_LIMIT_PER_MINUTE`, `RATE_LIMIT_PER_DAY`, `RATE_LIMIT_AUTO_PER_MINUTE`, `RATE_LIMIT_AUTO_PER_DAY`, `LLM_DAILY_CAP`, `CLIENT_ERRORS_PER_MINUTE`, `CLIENT_ERRORS_PER_DAY`, `FEEDBACK_PER_MINUTE`, `FEEDBACK_PER_DAY` (the last four are Stage 3, not on revision 00004; see "Rate limits" in section 4). Accounts add `FIREBASE_PROJECT_ID`, `ADMIN_EMAILS`, `USER_AI_DAILY_QUOTA` and `SHOW_SAMPLE_REVIEWS` (see "Accounts" in section 4). None of them is a secret, so they are plain env vars, not Secret Manager entries.
 
 - Secret Manager: `MONGO_URI` (the Atlas connection string), `OPENAI_API_KEY`, `ORS_API_KEY`, `NPS_API_KEY`.
-- Plain environment variables: `MONGO_DB_NAME=trailblaze`, `CORS_ORIGINS=<Vercel URL(s)>`. `OPENAI_CHAT_MODEL` (default `gpt-4o-mini`), `OPENAI_EMBEDDING_MODEL` (default `text-embedding-3-small`) and `DEBUG` (default `false`) can stay at their defaults. Do not change the embedding model: the committed index uses 1536-dim `text-embedding-3-small` vectors.
+- Plain environment variables: `MONGO_DB_NAME=trailblaze`, `CORS_ORIGINS=<Vercel URL(s)>`. `CHAT_PROVIDER` (default `openai`), `CHAT_MODEL` (default `gpt-6-luna`), the optional fallback (`CHAT_FALLBACK_PROVIDER`, `CHAT_FALLBACK_MODEL`, `CHAT_FALLBACK_TIMEOUT_S`; off unless `CHAT_FALLBACK_MODEL` is set), `OPENAI_EMBEDDING_MODEL` (default `text-embedding-3-small`) and `DEBUG` (default `false`) can stay at their defaults. Do not change the embedding model: the committed index uses 1536-dim `text-embedding-3-small` vectors.
+- Emergency rollback of the chat model until Jan 13, 2027: set `CHAT_MODEL=gpt-4o-mini` on Cloud Run (one variable, no code change). OpenAI shuts gpt-4o-mini down on Jan 14, 2027, so the rollback stops working after that.
 
 Safe pattern: the value is typed at a hidden prompt, goes through a pipe, and never appears in the command line, so it stays out of shell history and `ps`:
 
@@ -229,7 +230,7 @@ Verify (the service URL is printed by the deploy, or fetch it):
 export URL=$(gcloud run services describe "$SERVICE" --region "$REGION" --format='value(status.url)')
 
 curl -s -i "$URL/health"
-# expect: HTTP 200, status "healthy", mongo ok, index loaded (5,714 vectors), graph true
+# expect: HTTP 200, status "healthy", mongo ok, index loaded (5,630 vectors with the Stage 4.5a index), graph true
 # 200 "starting" (index.state "loading"): the AI stack is still warming up, see below
 # 503 "degraded": MongoDB is unreachable (Atlas network access, wrong MONGO_URI) or the AI init failed
 
@@ -264,11 +265,13 @@ The AI stack (langchain, langgraph, openai, faiss, numpy) loads lazily. The life
 
 | Response | Meaning |
 |---|---|
-| 200 `healthy` | MongoDB ok, index and graph loaded |
+| 200 `healthy` | MongoDB ok, index and graph loaded (`index.vectors` is the number of vectors in the loaded index: 5,630 for the current index) |
 | 200 `starting`, `index.state` `loading` | AI init still running; chat and similar wait up to 45 s for it before answering 503 `assistant_unavailable` |
 | 503 `degraded` | MongoDB is down, or the AI init failed (`index.error` is the exception type only). While degraded, chat, narrate, similar and itinerary generation answer 503 `{"reason": "assistant_unavailable"}` (Stage 3; revision 00004 answers the old canned reply) |
 
 With request-based billing, Cloud Run gives CPU only while a request is handled, so the background warm-up only progresses during requests. Right after a deploy or cold start `/health` can show `starting`. The first chat after a cold start completes the warm-up (20.0 s for the first chat after the cold start: about 12 s finishing the AI warm-up (CPU is only allocated during requests) plus a normal ~8 s chat; live pipeline, no warm-up warnings in the logs). A failed init stays failed until the instance restarts (scale to zero bounds this).
+
+`GET /api/health/deep` (used by the uptime check and the smoke test, see [monitoring.md](monitoring.md)) adds checks for the database, the index and a sample search. The index check passes when the loaded index has vectors, its vector count equals its document count, and the count equals the expected number. The expected number is the environment variable `EXPECTED_INDEX_VECTORS` when it is set to a whole number, else the index's own document count (`expected_from` in the response says which). **Set `EXPECTED_INDEX_VECTORS` to the vector count of the index you deploy (5,630 for the index committed on 2027-01-01, the value `index.faiss` reports as `ntotal`) and update it whenever the index is rebuilt.** Then a deploy that carries an old index (5,714 vectors) or a truncated one turns the deep check red instead of passing silently. Without the variable the check can not tell an old index from a new one. Set it as a plain variable: `gcloud run services update trailblaze-api --region us-central1 --update-env-vars EXPECTED_INDEX_VECTORS=5630`, the same form as the `LLM_DAILY_CAP` command below.
 
 ### `/api/warmup`
 
@@ -310,7 +313,7 @@ Request body (`backend/app/models/chat.py`): `query` (1 to 1000 chars, required)
 
 ## 5. Atlas data load
 
-The committed FAISS index (5,714 vectors) was built from the **local** database (`trails`, `trail_locations`, `trail_geometry`, `trail_centroids`; trail ids from `add_trail_ids`). Atlas must hold the same data, or retrieved `trail_id`s will not match the database.
+The committed FAISS index (5,630 vectors since 2027-01-01; it was 5,714 until Stage 4.5a) was built from the **local** database (`trails`, `trail_locations`, `trail_geometry`, `trail_centroids` and, since Stage 4.5a, `trail_metrics`; trail ids from `add_trail_ids`). Atlas must hold the same data, or retrieved `trail_id`s will not match the database. The index leaves out the 84 trails without a believable Colorado location; the other 5,630 are in both. See [Stage 4.5a data release](#stage-45a-data-release).
 
 ### Create the cluster and user
 
@@ -321,6 +324,8 @@ An M0 cluster already existed for this project, so none was created on 2026-12-2
 3. Connection string form: `mongodb+srv://<user>:<password>@<cluster-host>/?retryWrites=true&w=majority`, with `<cluster-host>` copied from the Atlas "Connect" dialog (TODO: verify). Store it as the `MONGO_URI` secret (section 2). The backend reads the database name from `MONGO_DB_NAME`.
 
 ### Preferred: dump the local db and restore into Atlas
+
+> **Initial seed only (2026-12-22). Never re-run this on production:** it restores every collection, including `reviews` and `conditions`, which now hold real user data. For later data changes use [Re-sync Atlas after a local data change](#re-sync-atlas-after-a-local-data-change-stage-26).
 
 Collections the backend reads and writes (found by grep in `backend/` and `ai/`): `trails`, `trail_locations`, `trail_geometry`, `trail_centroids`, `trailheads`, `reviews`, `conditions`, `trail_photos`, `itineraries`, plus `sessions` and `chat_history`. The last two are test and chat junk locally (403 and 638 documents), and the local `itineraries` held test itineraries (42). The app recreates them on first use, so they must be empty in the dump. On 2026-12-22 the local test `sessions`, `chat_history` and `itineraries` were deleted first, so those collections restored empty.
 
@@ -395,12 +400,25 @@ gcloud secrets versions access latest --secret=MONGO_URI | \
 
 Then `/health` and the chat test in section 4 are the end-to-end check.
 
+### Stage 4.5a data release
+
+What changes in the data and what the deployer has to do. Nothing here has been run against Atlas (TODO: verify after the release; Atlas was not touched while this was written).
+
+1. **New collections** (all computed locally by `python -m data_engineering.quality.run`, see [data-pipeline.md](data-pipeline.md#data-quality-batch-stage-45a)). Local sizes on 2027-01-01, while the elevation and photo batches were still running, so they will grow: `trail_metrics` 5,714 documents (4 MB data, 2 MB on disk), `trail_routes` 5,678 (95 MB data, 72 MB on disk), `trail_profiles` 2,836 (8 MB, 7 MB), `trail_photos_v2` 2,587 (34 MB, 18 MB). `narrate_cache` (3 hour TTL, filled by the backend on use) is live data: create nothing and do not restore it. `trail_geometry` alone takes 50 MB on disk locally and the four computed collections add about 99 MB (summed from the sizes above), so check the Atlas M0 limit (512 MB) with `db.stats()` before the restore (TODO: verify Atlas usage).
+2. **Without the new collections the API still works**: a trail with no `trail_metrics` row behaves as before (listed length, no quality flags, old elevation profile), so the code can be deployed first. The trail summary cache (`narrate_cache`) and its TTL index are created by the backend on first use.
+3. **Restore only the four new collections** (`trail_metrics`, `trail_routes`, `trail_profiles`, `trail_photos_v2`) with the rules in the next section (back up Atlas first; single-threaded flags). Stage 4.5a does not modify `trails`, `trail_locations`, `trail_geometry`, `trail_centroids` or `trailheads`: nothing in `git diff origin/main...HEAD -- data_engineering` writes to them (the quality step only reads them and writes the four new collections), and the local `trails`, `trail_geometry` and `trail_locations` counts (5,714, 5,678, 5,703) and the newest `trail_locations` timestamp (2026-12-22 22:23 UTC, before the 22:33 Stage 2.6 restore) match what Atlas got then. Do not restore `reviews` or `conditions`: production holds real user reviews and conditions that a restore would overwrite. Do this only after the batches have finished (the last run's coverage report is TODO: verify), then deploy the image that carries the matching index (5,630 vectors).
+4. **Set `EXPECTED_INDEX_VECTORS=5630`** on the Cloud Run service (see `/health` states above).
+5. **Re-run the photo step before Mapillary links expire.** Mapillary image URLs are signed and stop working about 4 weeks after the batch ran (the earliest expiry seen was 28 days after the batch). The API hides an expired photo, so nothing breaks, but the photo count drops. Re-run `python -m data_engineering.quality.run --steps photos` locally and re-sync `trail_photos_v2` within 4 weeks of each run. Re-run the photo step as well for the trails whose route changed after their photos were stored (the 52 trails with `clusters_dropped` > 0 in `trail_routes`): the API now drops a stored photo farther than 300 m from the current route at read time (NPS park-level photos excepted), so a stale photo is hidden, but the trail gets no replacement until the step runs again.
+6. **The elevation step is not finished in one day.** OpenTopoData's free tier allows 1,000 calls a day and the batch stops at 950, so it completes over several days; re-run it daily and re-sync `trail_profiles` and `trail_metrics` at the end. Rebuild the index after it finishes so that computed gains are embedded (TODO: verify the final count).
+7. **`/api/trails/featured` is smaller.** It leaves out the 84 excluded trails (5,630 are returned instead of 5,714) and omits quality fields that equal their defaults (about 2.32 MB raw and 223 KB gzipped, measured by the verifier on the dev DB; commit `5f3f109` measured 2.01 MB and 217 KB on an earlier state, and 2.39 MB and 241 KB before the trim). The older numbers in this file (198 KB gzip) describe the earlier payload.
+8. **Deploy order**: back up Atlas, restore the four computed collections (and only those reference collections that changed; never `reviews` or `conditions`), deploy the backend (new image with the new index and `EXPECTED_INDEX_VECTORS`), check `/health` (5,630 vectors) and `/api/health/deep`, then deploy the frontend. The new frontend needs the new backend fields for the satellite mini-map, elevation scrub and photos but degrades when they are missing.
+
 ### Re-sync Atlas after a local data change (Stage 2.6)
 
 Used on 2026-12-22 after the USFS re-run, the OSM backfill and the index rebuild. Rules:
 
-1. **Back up Atlas first** (`mongodump` of the whole `trailblaze` db; the Stage 2.6 backup is `backups/atlas-trailblaze-2026-12-22-pre-stage2.6-resync.archive.gz`, 12 collections). Compare `reviews` and `conditions` with local; if Atlas has visitor data they must not be overwritten.
-2. **Restore only the reference collections**: `trails`, `trail_locations`, `trail_geometry`, `trail_centroids`, `trailheads`, `reviews`, `conditions`. Keep the live collections (`sessions`, `chat_history`, `itineraries`, `rate_limits`, `trail_photos`) untouched.
+1. **Back up Atlas first** (`mongodump` of the whole `trailblaze` db; the Stage 2.6 backup is `backups/atlas-trailblaze-2026-12-22-pre-stage2.6-resync.archive.gz`, 12 collections).
+2. **Restore only the collections that changed**: `trails`, `trail_locations`, `trail_geometry`, `trail_centroids`, `trailheads` (only when they changed locally), plus the four computed collections `trail_metrics`, `trail_routes`, `trail_profiles` and `trail_photos_v2`. **Never restore `reviews` or `conditions`** (production has real user reviews and conditions; the Stage 2.6 restore that included them predates that) and keep the other live collections (`sessions`, `chat_history`, `itineraries`, `rate_limits`, `trail_photos`, `narrate_cache`) untouched.
 3. Dump just those collections locally (`mongodump --db trailblaze --collection <name>` for each, or an archive with `--nsInclude`), then restore with `--drop` and **single-threaded flags**:
 
 ```bash
@@ -411,14 +429,15 @@ gcloud secrets versions access latest --secret=MONGO_URI | \
       --archive=/tmp/resync/resync.archive.gz \
       --nsInclude "trailblaze.trails" --nsInclude "trailblaze.trail_locations" \
       --nsInclude "trailblaze.trail_geometry" --nsInclude "trailblaze.trail_centroids" \
-      --nsInclude "trailblaze.trailheads" --nsInclude "trailblaze.reviews" \
-      --nsInclude "trailblaze.conditions" \
+      --nsInclude "trailblaze.trailheads" \
+      --nsInclude "trailblaze.trail_metrics" --nsInclude "trailblaze.trail_routes" \
+      --nsInclude "trailblaze.trail_profiles" --nsInclude "trailblaze.trail_photos_v2" \
       --numParallelCollections=1 --numInsertionWorkersPerCollection=1
   '
 ```
 
 4. **`--drop` means a failed restore leaves collections partial until it is re-run.** On 2026-12-22 the first attempt (default parallelism) hit an Atlas connection-handshake timeout after 3,000 documents; the collections were partly restored for about 2.5 min (22:33:07 to 22:35:41 UTC). The retry with the single-threaded flags restored 42,373 documents with 0 failures. Run the restore right before a deploy, and re-run at once on any error.
-5. **Verify counts and indexes** with the `mongosh` command above. Stage 2.6 result: all 7 collections matched local (trails 5,714; trail_locations 5,703; trail_geometry 5,678; trail_centroids 22,956; trailheads 2,000; reviews 284; conditions 38). Indexes on `trails`: `_id`, `trail_id` (unique), `legacy_trail_ids` (non-unique).
+5. **Verify counts and indexes** with the `mongosh` command above. Expected counts after a full re-sync (local, 2027-01-01): trails 5,714; trail_locations 5,703; trail_geometry 5,678; trail_centroids 22,956; trailheads 2,000; trail_metrics 5,714; trail_routes 5,678; trail_profiles 2,836 (grows while the elevation batch runs); trail_photos_v2 2,653 (grows while the photo batch runs). `reviews` and `conditions` keep whatever Atlas holds. The Stage 2.6 result matched local for the first five (and for reviews 284, conditions 38, which are no longer restored). Indexes on `trails`: `_id`, `trail_id` (unique), `legacy_trail_ids` (non-unique).
 6. Deploy the matching image (the index in the image must match the data) about a minute after the re-sync (revision 00004 at 22:36:33 UTC). The 32 MB dump is left at `/tmp/resync` inside the local mongo container (a safety check blocked removal); the owner can run `docker exec trailblaze-mongo-1 rm -r /tmp/resync`.
 
 Stage 2.6 note: the local dev DB still holds test junk from before the test-DB isolation fix (131 sessions, 250 chat rows, 3 itineraries). It is not synced to Atlas because only the reference collections are restored.
@@ -543,7 +562,7 @@ mongodump --uri "$ATLAS_URI" --db trailblaze --out backups/$(date +%Y-%m-%d)
 ## 9. Known limits
 
 - Resolved in Stage 2.6: USFS ids (trail-number ids; old `usfs:n-<slug>` ids resolve through `legacy_trail_ids`) and the OSM backfill. 11 of 1,040 OSM trails still have no coordinates.
-- GREYROCK (`usfs:946`) has manager "Rio Grande NF" although its route is near Fort Collins (TODO: verify; likely source data). 190 reviews and 18 conditions have no `trail_id` (name matches no trail).
+- GREYROCK's manager was wrong in the source data; it is fixed in Stage 4.5a (Arapaho & Roosevelt NF, from the forest boundary polygons). 190 reviews and 18 conditions have no `trail_id` (name matches no trail).
 - USFS routes are fetched on demand from the USFS service. They returned 502 while it was down (Stage 2) and work again as of 2026-12-22 21:20 UTC. If USFS goes down again, the backend returns 502 "Route service unavailable" gracefully.
 - Resolved in Stage 2.5: response compression (gzip, 198 KB for `/featured`) and Artifact Registry image accumulation (cleanup policy keeps 2).
 - Vercel is not connected to the GitHub repo, so pushes do not deploy (section 6).

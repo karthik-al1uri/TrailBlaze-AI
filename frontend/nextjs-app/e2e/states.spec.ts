@@ -317,21 +317,6 @@ test.describe("assistant states @ci", () => {
   });
 });
 
-/**
- * Scroll the Overview's scroller to its end and wait until it really is at the end. Lazy sections
- * grow the page as they come into view, so one jump to the bottom can land short: repeat until stable.
- */
-async function scrollOverviewToEnd(page: Page) {
-  const scroller = page.locator("[data-testid=detail-panel-overview]").locator("xpath=ancestor::div[contains(@class,'overflow-y-auto')][1]");
-  await expect(async () => {
-    const atEnd = await scroller.evaluate((el) => {
-      el.scrollTop = el.scrollHeight;
-      return Math.abs(el.scrollHeight - el.clientHeight - el.scrollTop) < 2;
-    });
-    expect(atEnd).toBe(true);
-  }).toPass({ timeout: 10_000 });
-}
-
 test.describe("route thumbnail", () => {
   test("shows the route drawn from the geometry, with an accessible name", async ({ page }) => {
     await mockAi(page);
@@ -366,7 +351,7 @@ test.describe("route thumbnail", () => {
     expect(geometryCalls).toBe(1); // the map and the thumbnail share one (cached) answer
   });
 
-  test("photos are secondary: no photo call on open, one after Show similar and nearby trails", async ({ page }) => {
+  test("photos are secondary: no photo call on open, one once the section is near the screen after a short wait", async ({ page }) => {
     await mockAi(page);
     const photoCalls: string[] = [];
     await page.route("**/api/photos**", (route) => {
@@ -376,7 +361,7 @@ test.describe("route thumbnail", () => {
         contentType: "application/json",
         body: json({
           trail_name: "Mesa Trail",
-          photos: [{ title: "t", url: "https://example.test/p.jpg", thumb_url: "https://example.test/p.jpg", description: "A photo" }],
+          photos: [{ title: "t", url: "https://example.test/p.jpg", thumb_url: "https://example.test/p.jpg", description: "A photo", credit: "Jane Doe", license: "CC BY 4.0" }],
         }),
       });
     });
@@ -387,9 +372,8 @@ test.describe("route thumbnail", () => {
     await expect(page.getByTestId("route-thumbnail")).toBeVisible({ timeout: 20_000 });
     await page.waitForTimeout(1500);
     expect(photoCalls).toHaveLength(0);
-    await showMoreTrails(page);
-    await scrollOverviewToEnd(page);
-    await expect(page.getByTestId("trail-photo")).toBeVisible({ timeout: 10_000 });
+    await page.getByTestId("trail-photos-slot").scrollIntoViewIfNeeded();
+    await expect(page.getByTestId("trail-photo")).toBeVisible({ timeout: 15_000 });
     expect(photoCalls).toHaveLength(1);
   });
 });
@@ -402,15 +386,14 @@ test.describe("photos", () => {
       route.fulfill({
         status: 200,
         contentType: "application/json",
-        body: json({ trail_name: "Mesa Trail", photos: photos.map((p) => ({ title: "t", thumb_url: p.url, ...p })) }),
+        body: json({ trail_name: "Mesa Trail", photos: photos.map((p) => ({ title: "t", thumb_url: p.url, credit: "Jane Doe", license: "CC BY 4.0", ...p })) }),
       }),
     );
     await page.route("https://dead.example.test/**", (route) => route.abort("connectionrefused"));
     await page.route("https://ok.example.test/**", (route) => route.fulfill({ status: 200, contentType: "image/png", body: PNG }));
     await page.goto(`/?trail=${encodeURIComponent(MESA)}`);
     await expect(page.getByTestId("route-thumbnail")).toBeVisible({ timeout: 20_000 });
-    await showMoreTrails(page);
-    await scrollOverviewToEnd(page);
+    await page.getByTestId("trail-photos-slot").scrollIntoViewIfNeeded();
   }
 
   test("a photo that fails to load is dropped; the valid one shows with a credit and no broken image", async ({ page }) => {
@@ -419,8 +402,9 @@ test.describe("photos", () => {
       { url: "https://ok.example.test/b.png", description: "Fine" },
     ]);
     const figs = page.getByTestId("trail-photo");
-    await expect(figs).toHaveCount(1, { timeout: 10_000 });
-    await expect(figs.first()).toContainText("Photo: ok.example.test");
+    await expect(figs).toHaveCount(1, { timeout: 15_000 });
+    await expect(figs.first()).toContainText("Jane Doe");
+    await expect(figs.first()).toContainText("CC BY 4.0");
     await expect(page.getByRole("heading", { name: "Photo near this trail" })).toBeVisible();
     await expect(figs.locator("img")).toHaveAttribute("alt", "Fine");
     const widths = await page.locator("[data-testid=detail-panel-overview] img").evaluateAll((imgs) => imgs.map((i) => (i as HTMLImageElement).naturalWidth));

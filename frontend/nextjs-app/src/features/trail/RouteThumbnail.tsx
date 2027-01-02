@@ -4,6 +4,7 @@ import { Mountain } from "lucide-react";
 import { Button, Skeleton } from "@/components/ui";
 import type { MapTrail } from "@/lib/api";
 import { pathsOf, useGeometry } from "./geometry";
+import RouteMiniMap from "./RouteMiniMap";
 
 const W = 320;
 const H = 160;
@@ -63,7 +64,7 @@ function Placeholder({ trail, title = "No route map yet", action }: { trail: Map
   return (
     <div
       data-testid="route-placeholder"
-      className="flex h-40 w-full flex-col items-center justify-center gap-1 rounded-lg border border-border bg-surface-2 px-4 text-center"
+      className="flex aspect-[2/1] min-h-40 w-full flex-col items-center justify-center gap-1 rounded-lg border border-border bg-surface-2 px-4 text-center"
     >
       <Mountain className="size-8 text-muted" aria-hidden="true" />
       <p className="text-sm font-semibold text-text">{title}</p>
@@ -74,15 +75,15 @@ function Placeholder({ trail, title = "No route map yet", action }: { trail: Map
 }
 
 /**
- * The Overview picture: the trail's route drawn from its geometry (accent line on surface-2),
- * or a neutral placeholder when there is no geometry. Photos are a secondary, lazy section.
+ * The Overview picture: a small satellite map with the route in the accent colour and start and end
+ * markers, or a neutral placeholder when the trail has no geometry. Photos are a separate, lazy section.
  */
 export default function RouteThumbnail({ trail }: { trail: MapTrail }) {
   const api = useGeometry(trail);
   if (api.state === "idle" || api.state === "loading") {
     return (
       <div aria-busy="true">
-        <Skeleton className="h-40 w-full rounded-lg" />
+        <Skeleton className="aspect-[2/1] w-full rounded-lg" />
       </div>
     );
   }
@@ -101,28 +102,8 @@ export default function RouteThumbnail({ trail }: { trail: MapTrail }) {
       />
     );
   }
-  const shape = projectRoute(pathsOf(api.data));
-  if (!shape) return <Placeholder trail={trail} />;
-  return (
-    <svg
-      role="img"
-      aria-label={`Route of ${trail.name}`}
-      data-testid="route-thumbnail"
-      viewBox={`0 0 ${W} ${H}`}
-      preserveAspectRatio="xMidYMid meet"
-      className="h-40 w-full rounded-lg border border-border bg-surface-2"
-    >
-      <path
-        d={shape.d}
-        fill="none"
-        stroke="var(--color-accent)"
-        strokeWidth={3}
-        strokeLinecap="round"
-        strokeLinejoin="round"
-        vectorEffect="non-scaling-stroke"
-      />
-      <circle cx={shape.start[0]} cy={shape.start[1]} r={4.5} fill="var(--color-surface-2)" stroke="var(--color-accent)" strokeWidth={2.5} />
-      <circle cx={shape.end[0]} cy={shape.end[1]} r={4.5} fill="var(--color-accent)" stroke="var(--color-surface-2)" strokeWidth={2} />
-    </svg>
-  );
+  const paths = pathsOf(api.data);
+  if (paths.length === 0) return <Placeholder trail={trail} />;
+  const g = api.data?.trails?.[0];
+  return <RouteMiniMap name={trail.name} paths={paths} start={g?.start} end={g?.end} />;
 }
