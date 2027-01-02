@@ -91,7 +91,7 @@ export default function RouteTab({ trail }: { trail: MapTrail }) {
               <Figure icon={TrendingUp} label="Elevation gain" value={`${Math.round(gain).toLocaleString("en-US")} ft`} />
             )}
             {(() => {
-              const t = typeof trail.est_time_min === "number" || trail.est_time_min === null || hidden.includes("time") ? displayTime(trail) : estimateHikingTime(distance, gain);
+              const t = (typeof trail.est_time_min === "number" && trail.est_time_min > 0) || hidden.includes("time") || trail.low_confidence ? displayTime(trail) : estimateHikingTime(distance, gain);
               return t ? <Figure icon={Clock} label="Estimated time" value={t} hint="from mapped route" /> : null;
             })()}
           </dl>

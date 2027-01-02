@@ -8,6 +8,7 @@ Fallback: the legacy Unsplash cache (`trail_photos`, python -m backend.scripts.c
 """
 
 import logging
+import math
 import time
 from typing import List, Optional
 
@@ -53,6 +54,53 @@ def _live(photos: list) -> list:
     return [p for p in photos if not p.get("expires_at") or p["expires_at"] > now]
 
 
+# Same relevance limit as the batch (data_engineering.quality.photo_rules.MAX_DISTANCE_M).
+MAX_DISTANCE_M = 300.0
+_M_PER_DEG = 111_320.0
+
+
+def _dist_to_paths_m(paths: list, lat: float, lng: float) -> float:
+    """Metres from (lat, lng) to the nearest point on any polyline of [lng, lat] points.
+
+    Local equirectangular projection around the photo (exact enough within a few km).
+    """
+    kx = math.cos(math.radians(lat)) * _M_PER_DEG
+    best = math.inf
+    for path in paths:
+        pts = [((c[0] - lng) * kx, (c[1] - lat) * _M_PER_DEG) for c in path if len(c) >= 2]
+        if len(pts) == 1:
+            best = min(best, math.hypot(*pts[0]))
+        for (ax, ay), (bx, by) in zip(pts, pts[1:]):
+            dx, dy = bx - ax, by - ay
+            L = dx * dx + dy * dy
+            t = 0.0 if L == 0 else max(0.0, min(1.0, -(ax * dx + ay * dy) / L))
+            best = min(best, math.hypot(ax + t * dx, ay + t * dy))
+    return best
+
+
+def _near_current_route(photos: list, paths: Optional[list], loc: Optional[dict]) -> list:
+    """Drop stored photos that sit farther than MAX_DISTANCE_M from the trail's CURRENT route.
+
+    Covers routes that changed after the photo batch ran. NPS park-level photos and photos with no
+    coordinates keep their own rule; with neither a route nor a location nothing can be checked.
+    """
+    has_loc = bool(loc) and loc.get("lat") is not None and loc.get("lng") is not None
+    if not paths and not has_loc:
+        return photos
+    out = []
+    for p in photos:
+        if p.get("source") == "nps" or p.get("lat") is None or p.get("lng") is None:
+            out.append(p)
+            continue
+        if paths:
+            d = _dist_to_paths_m(paths, p["lat"], p["lng"])
+        else:
+            d = _dist_to_paths_m([[[loc["lng"], loc["lat"]]]], p["lat"], p["lng"])
+        if d <= MAX_DISTANCE_M:
+            out.append(p)
+    return out
+
+
 class PhotoResponse(BaseModel):
     trail_name: str
     photos: List[TrailPhoto]
@@ -81,6 +129,13 @@ async def get_trail_photos(
             name = trail["name"] if trail else trail_id
         v2 = await db.trail_photos_v2.find_one({"trail_id": trail_id}, {"_id": 0, "photos": 1})
         live = _live(v2["photos"]) if v2 and v2.get("photos") else []
+        if live:
+            # One route read (or the location when no route exists): re-check relevance at read time.
+            route = await db.trail_routes.find_one({"trail_id": trail_id}, {"_id": 0, "paths": 1})
+            paths = route.get("paths") if route else None
+            loc = None if paths else await db.trail_locations.find_one(
+                {"trail_id": trail_id}, {"_id": 0, "lat": 1, "lng": 1})
+            live = _near_current_route(live, paths, loc)
         if live:
             return PhotoResponse(trail_name=name, photos=[
                 TrailPhoto(**{**p, "description": p.get("description") or p.get("title") or ""})

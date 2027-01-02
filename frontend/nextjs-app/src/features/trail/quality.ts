@@ -1,4 +1,4 @@
-import { estimateHikingTime, formatDuration } from "./format";
+import { estimateHikingTime, formatDuration } from "./format.ts";
 
 /** The Stage 4.5a quality fields of a trail, all optional (an older server sends none of them). */
 export interface QualityFields {
@@ -31,11 +31,13 @@ export function displayGainFt(t: QualityFields): number | null {
   return positive(t.elevation_gain_ft) ? t.elevation_gain_ft : null;
 }
 
-/** "1 hr 40 min" from the server's estimate; our own Naismith estimate only when the server sends none at all. */
+/** "1 hr 40 min" from the server's estimate; our own Naismith estimate when the server sends none (null or absent) and the trail is not low_confidence. */
 export function displayTime(t: QualityFields): string | null {
   if (isHidden(t, "time") || isHidden(t, "length")) return null;
-  if (t.est_time_min === null) return null;
   if (positive(t.est_time_min)) return formatDuration(t.est_time_min / 60);
+  // No server estimate (trail without a metrics row: null or absent): old client estimate, unless
+  // the data is doubtful. A low_confidence trail shows no invented time.
+  if (t.low_confidence) return null;
   return estimateHikingTime(displayLengthMi(t), displayGainFt(t));
 }
 

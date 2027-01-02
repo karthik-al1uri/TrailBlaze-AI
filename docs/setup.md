@@ -137,7 +137,7 @@ The Stage 4.5a data-quality batch (cleaned routes, mapped lengths, computed elev
 python -m data_engineering.quality.run --steps geometry,lengths,bad_data,elevation,photos   # any subset
 ```
 
-The elevation step stops at its daily budget (950 OpenTopoData calls), so the full run takes several days. Mapillary photo links expire after about 3 weeks: re-run `--steps photos` before then. Details are in [data-pipeline.md](data-pipeline.md#data-quality-batch-stage-45a).
+The elevation step stops at its daily budget (950 OpenTopoData calls), so the full run takes several days. Mapillary photo links expire after about 4 weeks: re-run `--steps photos` before then. Details are in [data-pipeline.md](data-pipeline.md#data-quality-batch-stage-45a).
 
 An earlier doc said the photo cache takes about 2 minutes (TODO: verify).
 
@@ -249,7 +249,7 @@ npm run shots        # screenshots; set SHOTS_DIR=<folder> (skipped without it)
 | Chat says "The assistant is unavailable right now" | the backend answered 503 `assistant_unavailable`: AI initialization failed, has not finished loading, or the pipeline raised an error. Check `curl localhost:8000/health` (`index`, `graph`), `OPENAI_API_KEY`, that `ai/index/` exists, and the backend log. |
 | The map and list say "Can't reach TrailBlaze" | the frontend cannot reach the backend: start it (`bash scripts/start.sh`) and press Retry. |
 | Chat finds nothing useful | rebuild the index: `python -m ai.rag.rebuild_index` |
-| The Photos section of a trail is empty | most trails have no photo: only trails with a reusable photo near the route get one (117 of the 2,587 trails searched so far, TODO: verify after the batch finishes). To fill the cache run `python -m data_engineering.quality.run --steps photos` (needs network; `MAPILLARY_TOKEN` and `NPS_API_KEY` for those sources). Mapillary photos vanish about 3 weeks after the batch ran, so re-run it. The Overview always shows a satellite map of the route instead. |
+| The Photos section of a trail is empty | most trails have no photo: only trails with a reusable photo near the route get one (117 of the 2,587 trails searched so far, TODO: verify after the batch finishes). To fill the cache run `python -m data_engineering.quality.run --steps photos` (needs network; `MAPILLARY_TOKEN` and `NPS_API_KEY` for those sources). Mapillary photos vanish about 4 weeks after the batch ran, so re-run it. The Overview always shows a satellite map of the route instead. |
 | Drive-time filter says "Using distance approximation" | set `ORS_API_KEY` |
 | NPS alerts missing | set `NPS_API_KEY` |
 | Port conflict | `bash scripts/stop.sh`, then `bash scripts/start.sh` |

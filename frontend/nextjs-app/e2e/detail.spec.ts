@@ -278,18 +278,25 @@ test.describe("trail detail: Overview", () => {
 test.describe("trail detail: Route", () => {
   test("Mesa Trail: the profile covers every segment and GPX downloads with one trkseg per segment", async ({ page }) => {
     await mockAi(page);
+    // Mesa's numbers come from the API responses the page loads, not from hard-coded values.
+    const gpxResponse = page.waitForResponse((r) => r.url().includes("/api/geometry/gpx-data") && r.ok());
     await openDeepLink(page, MESA);
     await tab(page, "route").click();
+    const gpxData = await (await gpxResponse).json();
+    const mappedMi: number = gpxData.stats.distance_mi;
+    const apiSegments = (gpxData.gpx.match(/<trkseg>/g) ?? []).length;
+    expect(mappedMi).toBeGreaterThan(0);
+    expect(apiSegments).toBeGreaterThanOrEqual(1);
     const chart = page.getByTestId("elevation-profile");
     await expect(chart).toBeVisible({ timeout: 20_000 });
     const labels = await page.getByTestId("elevation-x-label").allTextContents();
     const last = parseFloat(labels[labels.length - 1]);
-    expect(last).toBeGreaterThanOrEqual(3.9);
-    expect(last).toBeLessThanOrEqual(4.0);
+    // The profile spans the route: its last x label is the route length (labels are rounded).
+    expect(Math.abs(last - mappedMi)).toBeLessThanOrEqual(Math.max(0.15, mappedMi * 0.03));
     // Several mapped sections (old profile) show their gaps as breaks; the stored profile of the cleaned route is one line.
     const breaks = await page.getByTestId("elevation-break").count();
     if (breaks > 0) expect(breaks).toBeGreaterThanOrEqual(2);
-    await expect(page.getByTestId("detail-panel-route").getByText("Mapped route", { exact: true }).locator("xpath=following-sibling::dd[1]")).toContainText("4.0 mi");
+    await expect(page.getByTestId("detail-panel-route").getByText("Mapped route", { exact: true }).locator("xpath=following-sibling::dd[1]")).toContainText(`${mappedMi.toFixed(1)} mi`);
 
     const downloadPromise = page.waitForEvent("download");
     await page.getByTestId("gpx-download").click();
@@ -298,7 +305,7 @@ test.describe("trail detail: Route", () => {
     expect(download.suggestedFilename()).toBe("Mesa_Trail.gpx");
     const file = await download.path();
     const xml = fs.readFileSync(file, "utf8");
-    expect((xml.match(/<trkseg>/g) ?? []).length).toBeGreaterThanOrEqual(2);
+    expect((xml.match(/<trkseg>/g) ?? []).length).toBe(apiSegments);
     await expect(page.getByText("Downloaded Mesa_Trail.gpx")).toBeVisible();
   });
 
@@ -704,7 +711,10 @@ test.describe("trail detail: mini-map, quality and score", () => {
     expect(displayGainFt({ elevation_gain_ft: 447 })).toBe(447);
     expect(displayGainFt({ elevation_gain_ft: 447, hidden_fields: ["elevation"] })).toBeNull();
     expect(displayTime({ length_miles: 3, est_time_min: 90 })).toBe("1 hr 30 min");
-    expect(displayTime({ length_miles: 3, est_time_min: null })).toBeNull();
+    // A trail without a metrics row (null or absent estimate) keeps the client estimate; a hidden or low-confidence one does not.
+    expect(displayTime({ length_miles: 3, est_time_min: null })).toMatch(/^\d+ (min|hr)/);
+    expect(displayTime({ length_miles: 3, est_time_min: null, hidden_fields: ["time"] })).toBeNull();
+    expect(displayTime({ length_miles: 3, est_time_min: null, low_confidence: true })).toBeNull();
     expect(displayTime({ length_miles: 3, est_time_min: 90, hidden_fields: ["time"] })).toBeNull();
     expect(displayTime({ length_miles: 3, elevation_gain_ft: 0 })).toMatch(/^\d+ (min|hr)/); // an older server: our own estimate
     expect(countedRating({ avg_rating: 4.5, review_count: 0 })).toBeNull();
