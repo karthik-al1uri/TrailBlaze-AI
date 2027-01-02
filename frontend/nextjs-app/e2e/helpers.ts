@@ -3,7 +3,7 @@ import { expect, type Locator, type Page } from "@playwright/test";
 
 // Shared helpers for the flow, a11y and crawl specs.
 
-/** Mesa Trail: in the dev database and in the CI seed (the only seeded trail with stored geometry). */
+/** Mesa Trail: in the dev database and in the CI seed (every seeded trail with a location has stored geometry: make_ci_geometry.py, so e2e never fetches routes live). */
 export const MESA = "cotrex:28996873";
 
 export const isMobile = (testInfo: { project: { name: string } }) => testInfo.project.name === "mobile";
@@ -22,8 +22,9 @@ export async function search(page: Page, text: string) {
 /** Search and wait until the result has arrived (the count line stops saying "Searching"). */
 export async function searchAndWait(page: Page, text: string) {
   await search(page, text);
+  // Visible first: `not.toHaveText` also passes while the element is still absent (before the search starts).
+  await expect(page.getByTestId("results-count")).toBeVisible({ timeout: 20_000 });
   await expect(page.getByTestId("results-count")).not.toHaveText("Searching…", { timeout: 20_000 });
-  await expect(page.getByTestId("results-count")).toBeVisible();
 }
 
 /** Great-circle distance in miles. */

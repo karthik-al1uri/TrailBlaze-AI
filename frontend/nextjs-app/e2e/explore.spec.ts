@@ -64,6 +64,9 @@ async function openExploreMore(page: Page) {
 /** Trails the pin layer holds, in view or not (an invisible hook: the app never shows this number). */
 const pinCount = (page: Page) => mapCount(page);
 
+/** The pin layer settles a moment after the result card shows: poll the hook instead of reading it once. */
+const expectPins = (page: Page, n: number) => expect.poll(() => pinCount(page), { timeout: 10_000 }).toBe(n);
+
 /** Request log for this app's own /api/* calls. */
 function trackApi(page: Page) {
   const calls: string[] = [];
@@ -160,12 +163,12 @@ test.describe("explore search", () => {
     }
     await expect(card.getByTestId("pin-card-view")).toBeVisible();
     // The map holds exactly one pin, and its route is drawn.
-    expect(await pinCount(page)).toBe(1);
+    await expectPins(page, 1);
     await expect(page.locator(".route-line").first()).toBeAttached({ timeout: 20_000 });
     // Suggestions load after the result and are not on the map.
     await expect(page.getByTestId("suggestions")).toBeVisible({ timeout: 20_000 });
     await expect(page.getByRole("heading", { name: "Suggested nearby" })).toBeVisible();
-    expect(await pinCount(page)).toBe(1);
+    await expectPins(page, 1);
   });
 
   test("a specific trail: 3 to 6 similar trails nearby, drawn on the map only when asked", async ({ page }) => {

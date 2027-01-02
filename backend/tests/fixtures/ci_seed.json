@@ -423,6 +423,371 @@
    "elevation_profile": [
     {
      "distance_mi": 0.0,
+     "elev_ft": 4948
+    },
+    {
+     "distance_mi": 0.14,
+     "elev_ft": 4980
+    },
+    {
+     "distance_mi": 0.28,
+     "elev_ft": 5013
+    },
+    {
+     "distance_mi": 0.42,
+     "elev_ft": 5045
+    },
+    {
+     "distance_mi": 0.56,
+     "elev_ft": 5078
+    },
+    {
+     "distance_mi": 0.7,
+     "elev_ft": 5110
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 0.7,
+   "name": "BLM Route 557B",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -108.3916,
+      39.0358
+     ],
+     [
+      -108.3897,
+      39.0358
+     ],
+     [
+      -108.3879,
+      39.0362
+     ],
+     [
+      -108.3865,
+      39.0372
+     ],
+     [
+      -108.3853,
+      39.0382
+     ],
+     [
+      -108.3835,
+      39.0387
+     ],
+     [
+      -108.3817,
+      39.0388
+     ],
+     [
+      -108.3799,
+      39.0392
+     ]
+    ]
+   ],
+   "source": "cotrex",
+   "trail_id": "cotrex:12079",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 5213
+    },
+    {
+     "distance_mi": 2.46,
+     "elev_ft": 5636
+    },
+    {
+     "distance_mi": 4.92,
+     "elev_ft": 6059
+    },
+    {
+     "distance_mi": 7.38,
+     "elev_ft": 6483
+    },
+    {
+     "distance_mi": 9.84,
+     "elev_ft": 6906
+    },
+    {
+     "distance_mi": 12.3,
+     "elev_ft": 7329
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 12.3,
+   "name": "County Road V 8/10",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -108.7241,
+      39.3542
+     ],
+     [
+      -108.7474,
+      39.3362
+     ],
+     [
+      -108.7648,
+      39.3147
+     ],
+     [
+      -108.763,
+      39.2893
+     ],
+     [
+      -108.758,
+      39.2642
+     ],
+     [
+      -108.771,
+      39.2408
+     ],
+     [
+      -108.7948,
+      39.2232
+     ],
+     [
+      -108.8094,
+      39.2005
+     ]
+    ]
+   ],
+   "source": "cotrex",
+   "trail_id": "cotrex:13341242",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 7479
+    },
+    {
+     "distance_mi": 0.62,
+     "elev_ft": 7678
+    },
+    {
+     "distance_mi": 1.24,
+     "elev_ft": 7876
+    },
+    {
+     "distance_mi": 1.86,
+     "elev_ft": 8075
+    },
+    {
+     "distance_mi": 2.48,
+     "elev_ft": 8273
+    },
+    {
+     "distance_mi": 3.1,
+     "elev_ft": 8472
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 3.1,
+   "name": "Cottonwood Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.9539,
+      38.5613
+     ],
+     [
+      -105.961,
+      38.5645
+     ],
+     [
+      -105.969,
+      38.5661
+     ],
+     [
+      -105.9764,
+      38.5634
+     ],
+     [
+      -105.9835,
+      38.5601
+     ],
+     [
+      -105.9916,
+      38.5607
+     ],
+     [
+      -105.9986,
+      38.564
+     ],
+     [
+      -106.0067,
+      38.5649
+     ]
+    ]
+   ],
+   "source": "cotrex",
+   "trail_id": "cotrex:140226",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8055
+    },
+    {
+     "distance_mi": 0.98,
+     "elev_ft": 8119
+    },
+    {
+     "distance_mi": 1.96,
+     "elev_ft": 8184
+    },
+    {
+     "distance_mi": 2.94,
+     "elev_ft": 8248
+    },
+    {
+     "distance_mi": 3.92,
+     "elev_ft": 8313
+    },
+    {
+     "distance_mi": 4.9,
+     "elev_ft": 8377
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 4.9,
+   "name": "County Road 12D",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -106.1689,
+      40.7594
+     ],
+     [
+      -106.1816,
+      40.7561
+     ],
+     [
+      -106.1931,
+      40.7511
+     ],
+     [
+      -106.1998,
+      40.7422
+     ],
+     [
+      -106.2054,
+      40.7331
+     ],
+     [
+      -106.216,
+      40.7269
+     ],
+     [
+      -106.2287,
+      40.7238
+     ],
+     [
+      -106.2396,
+      40.718
+     ]
+    ]
+   ],
+   "source": "cotrex",
+   "trail_id": "cotrex:15588",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 5345
+    },
+    {
+     "distance_mi": 0.3,
+     "elev_ft": 5366
+    },
+    {
+     "distance_mi": 0.6,
+     "elev_ft": 5388
+    },
+    {
+     "distance_mi": 0.9,
+     "elev_ft": 5409
+    },
+    {
+     "distance_mi": 1.2,
+     "elev_ft": 5431
+    },
+    {
+     "distance_mi": 1.5,
+     "elev_ft": 5452
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.5,
+   "name": "US 36 Bikeway Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.0881,
+      39.9103
+     ],
+     [
+      -105.0903,
+      39.9129
+     ],
+     [
+      -105.0932,
+      39.9151
+     ],
+     [
+      -105.0972,
+      39.9154
+     ],
+     [
+      -105.1013,
+      39.9155
+     ],
+     [
+      -105.1046,
+      39.9172
+     ],
+     [
+      -105.1067,
+      39.9199
+     ],
+     [
+      -105.1099,
+      39.9218
+     ]
+    ]
+   ],
+   "source": "cotrex",
+   "trail_id": "cotrex:28996519",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
      "elev_ft": 6345
     },
     {
@@ -481,6 +846,4021 @@
    ],
    "source": "cotrex",
    "trail_id": "cotrex:28996873",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 7647
+    },
+    {
+     "distance_mi": 0.02,
+     "elev_ft": 7648
+    },
+    {
+     "distance_mi": 0.04,
+     "elev_ft": 7649
+    },
+    {
+     "distance_mi": 0.06,
+     "elev_ft": 7649
+    },
+    {
+     "distance_mi": 0.08,
+     "elev_ft": 7650
+    },
+    {
+     "distance_mi": 0.1,
+     "elev_ft": 7651
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 0.1,
+   "name": "Rio Vistas Road",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.7509,
+      37.2164
+     ],
+     [
+      -105.7507,
+      37.2163
+     ],
+     [
+      -105.7505,
+      37.2161
+     ],
+     [
+      -105.7502,
+      37.2161
+     ],
+     [
+      -105.75,
+      37.2161
+     ],
+     [
+      -105.7498,
+      37.2159
+     ],
+     [
+      -105.7496,
+      37.2158
+     ],
+     [
+      -105.7494,
+      37.2157
+     ]
+    ]
+   ],
+   "source": "cotrex",
+   "trail_id": "cotrex:48094",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 5699
+    },
+    {
+     "distance_mi": 0.64,
+     "elev_ft": 5710
+    },
+    {
+     "distance_mi": 1.28,
+     "elev_ft": 5721
+    },
+    {
+     "distance_mi": 1.92,
+     "elev_ft": 5732
+    },
+    {
+     "distance_mi": 2.56,
+     "elev_ft": 5743
+    },
+    {
+     "distance_mi": 3.2,
+     "elev_ft": 5754
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 3.2,
+   "name": "Community Ditch Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2357,
+      39.9463
+     ],
+     [
+      -105.2392,
+      39.9403
+     ],
+     [
+      -105.2407,
+      39.9337
+     ],
+     [
+      -105.237,
+      39.9278
+     ],
+     [
+      -105.2325,
+      39.9222
+     ],
+     [
+      -105.2327,
+      39.9156
+     ],
+     [
+      -105.2363,
+      39.9096
+     ],
+     [
+      -105.237,
+      39.9029
+     ]
+    ]
+   ],
+   "source": "cotrex",
+   "trail_id": "cotrex:71429",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6200
+    },
+    {
+     "distance_mi": 0.2,
+     "elev_ft": 6218
+    },
+    {
+     "distance_mi": 0.4,
+     "elev_ft": 6236
+    },
+    {
+     "distance_mi": 0.6,
+     "elev_ft": 6254
+    },
+    {
+     "distance_mi": 0.8,
+     "elev_ft": 6272
+    },
+    {
+     "distance_mi": 1.0,
+     "elev_ft": 6290
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.0,
+   "name": "Flattop Mountain Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.668,
+      40.3144
+     ],
+     [
+      -105.6707,
+      40.3148
+     ],
+     [
+      -105.6734,
+      40.3146
+     ],
+     [
+      -105.6754,
+      40.3132
+     ],
+     [
+      -105.6772,
+      40.3117
+     ],
+     [
+      -105.6799,
+      40.3112
+     ],
+     [
+      -105.6824,
+      40.3117
+     ],
+     [
+      -105.6851,
+      40.3113
+     ]
+    ]
+   ],
+   "source": "nps",
+   "trail_id": "nps:n-flattop-mountain-trail",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8200
+    },
+    {
+     "distance_mi": 0.2,
+     "elev_ft": 8218
+    },
+    {
+     "distance_mi": 0.4,
+     "elev_ft": 8236
+    },
+    {
+     "distance_mi": 0.6,
+     "elev_ft": 8254
+    },
+    {
+     "distance_mi": 0.8,
+     "elev_ft": 8272
+    },
+    {
+     "distance_mi": 1.0,
+     "elev_ft": 8290
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.0,
+   "name": "Glacier Gorge Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.6415,
+      40.309
+     ],
+     [
+      -105.6409,
+      40.3111
+     ],
+     [
+      -105.6408,
+      40.3131
+     ],
+     [
+      -105.642,
+      40.315
+     ],
+     [
+      -105.6434,
+      40.3168
+     ],
+     [
+      -105.6436,
+      40.3188
+     ],
+     [
+      -105.643,
+      40.3209
+     ],
+     [
+      -105.6431,
+      40.3229
+     ]
+    ]
+   ],
+   "source": "nps",
+   "trail_id": "nps:n-glacier-gorge-trail",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 7200
+    },
+    {
+     "distance_mi": 0.2,
+     "elev_ft": 7218
+    },
+    {
+     "distance_mi": 0.4,
+     "elev_ft": 7236
+    },
+    {
+     "distance_mi": 0.6,
+     "elev_ft": 7254
+    },
+    {
+     "distance_mi": 0.8,
+     "elev_ft": 7272
+    },
+    {
+     "distance_mi": 1.0,
+     "elev_ft": 7290
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.0,
+   "name": "Lily Lake Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.5389,
+      40.3063
+     ],
+     [
+      -105.5415,
+      40.3056
+     ],
+     [
+      -105.5437,
+      40.3045
+     ],
+     [
+      -105.5446,
+      40.3025
+     ],
+     [
+      -105.5451,
+      40.3005
+     ],
+     [
+      -105.5471,
+      40.2991
+     ],
+     [
+      -105.5497,
+      40.2984
+     ],
+     [
+      -105.5518,
+      40.2971
+     ]
+    ]
+   ],
+   "source": "nps",
+   "trail_id": "nps:n-lily-lake-trail",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 7200
+    },
+    {
+     "distance_mi": 0.2,
+     "elev_ft": 7218
+    },
+    {
+     "distance_mi": 0.4,
+     "elev_ft": 7236
+    },
+    {
+     "distance_mi": 0.6,
+     "elev_ft": 7254
+    },
+    {
+     "distance_mi": 0.8,
+     "elev_ft": 7272
+    },
+    {
+     "distance_mi": 1.0,
+     "elev_ft": 7290
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.0,
+   "name": "Pear Lake-Lower Hutcheson Lake",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.6286,
+      40.1742
+     ],
+     [
+      -105.6259,
+      40.1741
+     ],
+     [
+      -105.6232,
+      40.1746
+     ],
+     [
+      -105.6216,
+      40.1762
+     ],
+     [
+      -105.6202,
+      40.178
+     ],
+     [
+      -105.6177,
+      40.1788
+     ],
+     [
+      -105.6151,
+      40.1787
+     ],
+     [
+      -105.6125,
+      40.1794
+     ]
+    ]
+   ],
+   "source": "nps",
+   "trail_id": "nps:n-pear-lake-lower-hutcheson-lake",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6500
+    },
+    {
+     "distance_mi": 0.2,
+     "elev_ft": 6518
+    },
+    {
+     "distance_mi": 0.4,
+     "elev_ft": 6536
+    },
+    {
+     "distance_mi": 0.6,
+     "elev_ft": 6554
+    },
+    {
+     "distance_mi": 0.8,
+     "elev_ft": 6572
+    },
+    {
+     "distance_mi": 1.0,
+     "elev_ft": 6590
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.0,
+   "name": "St. Vrain Mountain",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.5729,
+      40.1667
+     ],
+     [
+      -105.5756,
+      40.1668
+     ],
+     [
+      -105.5783,
+      40.1666
+     ],
+     [
+      -105.5806,
+      40.1655
+     ],
+     [
+      -105.5828,
+      40.1643
+     ],
+     [
+      -105.5855,
+      40.1638
+     ],
+     [
+      -105.5882,
+      40.164
+     ],
+     [
+      -105.5908,
+      40.1636
+     ]
+    ]
+   ],
+   "source": "nps",
+   "trail_id": "nps:n-st-vrain-mountain",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 9000
+    },
+    {
+     "distance_mi": 0.08,
+     "elev_ft": 9012
+    },
+    {
+     "distance_mi": 0.16,
+     "elev_ft": 9024
+    },
+    {
+     "distance_mi": 0.24,
+     "elev_ft": 9036
+    },
+    {
+     "distance_mi": 0.32,
+     "elev_ft": 9048
+    },
+    {
+     "distance_mi": 0.4,
+     "elev_ft": 9060
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 0.4,
+   "name": "Emerald Lake Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.6477,
+      40.3097
+     ],
+     [
+      -105.6467,
+      40.3095
+     ],
+     [
+      -105.6456,
+      40.3094
+     ],
+     [
+      -105.6447,
+      40.3099
+     ],
+     [
+      -105.6438,
+      40.3104
+     ],
+     [
+      -105.6428,
+      40.3105
+     ],
+     [
+      -105.6417,
+      40.3102
+     ],
+     [
+      -105.6407,
+      40.3102
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:110477596",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6900
+    },
+    {
+     "distance_mi": 0.04,
+     "elev_ft": 6912
+    },
+    {
+     "distance_mi": 0.07,
+     "elev_ft": 6924
+    },
+    {
+     "distance_mi": 0.11,
+     "elev_ft": 6936
+    },
+    {
+     "distance_mi": 0.14,
+     "elev_ft": 6948
+    },
+    {
+     "distance_mi": 0.18,
+     "elev_ft": 6960
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 0.18,
+   "name": "Mount Thorodin Road",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.3939,
+      39.8997
+     ],
+     [
+      -105.3935,
+      39.8999
+     ],
+     [
+      -105.3932,
+      39.9002
+     ],
+     [
+      -105.3933,
+      39.9006
+     ],
+     [
+      -105.3934,
+      39.9009
+     ],
+     [
+      -105.3932,
+      39.9013
+     ],
+     [
+      -105.3928,
+      39.9015
+     ],
+     [
+      -105.3926,
+      39.9018
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:17068262",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6600
+    },
+    {
+     "distance_mi": 0.25,
+     "elev_ft": 6622
+    },
+    {
+     "distance_mi": 0.49,
+     "elev_ft": 6644
+    },
+    {
+     "distance_mi": 0.74,
+     "elev_ft": 6667
+    },
+    {
+     "distance_mi": 0.98,
+     "elev_ft": 6689
+    },
+    {
+     "distance_mi": 1.23,
+     "elev_ft": 6711
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.23,
+   "name": "Fishers Peak Trail - Challenge Hill",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -104.5068,
+      37.11
+     ],
+     [
+      -104.5098,
+      37.1108
+     ],
+     [
+      -104.513,
+      37.1109
+     ],
+     [
+      -104.5154,
+      37.1093
+     ],
+     [
+      -104.5176,
+      37.1074
+     ],
+     [
+      -104.5207,
+      37.107
+     ],
+     [
+      -104.5237,
+      37.1079
+     ],
+     [
+      -104.5269,
+      37.1077
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:17092358",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8300
+    },
+    {
+     "distance_mi": 0.16,
+     "elev_ft": 8314
+    },
+    {
+     "distance_mi": 0.31,
+     "elev_ft": 8328
+    },
+    {
+     "distance_mi": 0.47,
+     "elev_ft": 8342
+    },
+    {
+     "distance_mi": 0.62,
+     "elev_ft": 8356
+    },
+    {
+     "distance_mi": 0.78,
+     "elev_ft": 8370
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 0.78,
+   "name": "Mount Massive East Slopes (Standard)",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -106.431,
+      39.1827
+     ],
+     [
+      -106.4331,
+      39.1824
+     ],
+     [
+      -106.435,
+      39.1818
+     ],
+     [
+      -106.436,
+      39.1804
+     ],
+     [
+      -106.4369,
+      39.1789
+     ],
+     [
+      -106.4387,
+      39.1781
+     ],
+     [
+      -106.4407,
+      39.1778
+     ],
+     [
+      -106.4425,
+      39.177
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:26926152",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 7400
+    },
+    {
+     "distance_mi": 0.28,
+     "elev_ft": 7425
+    },
+    {
+     "distance_mi": 0.56,
+     "elev_ft": 7451
+    },
+    {
+     "distance_mi": 0.85,
+     "elev_ft": 7476
+    },
+    {
+     "distance_mi": 1.13,
+     "elev_ft": 7502
+    },
+    {
+     "distance_mi": 1.41,
+     "elev_ft": 7527
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.41,
+   "name": "Basalt Cap Loop Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.168,
+      39.7486
+     ],
+     [
+      -105.1648,
+      39.7502
+     ],
+     [
+      -105.1623,
+      39.7524
+     ],
+     [
+      -105.1625,
+      39.7553
+     ],
+     [
+      -105.1631,
+      39.7582
+     ],
+     [
+      -105.1613,
+      39.7608
+     ],
+     [
+      -105.158,
+      39.7622
+     ],
+     [
+      -105.1559,
+      39.7646
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:29277014",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 5400
+    },
+    {
+     "distance_mi": 0.59,
+     "elev_ft": 5453
+    },
+    {
+     "distance_mi": 1.18,
+     "elev_ft": 5506
+    },
+    {
+     "distance_mi": 1.76,
+     "elev_ft": 5559
+    },
+    {
+     "distance_mi": 2.35,
+     "elev_ft": 5612
+    },
+    {
+     "distance_mi": 2.94,
+     "elev_ft": 5665
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 2.94,
+   "name": "Cottonwood Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.165,
+      40.561
+     ],
+     [
+      -105.1614,
+      40.5664
+     ],
+     [
+      -105.1593,
+      40.5723
+     ],
+     [
+      -105.1614,
+      40.5782
+     ],
+     [
+      -105.1643,
+      40.5839
+     ],
+     [
+      -105.1632,
+      40.5898
+     ],
+     [
+      -105.1595,
+      40.5952
+     ],
+     [
+      -105.1581,
+      40.6012
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:376273144",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 7500
+    },
+    {
+     "distance_mi": 0.04,
+     "elev_ft": 7512
+    },
+    {
+     "distance_mi": 0.07,
+     "elev_ft": 7524
+    },
+    {
+     "distance_mi": 0.11,
+     "elev_ft": 7536
+    },
+    {
+     "distance_mi": 0.14,
+     "elev_ft": 7548
+    },
+    {
+     "distance_mi": 0.18,
+     "elev_ft": 7560
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 0.18,
+   "name": "Storm Pass Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.5387,
+      40.3057
+     ],
+     [
+      -105.5383,
+      40.3054
+     ],
+     [
+      -105.5379,
+      40.3053
+     ],
+     [
+      -105.5374,
+      40.3053
+     ],
+     [
+      -105.537,
+      40.3054
+     ],
+     [
+      -105.5365,
+      40.3053
+     ],
+     [
+      -105.5362,
+      40.305
+     ],
+     [
+      -105.5357,
+      40.3049
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:6145533",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6800
+    },
+    {
+     "distance_mi": 0.17,
+     "elev_ft": 6816
+    },
+    {
+     "distance_mi": 0.35,
+     "elev_ft": 6831
+    },
+    {
+     "distance_mi": 0.52,
+     "elev_ft": 6847
+    },
+    {
+     "distance_mi": 0.7,
+     "elev_ft": 6862
+    },
+    {
+     "distance_mi": 0.87,
+     "elev_ft": 6878
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 0.87,
+   "name": "MacGregor Falls Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.5544,
+      40.4074
+     ],
+     [
+      -105.5526,
+      40.4062
+     ],
+     [
+      -105.5505,
+      40.4054
+     ],
+     [
+      -105.5483,
+      40.406
+     ],
+     [
+      -105.5461,
+      40.4068
+     ],
+     [
+      -105.5438,
+      40.4064
+     ],
+     [
+      -105.5421,
+      40.4052
+     ],
+     [
+      -105.5399,
+      40.4046
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:6156189",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6100
+    },
+    {
+     "distance_mi": 0.32,
+     "elev_ft": 6129
+    },
+    {
+     "distance_mi": 0.64,
+     "elev_ft": 6158
+    },
+    {
+     "distance_mi": 0.96,
+     "elev_ft": 6186
+    },
+    {
+     "distance_mi": 1.28,
+     "elev_ft": 6215
+    },
+    {
+     "distance_mi": 1.6,
+     "elev_ft": 6244
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.6,
+   "name": "Chautauqua Meadow Loop",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2812,
+      39.9993
+     ],
+     [
+      -105.2783,
+      40.0018
+     ],
+     [
+      -105.2764,
+      40.0047
+     ],
+     [
+      -105.2775,
+      40.008
+     ],
+     [
+      -105.279,
+      40.0111
+     ],
+     [
+      -105.2778,
+      40.0142
+     ],
+     [
+      -105.2749,
+      40.0167
+     ],
+     [
+      -105.2734,
+      40.0198
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b01",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 5500
+    },
+    {
+     "distance_mi": 0.26,
+     "elev_ft": 5523
+    },
+    {
+     "distance_mi": 0.52,
+     "elev_ft": 5547
+    },
+    {
+     "distance_mi": 0.78,
+     "elev_ft": 5570
+    },
+    {
+     "distance_mi": 1.04,
+     "elev_ft": 5594
+    },
+    {
+     "distance_mi": 1.3,
+     "elev_ft": 5617
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.3,
+   "name": "Sanitas Valley Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2994,
+      40.0246
+     ],
+     [
+      -105.3001,
+      40.022
+     ],
+     [
+      -105.3,
+      40.0193
+     ],
+     [
+      -105.2978,
+      40.0171
+     ],
+     [
+      -105.2955,
+      40.0151
+     ],
+     [
+      -105.2948,
+      40.0125
+     ],
+     [
+      -105.2955,
+      40.0099
+     ],
+     [
+      -105.2951,
+      40.0072
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b02",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8100
+    },
+    {
+     "distance_mi": 0.68,
+     "elev_ft": 8161
+    },
+    {
+     "distance_mi": 1.36,
+     "elev_ft": 8222
+    },
+    {
+     "distance_mi": 2.04,
+     "elev_ft": 8284
+    },
+    {
+     "distance_mi": 2.72,
+     "elev_ft": 8345
+    },
+    {
+     "distance_mi": 3.4,
+     "elev_ft": 8406
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 3.4,
+   "name": "Bear Canyon Creek Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2823,
+      39.9771
+     ],
+     [
+      -105.2751,
+      39.9727
+     ],
+     [
+      -105.2671,
+      39.9693
+     ],
+     [
+      -105.2579,
+      39.9686
+     ],
+     [
+      -105.2488,
+      39.9685
+     ],
+     [
+      -105.2403,
+      39.9657
+     ],
+     [
+      -105.2332,
+      39.9613
+     ],
+     [
+      -105.225,
+      39.9583
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b03",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8200
+    },
+    {
+     "distance_mi": 1.04,
+     "elev_ft": 8294
+    },
+    {
+     "distance_mi": 2.08,
+     "elev_ft": 8387
+    },
+    {
+     "distance_mi": 3.12,
+     "elev_ft": 8481
+    },
+    {
+     "distance_mi": 4.16,
+     "elev_ft": 8574
+    },
+    {
+     "distance_mi": 5.2,
+     "elev_ft": 8668
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 5.2,
+   "name": "Green Mountain Lodge Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.302,
+      39.9885
+     ],
+     [
+      -105.3138,
+      39.9943
+     ],
+     [
+      -105.3272,
+      39.9975
+     ],
+     [
+      -105.3401,
+      39.9933
+     ],
+     [
+      -105.3522,
+      39.9879
+     ],
+     [
+      -105.3662,
+      39.9893
+     ],
+     [
+      -105.3779,
+      39.9953
+     ],
+     [
+      -105.3916,
+      39.9973
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b04",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6000
+    },
+    {
+     "distance_mi": 1.52,
+     "elev_ft": 6137
+    },
+    {
+     "distance_mi": 3.04,
+     "elev_ft": 6274
+    },
+    {
+     "distance_mi": 4.56,
+     "elev_ft": 6410
+    },
+    {
+     "distance_mi": 6.08,
+     "elev_ft": 6547
+    },
+    {
+     "distance_mi": 7.6,
+     "elev_ft": 6684
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 7.6,
+   "name": "Walker Ranch Loop",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.3409,
+      39.9453
+     ],
+     [
+      -105.3294,
+      39.9584
+     ],
+     [
+      -105.3218,
+      39.973
+     ],
+     [
+      -105.3255,
+      39.9884
+     ],
+     [
+      -105.3311,
+      40.0036
+     ],
+     [
+      -105.3262,
+      40.0187
+     ],
+     [
+      -105.3145,
+      40.0317
+     ],
+     [
+      -105.3086,
+      40.0467
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b05",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 7800
+    },
+    {
+     "distance_mi": 1.08,
+     "elev_ft": 7897
+    },
+    {
+     "distance_mi": 2.16,
+     "elev_ft": 7994
+    },
+    {
+     "distance_mi": 3.24,
+     "elev_ft": 8092
+    },
+    {
+     "distance_mi": 4.32,
+     "elev_ft": 8189
+    },
+    {
+     "distance_mi": 5.4,
+     "elev_ft": 8286
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 5.4,
+   "name": "Boulder Creek Path",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2705,
+      40.0149
+     ],
+     [
+      -105.2836,
+      40.0199
+     ],
+     [
+      -105.2977,
+      40.0222
+     ],
+     [
+      -105.3109,
+      40.0174
+     ],
+     [
+      -105.3233,
+      40.0115
+     ],
+     [
+      -105.3379,
+      40.012
+     ],
+     [
+      -105.3507,
+      40.0172
+     ],
+     [
+      -105.3653,
+      40.0184
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b06",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 5600
+    },
+    {
+     "distance_mi": 0.44,
+     "elev_ft": 5640
+    },
+    {
+     "distance_mi": 0.88,
+     "elev_ft": 5679
+    },
+    {
+     "distance_mi": 1.32,
+     "elev_ft": 5719
+    },
+    {
+     "distance_mi": 1.76,
+     "elev_ft": 5758
+    },
+    {
+     "distance_mi": 2.2,
+     "elev_ft": 5798
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 2.2,
+   "name": "Doudy Draw Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2724,
+      39.9419
+     ],
+     [
+      -105.269,
+      39.9381
+     ],
+     [
+      -105.2649,
+      39.9349
+     ],
+     [
+      -105.2592,
+      39.9334
+     ],
+     [
+      -105.2535,
+      39.9323
+     ],
+     [
+      -105.2489,
+      39.9295
+     ],
+     [
+      -105.2456,
+      39.9257
+     ],
+     [
+      -105.2411,
+      39.9227
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b07",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8900
+    },
+    {
+     "distance_mi": 1.22,
+     "elev_ft": 9010
+    },
+    {
+     "distance_mi": 2.44,
+     "elev_ft": 9120
+    },
+    {
+     "distance_mi": 3.66,
+     "elev_ft": 9229
+    },
+    {
+     "distance_mi": 4.88,
+     "elev_ft": 9339
+    },
+    {
+     "distance_mi": 6.1,
+     "elev_ft": 9449
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 6.1,
+   "name": "Hall Ranch Loop",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.313,
+      40.204
+     ],
+     [
+      -105.298,
+      40.2093
+     ],
+     [
+      -105.285,
+      40.2171
+     ],
+     [
+      -105.2801,
+      40.2292
+     ],
+     [
+      -105.2769,
+      40.2415
+     ],
+     [
+      -105.2656,
+      40.2507
+     ],
+     [
+      -105.2506,
+      40.2557
+     ],
+     [
+      -105.2386,
+      40.2645
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b08",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 7100
+    },
+    {
+     "distance_mi": 0.96,
+     "elev_ft": 7186
+    },
+    {
+     "distance_mi": 1.92,
+     "elev_ft": 7273
+    },
+    {
+     "distance_mi": 2.88,
+     "elev_ft": 7359
+    },
+    {
+     "distance_mi": 3.84,
+     "elev_ft": 7446
+    },
+    {
+     "distance_mi": 4.8,
+     "elev_ft": 7532
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 4.8,
+   "name": "Heil Valley Ranch Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2928,
+      40.1169
+     ],
+     [
+      -105.2798,
+      40.1166
+     ],
+     [
+      -105.2672,
+      40.119
+     ],
+     [
+      -105.2596,
+      40.127
+     ],
+     [
+      -105.2534,
+      40.1357
+     ],
+     [
+      -105.2415,
+      40.1397
+     ],
+     [
+      -105.2285,
+      40.1392
+     ],
+     [
+      -105.2163,
+      40.1427
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b09",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8200
+    },
+    {
+     "distance_mi": 0.48,
+     "elev_ft": 8243
+    },
+    {
+     "distance_mi": 0.96,
+     "elev_ft": 8286
+    },
+    {
+     "distance_mi": 1.44,
+     "elev_ft": 8330
+    },
+    {
+     "distance_mi": 1.92,
+     "elev_ft": 8373
+    },
+    {
+     "distance_mi": 2.4,
+     "elev_ft": 8416
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 2.4,
+   "name": "Flatirons Vista Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2519,
+      39.9605
+     ],
+     [
+      -105.2582,
+      39.9592
+     ],
+     [
+      -105.2639,
+      39.957
+     ],
+     [
+      -105.2674,
+      39.9528
+     ],
+     [
+      -105.2704,
+      39.9483
+     ],
+     [
+      -105.2757,
+      39.9455
+     ],
+     [
+      -105.2819,
+      39.9443
+     ],
+     [
+      -105.2874,
+      39.9417
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b10",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8400
+    },
+    {
+     "distance_mi": 0.4,
+     "elev_ft": 8436
+    },
+    {
+     "distance_mi": 0.8,
+     "elev_ft": 8472
+    },
+    {
+     "distance_mi": 1.2,
+     "elev_ft": 8508
+    },
+    {
+     "distance_mi": 1.6,
+     "elev_ft": 8544
+    },
+    {
+     "distance_mi": 2.0,
+     "elev_ft": 8580
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 2.0,
+   "name": "Shanahan Ridge Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2738,
+      39.9857
+     ],
+     [
+      -105.2792,
+      39.9854
+     ],
+     [
+      -105.2843,
+      39.984
+     ],
+     [
+      -105.2868,
+      39.9803
+     ],
+     [
+      -105.2887,
+      39.9765
+     ],
+     [
+      -105.2934,
+      39.9744
+     ],
+     [
+      -105.2988,
+      39.9741
+     ],
+     [
+      -105.3036,
+      39.9723
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b11",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 5400
+    },
+    {
+     "distance_mi": 0.74,
+     "elev_ft": 5467
+    },
+    {
+     "distance_mi": 1.48,
+     "elev_ft": 5533
+    },
+    {
+     "distance_mi": 2.22,
+     "elev_ft": 5600
+    },
+    {
+     "distance_mi": 2.96,
+     "elev_ft": 5666
+    },
+    {
+     "distance_mi": 3.7,
+     "elev_ft": 5733
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 3.7,
+   "name": "South Boulder Creek Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2358,
+      39.9528
+     ],
+     [
+      -105.2424,
+      39.947
+     ],
+     [
+      -105.2477,
+      39.9406
+     ],
+     [
+      -105.2492,
+      39.933
+     ],
+     [
+      -105.2499,
+      39.9254
+     ],
+     [
+      -105.2543,
+      39.9185
+     ],
+     [
+      -105.261,
+      39.9128
+     ],
+     [
+      -105.2658,
+      39.9061
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b12",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6400
+    },
+    {
+     "distance_mi": 0.62,
+     "elev_ft": 6456
+    },
+    {
+     "distance_mi": 1.24,
+     "elev_ft": 6512
+    },
+    {
+     "distance_mi": 1.86,
+     "elev_ft": 6567
+    },
+    {
+     "distance_mi": 2.48,
+     "elev_ft": 6623
+    },
+    {
+     "distance_mi": 3.1,
+     "elev_ft": 6679
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 3.1,
+   "name": "Gregory Canyon Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2983,
+      39.9988
+     ],
+     [
+      -105.2983,
+      40.0052
+     ],
+     [
+      -105.3002,
+      40.0115
+     ],
+     [
+      -105.3064,
+      40.0158
+     ],
+     [
+      -105.3132,
+      40.0195
+     ],
+     [
+      -105.3163,
+      40.0254
+     ],
+     [
+      -105.3161,
+      40.0318
+     ],
+     [
+      -105.3188,
+      40.0379
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b13",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 9100
+    },
+    {
+     "distance_mi": 0.64,
+     "elev_ft": 9158
+    },
+    {
+     "distance_mi": 1.28,
+     "elev_ft": 9215
+    },
+    {
+     "distance_mi": 1.92,
+     "elev_ft": 9273
+    },
+    {
+     "distance_mi": 2.56,
+     "elev_ft": 9330
+    },
+    {
+     "distance_mi": 3.2,
+     "elev_ft": 9388
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 3.2,
+   "name": "Mount Sanitas Summit Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.3036,
+      40.0274
+     ],
+     [
+      -105.3122,
+      40.0272
+     ],
+     [
+      -105.3206,
+      40.0254
+     ],
+     [
+      -105.3259,
+      40.0202
+     ],
+     [
+      -105.3305,
+      40.0146
+     ],
+     [
+      -105.3384,
+      40.0119
+     ],
+     [
+      -105.3471,
+      40.0118
+     ],
+     [
+      -105.3551,
+      40.0094
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b14",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8500
+    },
+    {
+     "distance_mi": 0.58,
+     "elev_ft": 8552
+    },
+    {
+     "distance_mi": 1.16,
+     "elev_ft": 8604
+    },
+    {
+     "distance_mi": 1.74,
+     "elev_ft": 8657
+    },
+    {
+     "distance_mi": 2.32,
+     "elev_ft": 8709
+    },
+    {
+     "distance_mi": 2.9,
+     "elev_ft": 8761
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 2.9,
+   "name": "Lost Gulch Overlook Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.3241,
+      40.0112
+     ],
+     [
+      -105.3177,
+      40.0147
+     ],
+     [
+      -105.3122,
+      40.019
+     ],
+     [
+      -105.3098,
+      40.0247
+     ],
+     [
+      -105.308,
+      40.0305
+     ],
+     [
+      -105.3032,
+      40.0353
+     ],
+     [
+      -105.2968,
+      40.0387
+     ],
+     [
+      -105.2918,
+      40.0432
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b15",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 7900
+    },
+    {
+     "distance_mi": 0.52,
+     "elev_ft": 7947
+    },
+    {
+     "distance_mi": 1.04,
+     "elev_ft": 7994
+    },
+    {
+     "distance_mi": 1.56,
+     "elev_ft": 8040
+    },
+    {
+     "distance_mi": 2.08,
+     "elev_ft": 8087
+    },
+    {
+     "distance_mi": 2.6,
+     "elev_ft": 8134
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 2.6,
+   "name": "Four Mile Canyon Creek Path",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.3125,
+      40.0182
+     ],
+     [
+      -105.3118,
+      40.0128
+     ],
+     [
+      -105.3095,
+      40.0077
+     ],
+     [
+      -105.304,
+      40.0045
+     ],
+     [
+      -105.298,
+      40.0016
+     ],
+     [
+      -105.2948,
+      39.9968
+     ],
+     [
+      -105.2942,
+      39.9915
+     ],
+     [
+      -105.2914,
+      39.9866
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b16",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 7300
+    },
+    {
+     "distance_mi": 0.82,
+     "elev_ft": 7374
+    },
+    {
+     "distance_mi": 1.64,
+     "elev_ft": 7448
+    },
+    {
+     "distance_mi": 2.46,
+     "elev_ft": 7521
+    },
+    {
+     "distance_mi": 3.28,
+     "elev_ft": 7595
+    },
+    {
+     "distance_mi": 4.1,
+     "elev_ft": 7669
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 4.1,
+   "name": "Coal Creek Greenway",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.18,
+      39.9542
+     ],
+     [
+      -105.1847,
+      39.9619
+     ],
+     [
+      -105.192,
+      39.9683
+     ],
+     [
+      -105.2029,
+      39.9693
+     ],
+     [
+      -105.214,
+      39.9693
+     ],
+     [
+      -105.2226,
+      39.9745
+     ],
+     [
+      -105.2272,
+      39.9823
+     ],
+     [
+      -105.2353,
+      39.988
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b17",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8000
+    },
+    {
+     "distance_mi": 0.28,
+     "elev_ft": 8025
+    },
+    {
+     "distance_mi": 0.56,
+     "elev_ft": 8050
+    },
+    {
+     "distance_mi": 0.84,
+     "elev_ft": 8076
+    },
+    {
+     "distance_mi": 1.12,
+     "elev_ft": 8101
+    },
+    {
+     "distance_mi": 1.4,
+     "elev_ft": 8126
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.4,
+   "name": "Wonderland Lake Loop",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2879,
+      40.0452
+     ],
+     [
+      -105.2873,
+      40.0481
+     ],
+     [
+      -105.2874,
+      40.051
+     ],
+     [
+      -105.2891,
+      40.0536
+     ],
+     [
+      -105.291,
+      40.056
+     ],
+     [
+      -105.2915,
+      40.0589
+     ],
+     [
+      -105.2909,
+      40.0617
+     ],
+     [
+      -105.2913,
+      40.0646
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b18",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 5400
+    },
+    {
+     "distance_mi": 0.22,
+     "elev_ft": 5420
+    },
+    {
+     "distance_mi": 0.44,
+     "elev_ft": 5440
+    },
+    {
+     "distance_mi": 0.66,
+     "elev_ft": 5459
+    },
+    {
+     "distance_mi": 0.88,
+     "elev_ft": 5479
+    },
+    {
+     "distance_mi": 1.1,
+     "elev_ft": 5499
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.1,
+   "name": "Foothills Connector Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2815,
+      40.0355
+     ],
+     [
+      -105.2798,
+      40.0336
+     ],
+     [
+      -105.2776,
+      40.0321
+     ],
+     [
+      -105.2748,
+      40.0314
+     ],
+     [
+      -105.2719,
+      40.031
+     ],
+     [
+      -105.2695,
+      40.0296
+     ],
+     [
+      -105.2678,
+      40.0277
+     ],
+     [
+      -105.2655,
+      40.0263
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b19",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 5700
+    },
+    {
+     "distance_mi": 0.38,
+     "elev_ft": 5734
+    },
+    {
+     "distance_mi": 0.76,
+     "elev_ft": 5769
+    },
+    {
+     "distance_mi": 1.15,
+     "elev_ft": 5803
+    },
+    {
+     "distance_mi": 1.53,
+     "elev_ft": 5838
+    },
+    {
+     "distance_mi": 1.91,
+     "elev_ft": 5872
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.91,
+   "name": "Enchanted Mesa Loop",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.279,
+      39.9921
+     ],
+     [
+      -105.2841,
+      39.9927
+     ],
+     [
+      -105.2892,
+      39.9923
+     ],
+     [
+      -105.2924,
+      39.9893
+     ],
+     [
+      -105.2952,
+      39.986
+     ],
+     [
+      -105.3002,
+      39.9848
+     ],
+     [
+      -105.3052,
+      39.9856
+     ],
+     [
+      -105.3102,
+      39.9846
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b20",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8700
+    },
+    {
+     "distance_mi": 0.34,
+     "elev_ft": 8731
+    },
+    {
+     "distance_mi": 0.68,
+     "elev_ft": 8761
+    },
+    {
+     "distance_mi": 1.02,
+     "elev_ft": 8792
+    },
+    {
+     "distance_mi": 1.36,
+     "elev_ft": 8822
+    },
+    {
+     "distance_mi": 1.7,
+     "elev_ft": 8853
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.7,
+   "name": "Anemone Hill Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2949,
+      40.0279
+     ],
+     [
+      -105.2995,
+      40.0279
+     ],
+     [
+      -105.3039,
+      40.0268
+     ],
+     [
+      -105.3062,
+      40.0238
+     ],
+     [
+      -105.3081,
+      40.0206
+     ],
+     [
+      -105.3122,
+      40.019
+     ],
+     [
+      -105.3168,
+      40.019
+     ],
+     [
+      -105.321,
+      40.0176
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b21",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6100
+    },
+    {
+     "distance_mi": 0.46,
+     "elev_ft": 6141
+    },
+    {
+     "distance_mi": 0.92,
+     "elev_ft": 6183
+    },
+    {
+     "distance_mi": 1.38,
+     "elev_ft": 6224
+    },
+    {
+     "distance_mi": 1.84,
+     "elev_ft": 6266
+    },
+    {
+     "distance_mi": 2.3,
+     "elev_ft": 6307
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 2.3,
+   "name": "Dakota Ridge Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2691,
+      40.0708
+     ],
+     [
+      -105.264,
+      40.0681
+     ],
+     [
+      -105.258,
+      40.0667
+     ],
+     [
+      -105.2525,
+      40.0688
+     ],
+     [
+      -105.2473,
+      40.0714
+     ],
+     [
+      -105.2411,
+      40.0708
+     ],
+     [
+      -105.2361,
+      40.068
+     ],
+     [
+      -105.23,
+      40.0671
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b22",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 5900
+    },
+    {
+     "distance_mi": 1.66,
+     "elev_ft": 6049
+    },
+    {
+     "distance_mi": 3.32,
+     "elev_ft": 6199
+    },
+    {
+     "distance_mi": 4.98,
+     "elev_ft": 6348
+    },
+    {
+     "distance_mi": 6.64,
+     "elev_ft": 6498
+    },
+    {
+     "distance_mi": 8.3,
+     "elev_ft": 6647
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 8.3,
+   "name": "Lefthand Canyon Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.3411,
+      40.1033
+     ],
+     [
+      -105.3402,
+      40.1205
+     ],
+     [
+      -105.3457,
+      40.137
+     ],
+     [
+      -105.3648,
+      40.1461
+     ],
+     [
+      -105.3851,
+      40.1532
+     ],
+     [
+      -105.3946,
+      40.1688
+     ],
+     [
+      -105.3932,
+      40.186
+     ],
+     [
+      -105.4014,
+      40.202
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b23",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8800
+    },
+    {
+     "distance_mi": 0.76,
+     "elev_ft": 8868
+    },
+    {
+     "distance_mi": 1.52,
+     "elev_ft": 8937
+    },
+    {
+     "distance_mi": 2.28,
+     "elev_ft": 9005
+    },
+    {
+     "distance_mi": 3.04,
+     "elev_ft": 9074
+    },
+    {
+     "distance_mi": 3.8,
+     "elev_ft": 9142
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 3.8,
+   "name": "Sunshine Canyon Creek Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.3268,
+      40.0331
+     ],
+     [
+      -105.3333,
+      40.027
+     ],
+     [
+      -105.3382,
+      40.0201
+     ],
+     [
+      -105.3381,
+      40.0122
+     ],
+     [
+      -105.3371,
+      40.0045
+     ],
+     [
+      -105.3409,
+      39.9971
+     ],
+     [
+      -105.3475,
+      39.9911
+     ],
+     [
+      -105.3515,
+      39.9839
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b24",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8600
+    },
+    {
+     "distance_mi": 0.66,
+     "elev_ft": 8659
+    },
+    {
+     "distance_mi": 1.32,
+     "elev_ft": 8719
+    },
+    {
+     "distance_mi": 1.98,
+     "elev_ft": 8778
+    },
+    {
+     "distance_mi": 2.64,
+     "elev_ft": 8838
+    },
+    {
+     "distance_mi": 3.3,
+     "elev_ft": 8897
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 3.3,
+   "name": "Marshall Valley Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2269,
+      39.9547
+     ],
+     [
+      -105.2214,
+      39.9493
+     ],
+     [
+      -105.2144,
+      39.9451
+     ],
+     [
+      -105.2055,
+      39.9446
+     ],
+     [
+      -105.1967,
+      39.9447
+     ],
+     [
+      -105.189,
+      39.9413
+     ],
+     [
+      -105.1836,
+      39.9359
+     ],
+     [
+      -105.1761,
+      39.9321
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b25",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6000
+    },
+    {
+     "distance_mi": 0.42,
+     "elev_ft": 6038
+    },
+    {
+     "distance_mi": 0.84,
+     "elev_ft": 6076
+    },
+    {
+     "distance_mi": 1.26,
+     "elev_ft": 6113
+    },
+    {
+     "distance_mi": 1.68,
+     "elev_ft": 6151
+    },
+    {
+     "distance_mi": 2.1,
+     "elev_ft": 6189
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 2.1,
+   "name": "Davidson Ditch Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2897,
+      39.9686
+     ],
+     [
+      -105.2845,
+      39.9669
+     ],
+     [
+      -105.2789,
+      39.966
+     ],
+     [
+      -105.2736,
+      39.9675
+     ],
+     [
+      -105.2686,
+      39.9694
+     ],
+     [
+      -105.2629,
+      39.9691
+     ],
+     [
+      -105.2577,
+      39.9673
+     ],
+     [
+      -105.2521,
+      39.9668
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b26",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8200
+    },
+    {
+     "distance_mi": 0.36,
+     "elev_ft": 8232
+    },
+    {
+     "distance_mi": 0.72,
+     "elev_ft": 8265
+    },
+    {
+     "distance_mi": 1.08,
+     "elev_ft": 8297
+    },
+    {
+     "distance_mi": 1.44,
+     "elev_ft": 8330
+    },
+    {
+     "distance_mi": 1.8,
+     "elev_ft": 8362
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.8,
+   "name": "Skunk Creek Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2563,
+      39.9763
+     ],
+     [
+      -105.2552,
+      39.9799
+     ],
+     [
+      -105.255,
+      39.9837
+     ],
+     [
+      -105.2572,
+      39.987
+     ],
+     [
+      -105.2597,
+      39.9902
+     ],
+     [
+      -105.2601,
+      39.9939
+     ],
+     [
+      -105.2589,
+      39.9975
+     ],
+     [
+      -105.2591,
+      40.0012
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b27",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8300
+    },
+    {
+     "distance_mi": 0.72,
+     "elev_ft": 8365
+    },
+    {
+     "distance_mi": 1.44,
+     "elev_ft": 8430
+    },
+    {
+     "distance_mi": 2.16,
+     "elev_ft": 8494
+    },
+    {
+     "distance_mi": 2.88,
+     "elev_ft": 8559
+    },
+    {
+     "distance_mi": 3.6,
+     "elev_ft": 8624
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 3.6,
+   "name": "Boulder Valley Ranch Loop",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2502,
+      40.0716
+     ],
+     [
+      -105.2407,
+      40.0701
+     ],
+     [
+      -105.2309,
+      40.0704
+     ],
+     [
+      -105.2236,
+      40.0753
+     ],
+     [
+      -105.217,
+      40.0808
+     ],
+     [
+      -105.2075,
+      40.0823
+     ],
+     [
+      -105.1981,
+      40.0806
+     ],
+     [
+      -105.1885,
+      40.0818
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-b28",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8200
+    },
+    {
+     "distance_mi": 0.7,
+     "elev_ft": 8263
+    },
+    {
+     "distance_mi": 1.4,
+     "elev_ft": 8326
+    },
+    {
+     "distance_mi": 2.1,
+     "elev_ft": 8389
+    },
+    {
+     "distance_mi": 2.8,
+     "elev_ft": 8452
+    },
+    {
+     "distance_mi": 3.5,
+     "elev_ft": 8515
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 3.5,
+   "name": "Spring Creek Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -106.8143,
+      40.4866
+     ],
+     [
+      -106.8191,
+      40.4804
+     ],
+     [
+      -106.8225,
+      40.4736
+     ],
+     [
+      -106.8218,
+      40.4664
+     ],
+     [
+      -106.8203,
+      40.4593
+     ],
+     [
+      -106.8227,
+      40.4523
+     ],
+     [
+      -106.8276,
+      40.4461
+     ],
+     [
+      -106.8304,
+      40.4391
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-s01",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 5600
+    },
+    {
+     "distance_mi": 1.02,
+     "elev_ft": 5692
+    },
+    {
+     "distance_mi": 2.04,
+     "elev_ft": 5784
+    },
+    {
+     "distance_mi": 3.06,
+     "elev_ft": 5875
+    },
+    {
+     "distance_mi": 4.08,
+     "elev_ft": 5967
+    },
+    {
+     "distance_mi": 5.1,
+     "elev_ft": 6059
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 5.1,
+   "name": "Emerald Mountain Loop",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -106.8442,
+      40.4677
+     ],
+     [
+      -106.8463,
+      40.4573
+     ],
+     [
+      -106.8457,
+      40.4467
+     ],
+     [
+      -106.838,
+      40.4379
+     ],
+     [
+      -106.8293,
+      40.4297
+     ],
+     [
+      -106.8268,
+      40.4193
+     ],
+     [
+      -106.8291,
+      40.4089
+     ],
+     [
+      -106.8272,
+      40.3986
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-s02",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6200
+    },
+    {
+     "distance_mi": 1.44,
+     "elev_ft": 6330
+    },
+    {
+     "distance_mi": 2.88,
+     "elev_ft": 6459
+    },
+    {
+     "distance_mi": 4.32,
+     "elev_ft": 6589
+    },
+    {
+     "distance_mi": 5.76,
+     "elev_ft": 6718
+    },
+    {
+     "distance_mi": 7.2,
+     "elev_ft": 6848
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 7.2,
+   "name": "Yampa River Core Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -106.8338,
+      40.4811
+     ],
+     [
+      -106.8417,
+      40.4674
+     ],
+     [
+      -106.8444,
+      40.4528
+     ],
+     [
+      -106.8334,
+      40.4404
+     ],
+     [
+      -106.8206,
+      40.4292
+     ],
+     [
+      -106.8198,
+      40.4143
+     ],
+     [
+      -106.828,
+      40.4007
+     ],
+     [
+      -106.8284,
+      40.3859
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-s03",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6100
+    },
+    {
+     "distance_mi": 0.98,
+     "elev_ft": 6188
+    },
+    {
+     "distance_mi": 1.96,
+     "elev_ft": 6276
+    },
+    {
+     "distance_mi": 2.94,
+     "elev_ft": 6365
+    },
+    {
+     "distance_mi": 3.92,
+     "elev_ft": 6453
+    },
+    {
+     "distance_mi": 4.9,
+     "elev_ft": 6541
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 4.9,
+   "name": "Fish Creek Canyon Trail",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -106.7813,
+      40.4943
+     ],
+     [
+      -106.7943,
+      40.4965
+     ],
+     [
+      -106.8076,
+      40.496
+     ],
+     [
+      -106.817,
+      40.4888
+     ],
+     [
+      -106.8252,
+      40.4808
+     ],
+     [
+      -106.8382,
+      40.4785
+     ],
+     [
+      -106.8511,
+      40.4809
+     ],
+     [
+      -106.8643,
+      40.4792
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-s04",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6200
+    },
+    {
+     "distance_mi": 0.28,
+     "elev_ft": 6225
+    },
+    {
+     "distance_mi": 0.56,
+     "elev_ft": 6250
+    },
+    {
+     "distance_mi": 0.84,
+     "elev_ft": 6276
+    },
+    {
+     "distance_mi": 1.12,
+     "elev_ft": 6301
+    },
+    {
+     "distance_mi": 1.4,
+     "elev_ft": 6326
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.4,
+   "name": "Unrated Ridge Path",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.3,
+      40.0
+     ],
+     [
+      -105.3002,
+      40.0029
+     ],
+     [
+      -105.3013,
+      40.0057
+     ],
+     [
+      -105.3041,
+      40.0076
+     ],
+     [
+      -105.3072,
+      40.0093
+     ],
+     [
+      -105.3087,
+      40.0119
+     ],
+     [
+      -105.3089,
+      40.0148
+     ],
+     [
+      -105.3103,
+      40.0175
+     ]
+    ]
+   ],
+   "source": "osm",
+   "trail_id": "osm:ci-unrated-1",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8100
+    },
+    {
+     "distance_mi": 0.88,
+     "elev_ft": 8179
+    },
+    {
+     "distance_mi": 1.75,
+     "elev_ft": 8258
+    },
+    {
+     "distance_mi": 2.63,
+     "elev_ft": 8336
+    },
+    {
+     "distance_mi": 3.5,
+     "elev_ft": 8415
+    },
+    {
+     "distance_mi": 4.38,
+     "elev_ft": 8494
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 4.38,
+   "name": "CAPTAIN JACKS",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -104.9554,
+      38.8017
+     ],
+     [
+      -104.9486,
+      38.7944
+     ],
+     [
+      -104.9394,
+      38.7888
+     ],
+     [
+      -104.9279,
+      38.7898
+     ],
+     [
+      -104.9165,
+      38.7919
+     ],
+     [
+      -104.9062,
+      38.7878
+     ],
+     [
+      -104.8996,
+      38.7803
+     ],
+     [
+      -104.8896,
+      38.7757
+     ]
+    ]
+   ],
+   "source": "usfs",
+   "trail_id": "usfs:n-captain-jacks",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6700
+    },
+    {
+     "distance_mi": 0.87,
+     "elev_ft": 6778
+    },
+    {
+     "distance_mi": 1.74,
+     "elev_ft": 6856
+    },
+    {
+     "distance_mi": 2.61,
+     "elev_ft": 6935
+    },
+    {
+     "distance_mi": 3.48,
+     "elev_ft": 7013
+    },
+    {
+     "distance_mi": 4.35,
+     "elev_ft": 7091
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 4.35,
+   "name": "FOX CREEK",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.7897,
+      40.0657
+     ],
+     [
+      -105.8014,
+      40.0667
+     ],
+     [
+      -105.8131,
+      40.0661
+     ],
+     [
+      -105.8232,
+      40.0616
+     ],
+     [
+      -105.8329,
+      40.0565
+     ],
+     [
+      -105.8445,
+      40.0549
+     ],
+     [
+      -105.8562,
+      40.0559
+     ],
+     [
+      -105.8679,
+      40.0547
+     ]
+    ]
+   ],
+   "source": "usfs",
+   "trail_id": "usfs:n-fox-creek",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 8300
+    },
+    {
+     "distance_mi": 0.65,
+     "elev_ft": 8358
+    },
+    {
+     "distance_mi": 1.29,
+     "elev_ft": 8416
+    },
+    {
+     "distance_mi": 1.94,
+     "elev_ft": 8475
+    },
+    {
+     "distance_mi": 2.58,
+     "elev_ft": 8533
+    },
+    {
+     "distance_mi": 3.23,
+     "elev_ft": 8591
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 3.23,
+   "name": "GREYROCK",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.2938,
+      40.7058
+     ],
+     [
+      -105.2909,
+      40.7122
+     ],
+     [
+      -105.2899,
+      40.7188
+     ],
+     [
+      -105.2942,
+      40.7246
+     ],
+     [
+      -105.2993,
+      40.73
+     ],
+     [
+      -105.2997,
+      40.7367
+     ],
+     [
+      -105.2966,
+      40.743
+     ],
+     [
+      -105.2966,
+      40.7496
+     ]
+    ]
+   ],
+   "source": "usfs",
+   "trail_id": "usfs:n-greyrock",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6300
+    },
+    {
+     "distance_mi": 1.39,
+     "elev_ft": 6425
+    },
+    {
+     "distance_mi": 2.78,
+     "elev_ft": 6550
+    },
+    {
+     "distance_mi": 4.18,
+     "elev_ft": 6676
+    },
+    {
+     "distance_mi": 5.57,
+     "elev_ft": 6801
+    },
+    {
+     "distance_mi": 6.96,
+     "elev_ft": 6926
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 6.96,
+   "name": "LITTLE BEAVER",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.5795,
+      40.6332
+     ],
+     [
+      -105.595,
+      40.6249
+     ],
+     [
+      -105.6081,
+      40.6145
+     ],
+     [
+      -105.6127,
+      40.6005
+     ],
+     [
+      -105.6158,
+      40.5864
+     ],
+     [
+      -105.6269,
+      40.5748
+     ],
+     [
+      -105.6426,
+      40.5666
+     ],
+     [
+      -105.6545,
+      40.5554
+     ]
+    ]
+   ],
+   "source": "usfs",
+   "trail_id": "usfs:n-little-beaver",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 5700
+    },
+    {
+     "distance_mi": 0.39,
+     "elev_ft": 5735
+    },
+    {
+     "distance_mi": 0.79,
+     "elev_ft": 5771
+    },
+    {
+     "distance_mi": 1.18,
+     "elev_ft": 5806
+    },
+    {
+     "distance_mi": 1.58,
+     "elev_ft": 5842
+    },
+    {
+     "distance_mi": 1.97,
+     "elev_ft": 5877
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 1.97,
+   "name": "SECOND CREEK",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.783,
+      39.8266
+     ],
+     [
+      -105.7777,
+      39.8273
+     ],
+     [
+      -105.773,
+      39.8291
+     ],
+     [
+      -105.7713,
+      39.8329
+     ],
+     [
+      -105.7701,
+      39.8369
+     ],
+     [
+      -105.7658,
+      39.8393
+     ],
+     [
+      -105.7606,
+      39.8399
+     ],
+     [
+      -105.7561,
+      39.8422
+     ]
+    ]
+   ],
+   "source": "usfs",
+   "trail_id": "usfs:n-second-creek",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6400
+    },
+    {
+     "distance_mi": 1.13,
+     "elev_ft": 6502
+    },
+    {
+     "distance_mi": 2.27,
+     "elev_ft": 6604
+    },
+    {
+     "distance_mi": 3.4,
+     "elev_ft": 6706
+    },
+    {
+     "distance_mi": 4.54,
+     "elev_ft": 6808
+    },
+    {
+     "distance_mi": 5.67,
+     "elev_ft": 6910
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 5.67,
+   "name": "SIGNAL MOUNTAIN",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.5353,
+      40.5447
+     ],
+     [
+      -105.5479,
+      40.5379
+     ],
+     [
+      -105.5586,
+      40.5295
+     ],
+     [
+      -105.5628,
+      40.5182
+     ],
+     [
+      -105.5658,
+      40.5068
+     ],
+     [
+      -105.5751,
+      40.4974
+     ],
+     [
+      -105.5878,
+      40.4908
+     ],
+     [
+      -105.5976,
+      40.4817
+     ]
+    ]
+   ],
+   "source": "usfs",
+   "trail_id": "usfs:n-signal-mountain",
+   "trailheads": []
+  },
+  {
+   "elevation_complete": true,
+   "elevation_profile": [
+    {
+     "distance_mi": 0.0,
+     "elev_ft": 6600
+    },
+    {
+     "distance_mi": 11.43,
+     "elev_ft": 7629
+    },
+    {
+     "distance_mi": 22.86,
+     "elev_ft": 8658
+    },
+    {
+     "distance_mi": 34.29,
+     "elev_ft": 9686
+    },
+    {
+     "distance_mi": 45.72,
+     "elev_ft": 10715
+    },
+    {
+     "distance_mi": 57.15,
+     "elev_ft": 11744
+    }
+   ],
+   "elevation_source": "ci-fixture",
+   "found": true,
+   "length_mi": 57.15,
+   "name": "TURTLE MOUNTAIN",
+   "origin": "load",
+   "paths": [
+    [
+     [
+      -105.116,
+      39.2675
+     ],
+     [
+      -105.2382,
+      39.197
+     ],
+     [
+      -105.3447,
+      39.1127
+     ],
+     [
+      -105.3973,
+      39.002
+     ],
+     [
+      -105.44,
+      38.8888
+     ],
+     [
+      -105.5345,
+      38.7962
+     ],
+     [
+      -105.6578,
+      38.7269
+     ],
+     [
+      -105.7564,
+      38.6371
+     ]
+    ]
+   ],
+   "source": "usfs",
+   "trail_id": "usfs:n-turtle-mountain",
    "trailheads": []
   }
  ],
